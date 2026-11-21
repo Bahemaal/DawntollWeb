@@ -9,6 +9,7 @@ let busy = false;
 let answerAccepted = false;
 let qrModule;
 let outputVersion = 0;
+let invitationPending = false;
 
 function notice(text, error = false) {
   $('notice').textContent = text;
@@ -30,7 +31,14 @@ async function run(action) {
   notice('Подготавливаем соединение…');
   try { await action(); } catch (error) {
     notice(error.message || 'Не удалось установить связь. Создайте новое приглашение.', true);
-  } finally { busy = false; controls(); }
+  } finally {
+    busy = false;
+    controls();
+    if (invitationPending) {
+      invitationPending = false;
+      void importInvitation();
+    }
+  }
 }
 
 async function createAnswer(input) {
@@ -159,6 +167,7 @@ $('chat-form').addEventListener('submit', event => {
 window.addEventListener('pagehide', () => session.close());
 
 async function importInvitation() {
+  if (busy) { invitationPending = true; return; }
   const hash = location.hash;
   if (!hash) return;
   history.replaceState(null, '', location.pathname + location.search);
@@ -174,3 +183,4 @@ if (!globalThis.RTCPeerConnection || !globalThis.CompressionStream || !globalThi
   notice('Нужен современный браузер с WebRTC и HTTPS. Локально используйте localhost.', true);
   document.querySelectorAll('button').forEach(button => { button.disabled = true; });
 } else { void importInvitation(); }
+window.addEventListener('hashchange', () => { void importInvitation(); });
