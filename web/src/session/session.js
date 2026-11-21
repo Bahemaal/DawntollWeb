@@ -3,18 +3,23 @@ import { encodeSignal, decodeSignal } from '../network/signaling.js';
 import { createMessage, parseMessage } from './chat-protocol.js';
 
 export class Session extends EventTarget {
+  #createTransport;
   #transport;
   #id;
   #role;
   #accepted = false;
   #ready = false;
   #seen = new Set();
+  constructor(createTransport = () => new PeerTransport()) {
+    super();
+    this.#createTransport = createTransport;
+  }
   #emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
   #start(role, id) {
     this.close();
     this.#role = role;
     this.#id = id;
-    const transport = new PeerTransport();
+    const transport = this.#createTransport();
     this.#transport = transport;
     transport.addEventListener('state', event => {
       if (transport !== this.#transport) return;
@@ -23,8 +28,13 @@ export class Session extends EventTarget {
       if (event.detail !== 'connected') this.#ready = false;
       this.#emit('state', event.detail);
     });
-    transport.addEventListener('open', () => { this.#ready = true; this.#emit('state', 'connected'); });
+    transport.addEventListener('open', () => {
+      if (transport !== this.#transport) return;
+      this.#ready = true;
+      this.#emit('state', 'connected');
+    });
     transport.addEventListener('message', event => {
+      if (transport !== this.#transport) return;
       const message = parseMessage(event.detail);
       if (!message || this.#seen.has(message.id)) return;
       this.#remember(message.id);
@@ -38,7 +48,9 @@ export class Session extends EventTarget {
   }
   async host() {
     this.#start('host', crypto.randomUUID());
-    return encodeSignal(await this.#transport.offer(), this.#id);
+    const token = await encodeSignal(await this.#transport.offer(), this.#id);
+    this.#emit('state', 'waiting');
+    return token;
   }
   async join(input) {
     const signal = await decodeSignal(input);

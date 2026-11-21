@@ -33,6 +33,13 @@ async function run(action) {
   } finally { busy = false; controls(); }
 }
 
+async function createAnswer(input) {
+  const token = await session.join(input);
+  void showOutput(token);
+  $('exchange').hidden = true;
+  notice('Ответ готов. Отправьте его хосту и оставьте эту вкладку открытой.');
+}
+
 function selectRole(nextRole) {
   session.close();
   answerAccepted = false;
@@ -73,6 +80,7 @@ async function showOutput(token) {
     if (version !== outputVersion) return;
     const palette = getComputedStyle(document.documentElement);
     await QRCode.toCanvas($('qr'), link, { width: 256, margin: 3, errorCorrectionLevel: 'L', color: { dark: palette.getPropertyValue('--ink').trim(), light: palette.getPropertyValue('--white').trim() } });
+    if (version !== outputVersion) return;
     $('qr').hidden = false;
     $('qr-status').textContent = 'Откройте камерой телефона';
   } catch {
@@ -99,10 +107,7 @@ $('exchange').addEventListener('submit', event => {
       answerAccepted = true;
       if (phase !== 'connected') notice('Ответ принят. Устанавливаем прямое соединение…');
     } else {
-      const token = await session.join($('signal-input').value);
-      void showOutput(token);
-      $('exchange').hidden = true;
-      notice('Отправьте ответ хосту и оставьте эту вкладку открытой.');
+      await createAnswer($('signal-input').value);
     }
   });
 });
@@ -113,7 +118,7 @@ $('copy').addEventListener('click', async () => {
 
 session.addEventListener('state', event => {
   phase = event.detail;
-  const labels = { idle: 'Нет связи', gathering: 'Поиск адресов', new: 'Ожидание', connecting: 'Соединяемся', connected: 'В эфире · 2/2', disconnected: 'Связь прервана', failed: 'Нет соединения', closed: 'Канал закрыт' };
+  const labels = { idle: 'Нет связи', gathering: 'Поиск адресов', waiting: 'Ждём ответ', new: 'Ожидание', connecting: 'Соединяемся', connected: 'В эфире · 2/2', disconnected: 'Связь прервана', failed: 'Нет соединения', closed: 'Канал закрыт' };
   $('connection-status').textContent = labels[phase] || 'Ожидание';
   $('connection-status').dataset.state = phase;
   const connected = phase === 'connected';
@@ -127,6 +132,8 @@ session.addEventListener('state', event => {
     $('message').focus();
   }
   if (phase === 'failed') notice('Прямое соединение не удалось. Сбросьте сессию и попробуйте другую сеть. Строгий NAT или блокировка UDP могут мешать связи.', true);
+  if (phase === 'closed') notice('Попутчик отключился. Для нового соединения сбросьте сессию.');
+  if (phase === 'disconnected') notice('Связь прервана. Ожидаем восстановления канала.');
   controls();
 });
 const emptyChat = $('empty-chat');
@@ -159,7 +166,7 @@ async function importInvitation() {
     const signal = await decodeSignal(hash.slice(1));
     selectRole(signal.type === 'offer' ? 'guest' : 'host');
     $('signal-input').value = hash.slice(1);
-    if (signal.type === 'offer') notice('Приглашение получено. Нажмите «Создать ответ».');
+    if (signal.type === 'offer') await run(() => createAnswer(hash.slice(1)));
     else notice('Ответ нужно вставить в исходную вкладку хоста. Эта вкладка не хранит его сессию.', true);
   } catch (error) { notice(error.message, true); }
 }
