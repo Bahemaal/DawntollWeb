@@ -8,3 +8,6 @@ artifacts/
 *.user
 *.log
 .DS_Store
+
+.venv/
+.local/
