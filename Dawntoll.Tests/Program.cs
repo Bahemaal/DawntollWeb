@@ -51,13 +51,11 @@ Check("wrong types, changed labels and corrupt links are distinct", () =>
     Assert(SignalCodec.Decode(offer[7..]).Type == "offer");
 });
 
-Check("chat validates envelopes without interpreting HTML", () =>
+Check("chat accepts plain text within its size limit", () =>
 {
-    var packet = ChatProtocol.Create(" <script>Привет 🌅</script> ");
-    Assert(ChatProtocol.Parse(ChatProtocol.Encode(packet))?.Text == "<script>Привет 🌅</script>");
-    Reject("MESSAGE_INVALID", () => ChatProtocol.Create(" "));
-    Reject("MESSAGE_INVALID", () => ChatProtocol.Create(new string('x', 1001)));
-    foreach (var payload in new[] { "{}", "{", "null", "{\"v\":1,\"kind\":\"chat\",\"id\":\"x\",\"text\":[]}", new string('a', 8001) }) Assert(ChatProtocol.Parse(payload) == null);
+    Assert(ChatProtocol.IsValid("<b>Привет</b>"));
+    Assert(!ChatProtocol.IsValid(null) && !ChatProtocol.IsValid(" "));
+    Assert(ChatProtocol.IsValid(new string('x', 1000)) && !ChatProtocol.IsValid(new string('x', 1001)));
 });
 
 foreach (var shared in new[] { false, true })

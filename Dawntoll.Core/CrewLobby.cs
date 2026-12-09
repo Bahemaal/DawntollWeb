@@ -229,7 +229,7 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
             }
             if (packet.Kind == "snapshot" && Game != null) await SendPacketAsync(seat, new("world", Frame: Game.State));
             if (packet.Kind == "input") { _members[seat.Name] = new(seat.Name, packet.Gamepad); await PublishRosterAsync(); }
-            if (packet.Kind == "chat" && ValidText(packet.Text)) await PublishChatAsync(seat.Name, packet.Text!);
+            if (packet.Kind == "chat" && ChatProtocol.IsValid(packet.Text)) await PublishChatAsync(seat.Name, packet.Text!);
             return;
         }
         if (packet.Kind == "prove" && _returning != null) await SendPacketAsync(seat, new("proof", Text: _returning.Passes[0].Secret));
@@ -252,7 +252,7 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
             foreach (var member in members) _members[member.Name] = member;
             Changed?.Invoke();
         }
-        if (packet.Kind == "chat" && ValidText(packet.Text) && packet.Id != null && (packet.Name == 0 || Callsign.IsValid(packet.Name))) Deliver(packet);
+        if (packet.Kind == "chat" && ChatProtocol.IsValid(packet.Text) && packet.Id != null && (packet.Name == 0 || Callsign.IsValid(packet.Name))) Deliver(packet);
         if (packet.Kind == "world" && packet.Frame != null)
         {
             Game = new(packet.Frame);
@@ -279,7 +279,6 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
         }
     }
 
-    private static bool ValidText(string? text) => !string.IsNullOrWhiteSpace(text) && text.Length <= ChatProtocol.MaximumLength;
     private static ConnectionException Error(string code, string message) => new(code, message);
     private Task SendPacketAsync(Seat seat, CrewPacket packet) => seat.Transport.SendAsync(JsonSerializer.Serialize(packet, WireJsonContext.Default.CrewPacket));
     private async Task BroadcastAsync(CrewPacket packet)
@@ -303,7 +302,7 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
     }
     public Task SendAsync(string text)
     {
-        if (!ValidText(text)) throw Error("MESSAGE_INVALID", "Введите от 1 до 1000 символов.");
+        if (!ChatProtocol.IsValid(text)) throw Error("MESSAGE_INVALID", "Введите от 1 до 1000 символов.");
         if (_host) return PublishChatAsync(LocalName.Id, text.Trim());
         if (_uplink == null) throw Error("CHANNEL_NOT_OPEN", "Канал закрыт.");
         return SendPacketAsync(_uplink, new("chat", Text: text.Trim()));

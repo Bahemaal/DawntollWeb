@@ -51,7 +51,7 @@
               <div class="qr-wrap"><InvitationQr Value="@SignalOutput" /></div>
             </div>
           }
-          @if (HostRole && Session.Active && !Session.Started) { <button id="start-game" class="secondary" @onclick="Session.StartAsync">Начать игру</button> }
+          @if (HostRole && Session.Active && !Session.Started) { <button id="start-game" disabled="@ControlsLocked" class="secondary" @onclick="Session.StartAsync">Начать игру</button> }
           @if (Session.Started) { <p>Игра началась</p> }
           <p id="notice" class="notice @(NoticeError ? "error" : "")" role="status" aria-live="polite">@Notice</p>
           @if (ShowReset) { <button id="reset" class="text-button" disabled="@ControlsLocked" @onclick="LeaveAsync">Выйти из экипажа</button> }
