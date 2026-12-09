@@ -196,7 +196,7 @@ footer p { letter-spacing: 0; font-size: .75rem; margin: 0; }
 .latency[data-quality=poor] { color: var(--error-ink); }
 .screen-toggle { display: grid; place-items: center; min-width: 2rem; min-height: 2rem; inset-inline-end: .65rem; background: var(--surface); font-size: .75rem; padding: .35rem .5rem; }
 .game-screen:fullscreen .screen-toggle { display: none; }
-.game-screen { isolation: isolate; overflow: hidden; }
+.game-screen { isolation: isolate; overflow: hidden; --radar-size: clamp(8.25rem, 21vmin, 14.25rem); }
 .field-hud, .interaction-prompt, .game-screen .scoreboard { color: var(--hud-ink); background: var(--hud-surface); border: 1px solid var(--hud-empty); border-radius: .4rem; }
 .field-hud { max-inline-size: calc(100% - 3.8rem); position: absolute; inset: .65rem auto auto .65rem; padding: .6rem .72rem; font-size: .75rem; pointer-events: none; }
 .field-status { display: grid; grid-template-columns: repeat(2, minmax(0,auto)); gap: .36rem .9rem; }
@@ -211,12 +211,13 @@ footer p { letter-spacing: 0; font-size: .75rem; margin: 0; }
 .equipped { display: flex; align-items: center; gap: .35rem; margin-top: .45rem; border-top: 1px solid var(--hud-empty); padding-top: .35rem; }
 .equipped span { margin-right: auto; }
 .game-screen kbd { border: 1px solid var(--hud-line); padding: .05rem .3rem; border-radius: .2rem; font: inherit; font-weight: 700; }
-.interaction-prompt { position: absolute; left: 50%; top: 61%; transform: translate(-50%,-50%); padding: .42rem .65rem; font-size: .85rem; text-align: center; pointer-events: none; }
+.interaction-prompt { position: absolute; inset-block-end: 9%; inset-inline: clamp(.5rem, 100% - 44rem, var(--radar-size)) calc(var(--radar-size) + 1rem); margin-inline: auto; inline-size: fit-content; padding: .84rem min(3vw, 1.3rem); border-radius: .65rem; font-size: 1.7rem; line-height: 1.15; text-align: center; overflow-wrap: anywhere; pointer-events: none; }
+.interaction-prompt kbd { padding: .1rem .6rem; border-radius: .4rem; }
 .game-screen .scoreboard { inset: auto auto .65rem .65rem; padding: .35rem .55rem; pointer-events: auto; }
 .game-screen .scoreboard summary { cursor: pointer; }
 .damage-flash { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 26%, var(--damage-edge) 100%); animation: damage-fade .6s ease-out both; }
 @keyframes damage-fade { from { opacity: 1; } to { opacity: 0; } }
-.minimap { position: absolute; inset: auto .65rem .65rem auto; inline-size: clamp(8.25rem, 21vmin, 14.25rem); pointer-events: none; }
+.minimap { position: absolute; inset: auto .65rem .65rem auto; inline-size: var(--radar-size); pointer-events: none; }
 .radar-base { fill: var(--map-ground); stroke: var(--hud-line); stroke-width: 1.4; }
 .radar-bearing { transform: rotate(var(--map-turn, 0rad)); }
 .radar-contours { fill: none; stroke: var(--map-contour); stroke-width: 30; }
