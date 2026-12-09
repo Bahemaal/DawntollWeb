@@ -48,12 +48,18 @@
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(100));
         PlayerOrder? previous = null;
+        var ticksSinceOrder = 0;
         try
         {
             while (await timer.WaitForNextTickAsync(cancellation) && Lobby.Game != null)
             {
                 var order = await _view!.InvokeAsync<PlayerOrder>("input", _renderer!.Heading);
-                if (order != previous) { await Lobby.OrderAsync(order); previous = order; }
+                ticksSinceOrder++;
+                if (order != previous || ticksSinceOrder >= 8)
+                {
+                    try { await Lobby.OrderAsync(order); previous = order; ticksSinceOrder = 0; }
+                    catch (ConnectionException) { previous = null; }
+                }
                 await Lobby.TickAsync();
                 StateHasChanged();
             }

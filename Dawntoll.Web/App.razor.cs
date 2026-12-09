@@ -233,7 +233,7 @@ public partial class App
         }
     }
 
-    private async Task SelectRoleAsync(bool host)
+    private async Task SelectRoleAsync(bool host, bool preserveChat = false)
     {
         await Session.ResetAsync();
         HostRole = host;
@@ -244,7 +244,7 @@ public partial class App
         SignalInput = SignalOutput = SignalFeedback = MessageText = "";
         SignalValid = InputInvalid = false;
         _diagnostics.Clear();
-        Messages.Clear();
+        if (!preserveChat) Messages.Clear();
         SetNotice("");
     }
 
@@ -347,7 +347,7 @@ public partial class App
                 SetNotice("Нужно приглашение для возврата в прежний экипаж.", true);
                 return;
             }
-            await SelectRoleAsync(false);
+            await SelectRoleAsync(false, incoming.ReturnName != 0 && signal.SessionId == Session.Id.ToString());
             SignalInput = location;
             ValidateInput();
             await RunAsync(() => CreateAnswerAsync(location));

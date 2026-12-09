@@ -14,6 +14,7 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
         public IPeerTransport Transport { get; } = transport;
         public Guid Attempt { get; set; }
         public int ReturnName { get; set; }
+        public int LastOrderTick { get; set; }
         public int Name { get; set; }
         public bool Admitted { get; set; }
         public string? Ping { get; set; }
@@ -221,7 +222,11 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
             if (!seat.Admitted) return;
             if (packet.Kind == "regions" && Game != null && packet.Regions is { Length: > 0 and <= 3 } regions)
                 await SendPacketAsync(seat, new("repair", Supplies: Game.State.Supplies.Where(s => regions.Contains(s.Id / 4)).ToArray(), Tick: Game.State.Tick));
-            if (packet.Kind == "order" && packet.Order != null) Game?.Input(seat.Name, packet.Order);
+            if (packet.Kind == "order" && packet.Order != null && Game != null)
+            {
+                seat.LastOrderTick = Game.State.Tick;
+                Game.Input(seat.Name, packet.Order);
+            }
             if (packet.Kind == "snapshot" && Game != null) await SendPacketAsync(seat, new("world", Frame: Game.State));
             if (packet.Kind == "input") { _members[seat.Name] = new(seat.Name, packet.Gamepad); await PublishRosterAsync(); }
             if (packet.Kind == "chat" && ValidText(packet.Text)) await PublishChatAsync(seat.Name, packet.Text!);
