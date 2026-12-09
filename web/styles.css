@@ -133,6 +133,7 @@ textarea[readonly] { min-block-size: 5rem; overflow-wrap: anywhere; }
 details { margin-block-start: 1.5rem; border-block-start: 1px solid var(--line); padding-block-start: 1.125rem; font-size: .875rem; line-height: 1.7; color: var(--muted); }
 summary { cursor: pointer; color: var(--ink); font-size: .875rem; min-block-size: 2.75rem; }
 details p { margin-block-end: 0; }
+#diagnostics { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .75rem; line-height: 1.7; max-block-size: 18rem; overflow: auto; }
 .chat { display: flex; flex-direction: column; min-block-size: 29.375rem; }
 .status { font-size: .75rem; color: var(--muted); background: var(--status); padding: .375rem .5625rem; border-radius: 3px; }
 .status[data-state=connected] { color: var(--success-ink); background: var(--success); }

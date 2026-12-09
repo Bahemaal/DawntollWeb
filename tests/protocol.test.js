@@ -7,8 +7,21 @@ test('compressed signaling round trip through a project URL', async () => {
   const id = crypto.randomUUID();
   const description = { type: 'offer', sdp: 'v=0\r\na=ice-ufrag:example\r\n' };
   const token = await encodeSignal(description, id);
+  assert.ok(token.startsWith('invite='));
   const url = signalLink(token, { origin: 'https://example.org', pathname: '/DawntollWeb/' });
   assert.deepEqual(await decodeSignal(url), { v: 1, sessionId: id, ...description });
+});
+
+test('typed links validate both prefix and payload while accepting legacy tokens', async () => {
+  const id = crypto.randomUUID();
+  const offer = await encodeSignal({ type: 'offer', sdp: 'offer' }, id);
+  const answer = await encodeSignal({ type: 'answer', sdp: 'answer' }, id);
+  assert.ok(answer.startsWith('answer='));
+  await assert.rejects(decodeSignal(offer, 'answer'), { code: 'SIGNAL_WRONG_TYPE' });
+  await assert.rejects(decodeSignal(answer, 'offer'), { code: 'SIGNAL_WRONG_TYPE' });
+  await assert.rejects(decodeSignal(offer.replace('invite=', 'answer=')), { code: 'SIGNAL_LABEL_MISMATCH' });
+  assert.equal((await decodeSignal(offer.slice('invite='.length), 'offer')).sessionId, id);
+  await assert.rejects(decodeSignal('bad url#invite=x'), { code: 'SIGNAL_URL_INVALID' });
 });
 test('invalid and oversized invitations are rejected', async () => {
   for (const input of ['', 'not a link', 'a'.repeat(24001), 'hello']) await assert.rejects(decodeSignal(input));

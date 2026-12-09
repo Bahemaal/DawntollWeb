@@ -28,10 +28,10 @@ test('only the answer for the current host invitation can be accepted once', asy
   const host = new Session(() => transport);
   const offer = await decodeSignal(await host.host());
   const answer = id => encodeSignal({ type: 'answer', sdp: 'answer' }, id);
-  await assert.rejects(host.accept(await answer(crypto.randomUUID())));
+  await assert.rejects(host.accept(await answer(crypto.randomUUID())), { code: 'SESSION_MISMATCH' });
   assert.equal(transport.accepted, 0);
   await host.accept(await answer(offer.sessionId));
-  await assert.rejects(host.accept(await answer(offer.sessionId)));
+  await assert.rejects(host.accept(await answer(offer.sessionId)), { code: 'ANSWER_ALREADY_ACCEPTED' });
   assert.equal(transport.accepted, 1);
   host.close();
 });

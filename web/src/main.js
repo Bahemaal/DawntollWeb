@@ -1,5 +1,6 @@
 import { Session } from './session/session.js';
 import { signalLink, decodeSignal } from './network/signaling.js';
+import { formatError } from './network/connection-error.js';
 
 const $ = id => document.getElementById(id);
 const session = new Session();
@@ -10,6 +11,38 @@ let answerAccepted = false;
 let qrModule;
 let outputVersion = 0;
 let invitationPending = false;
+let validationVersion = 0;
+let signalValid = false;
+const diagnostics = [];
+
+function recordDiagnostic(detail) {
+  diagnostics.push(`${new Date().toLocaleTimeString('ru-RU')} ${JSON.stringify(detail)}`);
+  if (diagnostics.length > 60) diagnostics.shift();
+  $('diagnostics').textContent = diagnostics.join('\n');
+}
+
+async function validateInput() {
+  const version = ++validationVersion;
+  const input = $('signal-input').value.trim();
+  signalValid = false;
+  $('signal-input').removeAttribute('aria-invalid');
+  $('signal-feedback').textContent = input ? 'Проверяем ссылку...' : '';
+  controls();
+  if (!input) return;
+  try {
+    await decodeSignal(input, role === 'host' ? 'answer' : 'offer');
+    if (version !== validationVersion) return;
+    signalValid = true;
+    $('signal-feedback').classList.remove('error');
+    $('signal-feedback').textContent = role === 'host' ? 'Это ответ гостя. Можно принять.' : 'Это приглашение хоста. Можно создать ответ.';
+  } catch (error) {
+    if (version !== validationVersion) return;
+    $('signal-input').setAttribute('aria-invalid', 'true');
+    $('signal-feedback').classList.add('error');
+    $('signal-feedback').textContent = formatError(error);
+  }
+  controls();
+}
 
 function notice(text, error = false) {
   $('notice').textContent = text;
@@ -20,7 +53,7 @@ function controls() {
   $('host-tab').disabled = busy;
   $('guest-tab').disabled = busy;
   $('create').disabled = busy;
-  $('apply').disabled = busy || answerAccepted || phase === 'connected';
+  $('apply').disabled = busy || !signalValid || answerAccepted || phase === 'connected';
   $('reset').disabled = busy;
 }
 
@@ -30,7 +63,9 @@ async function run(action) {
   controls();
   notice('Подготавливаем соединение…');
   try { await action(); } catch (error) {
-    notice(error.message || 'Не удалось установить связь. Создайте новое приглашение.', true);
+    notice(formatError(error), true);
+    recordDiagnostic({ event: 'operation-error', code: error.code || error.name });
+    $('reset').hidden = false;
   } finally {
     busy = false;
     controls();
@@ -53,6 +88,12 @@ function selectRole(nextRole) {
   answerAccepted = false;
   role = nextRole;
   outputVersion++;
+  validationVersion++;
+  signalValid = false;
+  $('signal-feedback').textContent = '';
+  $('signal-input').removeAttribute('aria-invalid');
+  diagnostics.length = 0;
+  $('diagnostics').textContent = 'События соединения появятся здесь. Адреса и содержимое ссылок не записываются.';
   $('host-tab').classList.toggle('selected', role === 'host');
   $('guest-tab').classList.toggle('selected', role === 'guest');
   $('host-tab').setAttribute('aria-pressed', role === 'host');
@@ -65,6 +106,7 @@ function selectRole(nextRole) {
   $('signal-input').value = '';
   $('signal-output').value = '';
   $('input-label').textContent = role === 'host' ? 'Ответ гостя' : 'Приглашение хоста';
+  $('signal-input').placeholder = role === 'host' ? 'Вставьте ответ гостя с #answer=' : 'Вставьте приглашение хоста с #invite=';
   $('apply').textContent = role === 'host' ? 'Подключить гостя' : 'Создать ответ';
   $('messages').replaceChildren($('empty-chat'));
   $('empty-chat').hidden = false;
@@ -79,6 +121,7 @@ async function showOutput(token) {
   $('outgoing').hidden = false;
   $('reset').hidden = false;
   $('output-label').textContent = role === 'host' ? 'ВАШЕ ПРИГЛАШЕНИЕ' : 'ВАШ ОТВЕТ ХОСТУ';
+  $('copy').textContent = role === 'host' ? 'Скопировать приглашение' : 'Скопировать ответ';
   $('output-hint').textContent = role === 'host' ? 'Передайте гостю ссылку или QR-код.' : 'Хост должен вставить этот ответ у себя.';
   $('qr').hidden = true;
   $('qr-status').textContent = 'Подготавливаем QR…';
@@ -100,6 +143,7 @@ async function showOutput(token) {
 $('host-tab').addEventListener('click', () => selectRole('host'));
 $('guest-tab').addEventListener('click', () => selectRole('guest'));
 $('reset').addEventListener('click', () => selectRole(role));
+$('signal-input').addEventListener('input', () => { void validateInput(); });
 $('create').addEventListener('click', () => run(async () => {
   const token = await session.host();
   $('create').hidden = true;
@@ -139,10 +183,16 @@ session.addEventListener('state', event => {
     notice('Попутчик на связи. Проверьте канал сообщением.');
     $('message').focus();
   }
-  if (phase === 'failed') notice('Прямое соединение не удалось. Сбросьте сессию и попробуйте другую сеть. Строгий NAT или блокировка UDP могут мешать связи.', true);
   if (phase === 'closed') notice('Попутчик отключился. Для нового соединения сбросьте сессию.');
   if (phase === 'disconnected') notice('Связь прервана. Ожидаем восстановления канала.');
   controls();
+});
+session.addEventListener('diagnostic', event => recordDiagnostic(event.detail));
+session.addEventListener('failure', event => {
+  const { code, message } = event.detail;
+  notice(`${message} [${code}]`, true);
+  recordDiagnostic(event.detail);
+  $('reset').hidden = false;
 });
 const emptyChat = $('empty-chat');
 session.addEventListener('message', event => {
@@ -162,7 +212,7 @@ session.addEventListener('message', event => {
 $('chat-form').addEventListener('submit', event => {
   event.preventDefault();
   try { session.send($('message').value); $('message').value = ''; }
-  catch (error) { notice(error.message, true); }
+  catch (error) { notice(formatError(error), true); }
 });
 window.addEventListener('pagehide', () => session.close());
 
@@ -173,11 +223,18 @@ async function importInvitation() {
   history.replaceState(null, '', location.pathname + location.search);
   try {
     const signal = await decodeSignal(hash.slice(1));
+    if (signal.type === 'answer') {
+      $('signal-input').value = hash.slice(1);
+      if (role === 'host' && phase === 'waiting') {
+        await validateInput();
+        notice('Получен ответ гостя. Нажмите «Подключить гостя».');
+      } else notice('Это ответ гостя (#answer=). Вставьте его в поле «Ответ гостя» исходной вкладки хоста. Открытие новой вкладки не восстанавливает сессию.', true);
+      return;
+    }
     selectRole(signal.type === 'offer' ? 'guest' : 'host');
     $('signal-input').value = hash.slice(1);
     if (signal.type === 'offer') await run(() => createAnswer(hash.slice(1)));
-    else notice('Ответ нужно вставить в исходную вкладку хоста. Эта вкладка не хранит его сессию.', true);
-  } catch (error) { notice(error.message, true); }
+  } catch (error) { notice(formatError(error), true); }
 }
 if (!globalThis.RTCPeerConnection || !globalThis.CompressionStream || !globalThis.isSecureContext) {
   notice('Нужен современный браузер с WebRTC и HTTPS. Локально используйте localhost.', true);
