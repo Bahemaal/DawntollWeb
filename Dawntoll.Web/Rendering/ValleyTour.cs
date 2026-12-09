@@ -8,21 +8,61 @@ public sealed class ValleyTour
 {
     private readonly RailwayGame _game;
     private readonly ValleyRenderer _renderer;
-    private readonly int _walker;
+    private readonly float _setback;
+    private readonly float _altitude;
     private double _last;
     private double _elapsed;
     private double _pending;
-    private Vector3 _focus;
-    private Vector3 _eye;
 
     public ValleyTour(int seed)
     {
         _game = new([],seed);
         _renderer = new(0,0,_game.Map);
-        _walker = _game.State.Walkers.MinBy(w => w.Position.DistanceSquared(RailwayGame.Train))!.Id;
+        var setback = 16f;
+        var altitude = FlightAltitude(setback);
+        while (altitude > 20 && setback > 8)
+        {
+            setback -= 2;
+            altitude = FlightAltitude(setback);
+        }
+        _setback = setback;
+        _altitude = altitude;
     }
 
-    private Vector3 Surface(GroundPoint p) => new(p.X*.01f,(float)_game.Map.WalkingHeight(p)*.01f,p.Z*.01f);
+    private static Vector2 FlightPath(float phase, float setback) =>
+        new(-setback + 2.8f*MathF.Sin(phase), 31 + 7*MathF.Cos(phase));
+
+    private float Skyline(Vector2 p)
+    {
+        var point = new GroundPoint((int)MathF.Round(p.X*100), (int)MathF.Round(p.Y*100));
+        var ground = (float)_game.Map.GroundHeight(point)*.01f;
+        foreach (var site in _game.Map.Shelters)
+            if (!site.IsRailcar && site.Bounds.Contains(point,80))
+                return (site.FloorHeight+site.WallHeight)*.01f+1.6f;
+        return ground + (Math.Abs(p.X)>4.6f ? 6 : 0);
+    }
+
+    private float FlightAltitude(float setback)
+    {
+        var altitude = 13f;
+        var sun = ValleyLight.Direction(0);
+        for (var i = 0; i < 16; i++)
+        {
+            var eye = FlightPath(MathF.Tau*i/16,setback);
+            for (var j = 0; j < 18; j++)
+            {
+                var t = j/20f;
+                var ground = Skyline(Vector2.Lerp(eye,Vector2.Zero,t));
+                altitude = Math.Max(altitude,(ground+1.2f-2*t)/(1-t));
+            }
+            for (var d = 0; d < 96; d += 2)
+            {
+                var ground = Skyline(eye + new Vector2(sun.X,sun.Z)*d);
+                altitude = Math.Max(altitude,ground + 2 - sun.Y*d);
+            }
+        }
+        return altitude;
+    }
 
     public void Render(IJSInProcessObjectReference gpu, double now)
     {
@@ -35,18 +75,13 @@ public sealed class ValleyTour
             _game.Step();
             _pending -= .1;
         }
-        var walker = _game.State.Walkers.First(w=>w.Id==_walker);
-        var t = (float)_elapsed;
-        var along = .5f-.5f*MathF.Cos(t*.075f);
-        var focus = Vector3.Lerp(Surface(walker.Position)+Vector3.UnitY, new(0,2.4f,-4), along);
-        var eye = focus+new Vector3(3.5f+6*MathF.Sin(t*.047f),3.7f+along*2.8f,10+along*3.5f);
-        var under = new GroundPoint((int)(eye.X*100),(int)(eye.Z*100));
-        var surface = Surface(under).Y;
-        var roof = _game.Map.Shelters.FirstOrDefault(s=>s.Bounds.Contains(under,65));
-        eye.Y = Math.Max(eye.Y,surface+(roof?.WallHeight??0)*.01f+1.5f);
-        var follow = _elapsed==0 ? 1 : 1-MathF.Exp(-2*(float)dt);
-        _focus = Vector3.Lerp(_focus,focus,follow);
-        _eye = Vector3.Lerp(_eye,eye,follow);
-        _renderer.Flyover(gpu,_game.State,now,_eye,_focus);
+        var phase = (float)_elapsed*.034f;
+        var path = FlightPath(phase,_setback);
+        var eye = new Vector3(path.X,_altitude+1-MathF.Cos(phase),path.Y);
+        var train = Vector3.Normalize(new Vector3(0,1.5f,-4)-eye);
+        var dawn = Math.Min(1,(float)_game.State.Tick/RailwayGame.SunriseTick);
+        var sun = ValleyLight.Direction(dawn);
+        var look = Vector3.Normalize(Vector3.Lerp(train,sun,.48f));
+        _renderer.Flyover(gpu,_game.State,now,eye,eye+look);
     }
 }
