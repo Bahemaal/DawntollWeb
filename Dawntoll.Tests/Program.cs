@@ -397,6 +397,7 @@ Check("only a wrench installs local salvage once and replicas restore the same s
     var player = game.State.Players[0] with { Position=repair.Fallen };
     var items = game.State.Supplies.ToArray();
     var count = 0;
+    Assert(WorldInventory.NearUnrepairedWall(game.Map,repair.Fallen,items) && WorldInventory.NearUnrepairedWall(game.Map,repair.Socket,items));
     Assert(!WorldInventory.ApplyHeld(game.Map,player,items,ref count));
     WorldInventory.Handle(game.Map,player,items);
     Assert(WorldInventory.Held(items,1)?.Id==repair.Id);
@@ -414,6 +415,7 @@ Check("only a wrench installs local salvage once and replicas restore the same s
     foreach (var world in new[]{game,guest,resumed})
     {
         Assert(!world.Map.CanStand(repair.Socket,0));
+        Assert(!WorldInventory.NearUnrepairedWall(world.Map,repair.Fallen,world.State.Supplies));
         Assert(world.Map.Repairs.Count(r=>r.Site.Walls.Contains(r.Bounds))==1);
         Assert(WorldInventory.Nearby(world.Map,player,world.State.Supplies,0).Kind!=InteractionKind.Rebuild);
     }

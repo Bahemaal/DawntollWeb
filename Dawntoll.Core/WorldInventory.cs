@@ -22,6 +22,18 @@ public static class WorldInventory
     public static Supply? Held(Supply[] items, int player) =>
         Array.Find(items, s => s.Carrier == player);
 
+    public static bool NearUnrepairedWall(ValleyMap map, GroundPoint player, Supply[] items)
+    {
+        foreach (var item in items)
+        {
+            if (item.Kind != ItemKind.WallSection || item.FittedAt != 0) continue;
+            var socket = map.Repairs[item.Id-RackItemCount].Socket;
+            if (Reachable(map,player,socket,200) ||
+                item.Available && item.Flight==null && Reachable(map,player,item.Position,200)) return true;
+        }
+        return false;
+    }
+
     public static Interaction Nearby(ValleyMap map, PlayerState player, Supply[] items, int repaired)
     {
         var held = Held(items, player.Id);
