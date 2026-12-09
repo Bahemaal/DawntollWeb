@@ -5,16 +5,17 @@ namespace Dawntoll.Web.Rendering;
 
 public sealed partial class ValleyRenderer
 {
-    private void Item(ItemKind kind, Vector3 at, float yaw, float roll, float size, Vector3 travel = default)
+    private void Item(ItemKind kind, Vector3 at, float yaw, float roll, float size, Vector3 travel = default, float turn=0)
     {
         var steel = new Vector3(.65f,.73f,.75f);
         var grip = new Vector3(.20f,.17f,.17f);
-        void Piece(float x,float y,float z,float w,float h,float d,Vector3 color,float tilt=0)
+        void Piece(float x,float y,float z,float w,float h,float d,Vector3 color,float tilt=0,Surface material=Surface.Metal)
         {
             var a = x*MathF.Cos(roll)-y*MathF.Sin(roll);
             var b = x*MathF.Sin(roll)+y*MathF.Cos(roll);
-            var center = new Vector3(a*MathF.Cos(yaw)+z*MathF.Sin(yaw),b,z*MathF.Cos(yaw)-a*MathF.Sin(yaw));
-            Box(at+center*size,new Vector3(w,h,d)*size,color,yaw,travel:travel,roll:roll+tilt);
+            var offset = new Vector3(a,b,z)*size;
+            var center = Rotate(offset,yaw);
+            Box(at+center,new Vector3(w,h,d)*size,color,yaw,travel:travel+Rotate(offset,yaw+turn)-center,roll:roll+tilt,material:material,turn:turn);
         }
         switch (kind)
         {
@@ -28,9 +29,9 @@ public sealed partial class ValleyRenderer
             case ItemKind.WireBat:
                 var oak = new Vector3(.62f,.35f,.17f);
                 Piece(0,.10f,0,.031f,.17f,.03f,grip);
-                Piece(0,-.07f,0,.047f,.018f,.045f,oak);
-                Piece(0,.31f,0,.046f,.08f,.041f,oak);
-                Piece(0,.54f,0,.064f,.17f,.058f,oak);
+                Piece(0,-.07f,0,.047f,.018f,.045f,oak,material:Surface.Timber);
+                Piece(0,.31f,0,.046f,.08f,.041f,oak,material:Surface.Timber);
+                Piece(0,.54f,0,.064f,.17f,.058f,oak,material:Surface.Timber);
                 for (var i=0;i<5;i++)
                 {
                     var y=.41f+i*.059f;

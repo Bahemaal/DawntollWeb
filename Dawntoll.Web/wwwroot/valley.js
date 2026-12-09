@@ -21,6 +21,11 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
   const skyProgram = compile(skyVertex, skyFragment);
   const depthProgram = compile(shadowVertex, shadowFragment);
   const shadows = createShadowTarget(gl, preview || canvas.clientWidth < 600 ? 1024 : 2048);
+  const nearShadows = createShadowTarget(gl, 1024);
+  gl.useProgram(program);
+  gl.uniform1i(gl.getUniformLocation(program, 'nearMap'),1);
+  const nearWindow = gl.getUniformLocation(program,'nearWindow');
+  const shadowWindow = gl.getUniformLocation(depthProgram,'shadowWindow');
   const buffer = gl.createBuffer();
   const attr = (location, size, stride, offset, divisor = 0) => {
     gl.enableVertexAttribArray(location);
@@ -29,6 +34,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
   };
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.STATIC_DRAW);
+  const instanceStride = 18;
   function batch(ground) {
     const vao = gl.createVertexArray();
     const data = gl.createBuffer();
@@ -40,7 +46,8 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       attr(0,3,4,0); attr(1,1,4,3);
       gl.bindBuffer(gl.ARRAY_BUFFER, data);
-      for (let i=0; i<5; i++) attr(i+2, i===4 ? 4 : 3, 16, i*3, 1);
+      for (let i=0; i<5; i++) attr(i+2, i===4 ? 4 : 3, instanceStride, i*3, 1);
+      attr(8,2,instanceStride,16,1);
     }
     gl.bindVertexArray(null);
     return { vao, data, count: 0 };
@@ -75,6 +82,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
     gl.vertexAttrib3f(4,1,1,1);
     gl.vertexAttrib4f(6,0,1,0,0);
     gl.vertexAttrib1f(1,1);
+    gl.vertexAttrib2f(8,0,0);
     gl.drawElements(gl.TRIANGLES,terrain.count,gl.UNSIGNED_INT,0);
     gl.vertexAttrib3f(7,0,0,0);
     instances(scenery);
@@ -94,16 +102,16 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
       terrain.count = indices.byteLength / 4;
       gl.bindVertexArray(null);
-      upload(scenery, objects, 16, gl.STATIC_DRAW);
-      upload(train, rollingStock, 16, gl.STATIC_DRAW);
+      upload(scenery, objects, instanceStride, gl.STATIC_DRAW);
+      upload(train, rollingStock, instanceStride, gl.STATIC_DRAW);
     },
     upload(bytes, body, cargo) {
-      upload(actors, bytes, 16, gl.DYNAMIC_DRAW);
-      upload(localBody, body, 16, gl.DYNAMIC_DRAW);
-      upload(freight, cargo, 16, gl.DYNAMIC_DRAW);
+      upload(actors, bytes, instanceStride, gl.DYNAMIC_DRAW);
+      upload(localBody, body, instanceStride, gl.DYNAMIC_DRAW);
+      upload(freight, cargo, instanceStride, gl.DYNAMIC_DRAW);
     },
-    equip(bytes) { upload(heldItem, bytes, 16, gl.DYNAMIC_DRAW); },
-    draw(x,y,z,dx,dz,cp,sp,blend,dawn,time,seed,turn,departure,sunX,sunY,sunZ,swing) {
+    equip(bytes) { upload(heldItem, bytes, instanceStride, gl.DYNAMIC_DRAW); },
+    draw(x,y,z,dx,dz,cp,sp,blend,dawn,time,seed,turn,departure,sunX,sunY,sunZ,swing,shadowX,shadowY,radius) {
       if (screen && turn !== previousTurn) {
         screen.style.setProperty('--map-turn', turn + 'rad');
         previousTurn = turn;
@@ -114,8 +122,15 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       shadows.begin();
       gl.useProgram(depthProgram);
       gl.uniform3f(depthSun,sunX,sunY,sunZ);
+      gl.uniform3f(shadowWindow,0,0,94);
       world(depthLens,width/height,blend,dawn,departure,true);
       shadows.end();
+      nearShadows.begin();
+      gl.uniform3f(shadowWindow,shadowX,shadowY,radius);
+      world(depthLens,width/height,blend,dawn,departure,true);
+      nearShadows.end();
+      shadows.bind(0);
+      nearShadows.bind(1);
       gl.viewport(0,0,width,height);
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.disable(gl.DEPTH_TEST);
@@ -130,6 +145,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       gl.uniform3f(camera,x,y,z);
       gl.uniform4f(rotation,dx,dz,cp,sp);
       gl.uniform3f(surfaceSun,sunX,sunY,sunZ);
+      gl.uniform3f(nearWindow,shadowX,shadowY,radius);
       gl.uniform2f(hand,0,0);
       world(lens,width/height,blend,dawn,departure,false);
       if (heldItem.count) {
@@ -150,6 +166,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       gl.deleteProgram(skyProgram);
       gl.deleteProgram(depthProgram);
       shadows.dispose();
+      nearShadows.dispose();
     }
   };
 }
