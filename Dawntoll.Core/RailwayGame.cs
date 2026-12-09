@@ -3,38 +3,49 @@ namespace Dawntoll.Core;
 public readonly record struct GroundPoint(int X, int Z)
 {
     public int DistanceSquared(GroundPoint other) => (X - other.X) * (X - other.X) + (Z - other.Z) * (Z - other.Z);
-    public GroundPoint Offset(double x, double z) => new(Math.Clamp(X + (int)Math.Round(x), -2900, 2900), Math.Clamp(Z + (int)Math.Round(z), -2900, 2900));
+    public GroundPoint Offset(double x, double z) => new(Math.Clamp(X + (int)Math.Round(x), -ValleyMap.Limit, ValleyMap.Limit), Math.Clamp(Z + (int)Math.Round(z), -ValleyMap.Limit, ValleyMap.Limit));
 }
 
-public sealed record PlayerState(int Id, GroundPoint Position, int Heading = 0, int Cargo = 0, int Health = 3);
-public sealed record Walker(int Id, GroundPoint Position, int Health);
+public sealed record PlayerState(int Id, GroundPoint Position, int Heading = 0, int Cargo = 0, int Health = 3, int LastHitTick = 0);
+public sealed record Walker(int Id, GroundPoint Position, int Health, int Heading = 0);
 public sealed record Supply(int Id, GroundPoint Position, bool Available);
-public sealed record PlayerOrder(int Forward, int Side, int Heading, bool Use, bool Attack);
-public sealed record WorldFrame(int Tick, int Repaired, bool Departed, PlayerState[] Players, Walker[] Walkers, Supply[] Supplies);
+public sealed record PlayerOrder(int Forward, int Side, int Heading, bool Use, bool Attack, bool Sprint = false);
+public sealed record WorldFrame(int Tick, int Repaired, bool Departed, PlayerState[] Players, Walker[] Walkers, Supply[] Supplies, int Seed = 0);
 public sealed record WorldDelta(int Tick, int Repaired, bool Departed, PlayerState[] Players, Walker[] Walkers, Supply[] Supplies, int[]? Checks);
 
 public sealed class RailwayGame
 {
     public const int RepairCost = 4;
     public const int SunriseTick = 1200;
-    public static readonly GroundPoint Train = new(0, 0);
+    public static readonly GroundPoint Train = new(0, 310);
     private readonly Dictionary<int, PlayerOrder> _orders = [];
+    public ValleyMap Map { get; }
     public WorldFrame State { get; private set; }
 
     public RailwayGame(IEnumerable<int> players, int seed)
     {
+        Map = new(seed);
         var random = new Random(seed);
         var supplies = Enumerable.Range(0, 10).Select(i =>
         {
-            var angle = i * Math.Tau / 10;
-            var radius = random.Next(650, 2000);
-            return new Supply(i, new((int)(Math.Sin(angle) * radius), (int)(Math.Cos(angle) * radius)), true);
+            GroundPoint point;
+            do
+            {
+                var angle = (i + random.NextDouble()) * Math.Tau / 10;
+                var radius = random.Next(900, 4850);
+                point = new((int)(Math.Sin(angle) * radius), (int)(Math.Cos(angle) * radius));
+            } while (!Map.OpenGround(point, 220));
+            return new Supply(i, point, true);
         }).ToArray();
         var walkers = supplies.Where(s => s.Id % 3 == 2).Select(s => new Walker(s.Id, s.Position.Offset(130, 130), 2)).ToArray();
-        State = new(0, 0, false, players.Select((id, i) => new PlayerState(id, new(-140 + i * 60, 170), Heading: 180)).ToArray(), walkers, supplies);
+        State = new(0, 0, false, players.Select((id, i) => new PlayerState(id, new(-150 + i * 60, 380), Heading: 180)).ToArray(), walkers, supplies, seed);
     }
 
-    public RailwayGame(WorldFrame frame) => State = frame;
+    public RailwayGame(WorldFrame frame)
+    {
+        Map = new(frame.Seed);
+        State = frame;
+    }
 
     public void Input(int id, PlayerOrder order)
     {
@@ -55,8 +66,8 @@ public sealed class RailwayGame
             var player = players[i];
             if (!_orders.TryGetValue(player.Id, out var order)) continue;
             var angle = order.Heading * Math.PI / 180;
-            var scale = 45 / Math.Max(100, Math.Sqrt(order.Forward * order.Forward + order.Side * order.Side));
-            var position = player.Position.Offset((Math.Sin(angle) * order.Forward + Math.Cos(angle) * order.Side) * scale, (Math.Cos(angle) * order.Forward - Math.Sin(angle) * order.Side) * scale);
+            var scale = (order.Sprint ? 78 : 45) / Math.Max(100, Math.Sqrt(order.Forward * order.Forward + order.Side * order.Side));
+            var position = Map.Move(player.Position, (Math.Sin(angle) * order.Forward + Math.Cos(angle) * order.Side) * scale, (Math.Cos(angle) * order.Forward - Math.Sin(angle) * order.Side) * scale);
             var cargo = player.Cargo;
             if (order.Use && position.DistanceSquared(Train) <= 40000) { repaired = Math.Min(RepairCost, repaired + cargo); cargo = 0; }
             else if (order.Use && cargo < RepairCost)
@@ -78,13 +89,33 @@ public sealed class RailwayGame
             var target = players.MinBy(p => p.Position.DistanceSquared(walker.Position));
             if (target == null) continue;
             var distance = Math.Sqrt(target.Position.DistanceSquared(walker.Position));
-            if (distance > 950) continue;
-            if (distance > 70)
-                walkers[i] = walker with { Position = walker.Position.Offset(14 * (target.Position.X - walker.Position.X) / distance, 14 * (target.Position.Z - walker.Position.Z) / distance) };
-            else if (tick % 20 == 0)
-                players[Array.IndexOf(players, target)] = target.Health == 1 ? target with { Position = new(-140, 170), Health = 3 } : target with { Health = target.Health - 1 };
+            if (distance <= 70 && Map.Move(walker.Position, target.Position.X - walker.Position.X, target.Position.Z - walker.Position.Z) == target.Position)
+            {
+                if (tick - target.LastHitTick >= 20)
+                    players[Array.IndexOf(players, target)] = target.Health == 1
+                        ? target with { Position = new(-150, 380), Health = 3, LastHitTick = tick }
+                        : target with { Health = target.Health - 1, LastHitTick = tick };
+                continue;
+            }
+            var destination = target.Position;
+            var speed = 16;
+            if (distance > 1300)
+            {
+                var phase = (tick / 90 + walker.Id) * 1.91 + (previous.Seed % 97);
+                destination = supplies.First(s => s.Id == walker.Id).Position.Offset(240 * Math.Sin(phase), 240 * Math.Cos(phase));
+                speed = 5;
+            }
+            var dx = destination.X - walker.Position.X;
+            var dz = destination.Z - walker.Position.Z;
+            var stride = speed / Math.Max(speed, Math.Sqrt(dx * dx + dz * dz));
+            var next = Map.Move(walker.Position, dx * stride, dz * stride);
+            if (next != walker.Position)
+            {
+                var heading = (int)Math.Round(Math.Atan2(next.X - walker.Position.X, next.Z - walker.Position.Z) * 180 / Math.PI);
+                walkers[i] = walker with { Position = next, Heading = (heading + 360) % 360 };
+            }
         }
-        State = new(tick, repaired, repaired >= RepairCost && tick >= SunriseTick, players, walkers, supplies);
+        State = new(tick, repaired, repaired >= RepairCost && tick >= SunriseTick, players, walkers, supplies, previous.Seed);
         var verify = tick % 30 == 0;
         return new(tick, repaired, State.Departed, verify ? players : players.Except(previous.Players).ToArray(),
             verify ? walkers : walkers.Except(previous.Walkers).ToArray(), supplies.Except(previous.Supplies).ToArray(),
@@ -101,7 +132,7 @@ public sealed class RailwayGame
     {
         if (delta.Tick != State.Tick + 1) return false;
         State = new(delta.Tick, delta.Repaired, delta.Departed, Merge(State.Players, delta.Players, p => p.Id),
-            Merge(State.Walkers, delta.Walkers, w => w.Id), Merge(State.Supplies, delta.Supplies, s => s.Id));
+            Merge(State.Walkers, delta.Walkers, w => w.Id), Merge(State.Supplies, delta.Supplies, s => s.Id), State.Seed);
         return delta.Checks == null || Checks(State).SequenceEqual(delta.Checks);
     }
 

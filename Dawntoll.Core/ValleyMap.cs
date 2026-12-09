@@ -1,0 +1,163 @@
+namespace Dawntoll.Core;
+
+public enum ShelterKind { Coach, Engine, Cottage, Depot, SignalBox }
+
+public readonly record struct Footprint(int Left, int Back, int Right, int Front)
+{
+    public bool Contains(GroundPoint point, int margin = 0) =>
+        point.X >= Left - margin && point.X <= Right + margin && point.Z >= Back - margin && point.Z <= Front + margin;
+}
+
+public sealed class Shelter(ShelterKind kind, GroundPoint center, int halfWidth, int halfDepth)
+{
+    public ShelterKind Kind { get; } = kind;
+    public GroundPoint Center { get; } = center;
+    public bool IsRailcar => Kind is ShelterKind.Coach or ShelterKind.Engine;
+    public Footprint Bounds { get; } = new(center.X - halfWidth, center.Z - halfDepth, center.X + halfWidth, center.Z + halfDepth);
+    public GroundPoint Door => IsRailcar ? new(Bounds.Right, Center.Z) : new(Center.X, Bounds.Front);
+    public Footprint[] Walls { get; } = MakeWalls(kind, center, halfWidth, halfDepth);
+
+    private static Footprint[] MakeWalls(ShelterKind kind, GroundPoint p, int x, int z)
+    {
+        const int halfDoor = 75;
+        const int wall = 12;
+        var left = p.X - x;
+        var right = p.X + x;
+        var back = p.Z - z;
+        var front = p.Z + z;
+        var walls = new List<Footprint>
+        {
+            new(left, back, left + wall, front),
+            new(left, back, right, back + wall)
+        };
+        if (kind is ShelterKind.Coach or ShelterKind.Engine)
+        {
+            walls.Add(new(left, front - wall, right, front));
+            walls.Add(new(right - wall, back, right, p.Z - halfDoor));
+            walls.Add(new(right - wall, p.Z + halfDoor, right, front));
+        }
+        else
+        {
+            walls.Add(new(right - wall, back, right, front));
+            walls.Add(new(left, front - wall, p.X - halfDoor, front));
+            walls.Add(new(p.X + halfDoor, front - wall, right, front));
+        }
+        return walls.ToArray();
+    }
+}
+
+public sealed class ValleyMap
+{
+    public const int Limit = 6400;
+    public const int Cell = 200;
+    public const int Cells = 2 * Limit / Cell;
+    private readonly int[,] _heights = new int[Cells + 1, Cells + 1];
+    public Shelter[] Shelters { get; }
+
+    public ValleyMap(int seed)
+    {
+        var random = new Random(seed);
+        var sites = new List<Shelter>
+        {
+            new(ShelterKind.Engine, new(0, 0), 140, 225),
+            new(ShelterKind.Coach, new(0, -510), 140, 245),
+            new(ShelterKind.Coach, new(0, -1060), 140, 245)
+        };
+        var kinds = new[] { ShelterKind.Cottage, ShelterKind.Depot, ShelterKind.SignalBox };
+        random.Shuffle(kinds);
+        for (var i = 0; i < 6; i++)
+        {
+            var kind = kinds[i % kinds.Length];
+            var point = new GroundPoint((i % 2 == 0 ? -1 : 1) * random.Next(1200, 3800), (i / 2 - 1) * 2950 + random.Next(-450, 450));
+            var width = kind == ShelterKind.Depot ? 570 : random.Next(280, 390);
+            var depth = kind == ShelterKind.SignalBox ? 235 : random.Next(300, 410);
+            sites.Add(new(kind, point, width, depth));
+        }
+        Shelters = sites.ToArray();
+        var peaks = Enumerable.Range(0, 14).Select(i =>
+        {
+            var angle = (i + random.NextDouble() * .65) * Math.Tau / 14;
+            var radius = random.Next(4050, 6650);
+            return (X: (int)(Math.Sin(angle) * radius), Z: (int)(Math.Cos(angle) * radius),
+                Radius: random.Next(1800, 3350), Height: random.Next(850, 2750));
+        }).ToArray();
+        for (var iz = 0; iz <= Cells; iz++)
+        for (var ix = 0; ix <= Cells; ix++)
+        {
+            var x = ix * Cell - Limit;
+            var z = iz * Cell - Limit;
+            var height = 0d;
+            foreach (var peak in peaks)
+            {
+                var dx = x - peak.X;
+                var dz = z - peak.Z;
+                var weight = Math.Max(0, 1d - (dx * dx + dz * dz) / (double)(peak.Radius * peak.Radius));
+                height += peak.Height * weight * weight;
+            }
+            height *= Math.Clamp((Math.Abs(x) - 320) / 850d, 0, 1);
+            foreach (var site in sites)
+            {
+                if (site.IsRailcar) continue;
+                var b = site.Bounds;
+                var distance = Math.Max(Math.Max(b.Left - x, x - b.Right), Math.Max(b.Back - z, z - b.Front));
+                height *= Math.Clamp((distance - Cell) / 700d, 0, 1);
+            }
+            _heights[ix, iz] = (int)Math.Round(height);
+        }
+    }
+
+    public int Corner(int x, int z) => _heights[x, z];
+
+    public double GroundHeight(GroundPoint point)
+    {
+        var x = Math.Clamp(point.X + Limit, 0, Limit * 2);
+        var z = Math.Clamp(point.Z + Limit, 0, Limit * 2);
+        var ix = Math.Min(x / Cell, Cells - 1);
+        var iz = Math.Min(z / Cell, Cells - 1);
+        var u = x / (double)Cell - ix;
+        var v = z / (double)Cell - iz;
+        var a = Corner(ix, iz);
+        var b = Corner(ix + 1, iz);
+        var c = Corner(ix, iz + 1);
+        var d = Corner(ix + 1, iz + 1);
+        return u + v <= 1 ? a + u * (b - a) + v * (c - a) : d + (1 - u) * (c - d) + (1 - v) * (b - d);
+    }
+
+    public double WalkingHeight(GroundPoint point)
+    {
+        foreach (var car in Shelters)
+        {
+            if (!car.IsRailcar) continue;
+            if (car.Bounds.Contains(point)) return 42;
+            var dx = point.X - car.Bounds.Right;
+            if (dx is >= 0 and < 95 && Math.Abs(point.Z - car.Center.Z) <= 75) return 42 * (1 - dx / 95d);
+        }
+        return GroundHeight(point);
+    }
+
+    public bool OpenGround(GroundPoint point, int margin) => !Shelters.Any(s => s.Bounds.Contains(point, margin));
+
+    public bool CanStand(GroundPoint point, int margin = 22)
+    {
+        foreach (var site in Shelters)
+            if (site.Bounds.Contains(point, margin) && site.Walls.Any(w => w.Contains(point, margin))) return false;
+        return true;
+    }
+
+    public GroundPoint Move(GroundPoint from, double dx, double dz)
+    {
+        var steps = Math.Max(1, (int)Math.Ceiling(Math.Max(Math.Abs(dx), Math.Abs(dz)) / 18));
+        var point = from;
+        for (var i = 1; i <= steps; i++)
+        {
+            var stepX = Math.Round(dx * i / steps) - Math.Round(dx * (i - 1) / steps);
+            var stepZ = Math.Round(dz * i / steps) - Math.Round(dz * (i - 1) / steps);
+            var next = point.Offset(stepX, stepZ);
+            var x = new GroundPoint(next.X, point.Z);
+            if (CanStand(x)) point = x;
+            var z = new GroundPoint(point.X, next.Z);
+            if (CanStand(z)) point = z;
+        }
+        return point;
+    }
+}

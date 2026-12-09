@@ -77,7 +77,7 @@ export function createDevice(canvas, screen, toggle, receiver, vertexSource, fra
       const forward=Number(keys.has('KeyW'))-Number(keys.has('KeyS'))-axis(pad?.axes[1]);
       const side=Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+axis(pad?.axes[0]);
       const order={forward:Math.round(Math.max(-1,Math.min(1,forward))*100),side:Math.round(Math.max(-1,Math.min(1,side))*100),
-        heading,use:interact||keys.has('KeyE')||!!pad?.buttons[0]?.pressed,attack:strike||keys.has('Space')||!!pad?.buttons[2]?.pressed};
+        heading,sprint:keys.has('ShiftLeft')||keys.has('ShiftRight')||!!pad?.buttons[10]?.pressed,use:interact||keys.has('KeyE')||!!pad?.buttons[0]?.pressed,attack:strike||keys.has('Space')||!!pad?.buttons[2]?.pressed};
       interact=strike=false;
       return order;
     },

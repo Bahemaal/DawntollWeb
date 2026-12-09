@@ -42,7 +42,7 @@ public sealed partial class CrewLobby
             }
             catch (JsonException) { return null; }
         }
-        if (data == null || data.Version != SignalCodec.Version || data.Crew == Guid.Empty || !Callsign.IsValid(data.Name) || !Callsign.IsValid(data.Captain)
+        if (data == null || (data.Version != SignalCodec.Version && data.Version != "0.1.2") || data.Crew == Guid.Empty || !Callsign.IsValid(data.Name) || !Callsign.IsValid(data.Captain)
             || data.Capacity is < 1 or > 6 || data.Passes == null || data.Passes.Length >= data.Capacity
             || data.Passes.Any(p => p == null || !Callsign.IsValid(p.Name) || p.Secret?.Length != 64)
             || data.Passes.Select(p => p.Name).Distinct().Count() != data.Passes.Length
@@ -52,6 +52,25 @@ public sealed partial class CrewLobby
         {
             if (data.Host) return null;
             data = data with { World = null };
+        }
+        if (data.Version == "0.1.2" && data.World is { } legacy)
+        {
+            var seed = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(data.Crew.ToByteArray());
+            var map = new ValleyMap(seed);
+            GroundPoint Place(GroundPoint point)
+            {
+                if (map.CanStand(point)) return point;
+                for (var radius = 30; radius <= 180; radius += 30)
+                    for (var angle = 0; angle < 8; angle++)
+                    {
+                        var nearby = point.Offset(radius * Math.Sin(angle * Math.PI / 4), radius * Math.Cos(angle * Math.PI / 4));
+                        if (map.CanStand(nearby)) return nearby;
+                    }
+                return RailwayGame.Train;
+            }
+            data = data with { Version = SignalCodec.Version, World = legacy with { Seed = seed,
+                Players = legacy.Players.Select(p => p with { Position = Place(p.Position) }).ToArray(),
+                Walkers = legacy.Walkers.Select(w => w with { Position = Place(w.Position) }).ToArray() } };
         }
         return data;
     }
@@ -69,7 +88,7 @@ public sealed partial class CrewLobby
         && frame.Players.Select(p => p.Id).Distinct().Count() == frame.Players.Length
         && frame.Supplies is { Length: 10 } && frame.Supplies.All(s => s != null && s.Id is >= 0 and < 10)
         && frame.Supplies.Select(s => s.Id).Distinct().Count() == frame.Supplies.Length
-        && frame.Walkers is { Length: 3 } && frame.Walkers.All(w => w != null);
+        && frame.Walkers is { Length: 3 } && frame.Walkers.All(w => w != null && w.Id is >= 0 and < 10);
 
     public void RestoreHost(CrewCheckpoint data)
     {

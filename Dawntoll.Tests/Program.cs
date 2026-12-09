@@ -180,8 +180,11 @@ checks.Add(("solo saves and restores a playable world without a transport", asyn
     await solo.OrderAsync(new(100, 0, 90, false, false));
     await solo.TickAsync();
     var saved = CrewLobby.Load(solo.Save())!;
+    var legacy = CrewLobby.Load((saved with { Version = "0.1.2", World = saved.World! with { Seed = 0 } }).ToJson())!;
+    Assert(legacy.World!.Tick == saved.World!.Tick && legacy.World.Seed == BitConverter.ToInt32(saved.Crew.ToByteArray()));
     await solo.ResetAsync();
     solo.RestoreHost(saved);
+    Assert(solo.Game!.State.Seed == saved.World.Seed);
     Assert(solo.Solo && solo.Started && solo.Id == saved.Crew && solo.StartedAt == saved.StartedAt);
     Assert(solo.Game!.State.Players.Single() == saved.World!.Players.Single());
     await solo.TickAsync();
@@ -190,6 +193,58 @@ checks.Add(("solo saves and restores a playable world without a transport", asyn
     await solo.StartSoloAsync();
     Assert(solo.Id != saved.Crew && solo.Game.State.Tick == 0);
 }));
+
+Check("seeded terrain, structures and walkable entrances agree for host and replica", () =>
+{
+    var landscapes = new HashSet<int>();
+    for (var seed = 0; seed < 16; seed++)
+    {
+        var host = new RailwayGame([1], seed);
+        var replica = new RailwayGame(host.State);
+        var highest = 0;
+        for (var z = 0; z <= ValleyMap.Cells; z++)
+        for (var x = 0; x <= ValleyMap.Cells; x++)
+        {
+            var height = host.Map.Corner(x, z);
+            Assert(height == replica.Map.Corner(x, z));
+            highest = Math.Max(highest, height);
+        }
+        landscapes.Add(highest);
+        Assert(highest > 900 && host.Map.GroundHeight(RailwayGame.Train) == 0);
+        Assert(host.State.Supplies.All(s => host.Map.OpenGround(s.Position, 200)));
+        Assert(host.Map.Shelters.Select(s => s.Bounds).SequenceEqual(replica.Map.Shelters.Select(s => s.Bounds)));
+        foreach (var site in host.Map.Shelters)
+        {
+            var door = site.Door;
+            var outside = site.IsRailcar ? door.Offset(180, 0) : door.Offset(0, 180);
+            Assert(host.Map.Move(outside, site.Center.X - outside.X, site.Center.Z - outside.Z) == site.Center);
+            Assert(host.Map.Move(site.Center, outside.X - site.Center.X, outside.Z - site.Center.Z) == outside);
+            Assert(host.Map.Move(site.Center, -1400, 0).X > site.Bounds.Left);
+            Assert(host.Map.WalkingHeight(site.Center) == (site.IsRailcar ? 42 : 0));
+        }
+    }
+    Assert(landscapes.Count > 10);
+});
+
+Check("held sprint, walker facing and damage survive deltas", () =>
+{
+    var game = new RailwayGame([1], 17);
+    var start = game.State.Players[0].Position;
+    int Move(bool sprint)
+    {
+        var previous = game.State.Players[0].Position.X;
+        game.Input(1, new(100, 0, 90, false, false, sprint));
+        game.Step();
+        return game.State.Players[0].Position.X - previous;
+    }
+    Assert(Move(false) == 45 && Move(true) == 78 && Move(true) == 78 && Move(false) == 45);
+    game = new(game.State with { Tick = 18, Walkers = [new(2, start.Offset(-110, 0), 2)], Players = [new(1,start,Health:1)] });
+    var guest = new RailwayGame(game.State);
+    for (var i = 0; i < 8; i++) Assert(guest.Apply(game.Step()));
+    Assert(game.State.Walkers[0].Heading == 90 && guest.State.Walkers[0].Heading == 90);
+    Assert(game.State.Players[0].LastHitTick >= 20 && guest.State.Players[0] == game.State.Players[0]);
+    Assert(guest.State.Seed == 17);
+});
 
 Check("replicas apply ordered deltas and identify damaged supplies", () =>
 {
