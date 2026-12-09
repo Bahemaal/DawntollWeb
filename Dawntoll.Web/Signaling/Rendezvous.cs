@@ -40,7 +40,7 @@ public sealed class Rendezvous(CrewLobby lobby, SignalRoute route, Guid crew, in
                     else await GuestAsync(socket, token);
                     delay = 1;
                 }
-                catch (ConnectionException error) when (error.Code is "GAME_STARTED" or "RETURN_UNKNOWN" or "CREW_FULL")
+                catch (ConnectionException error) when (error.Code is "GAME_STARTED" or "RETURN_UNKNOWN" or "CREW_FULL" or "ORIGINAL_CREW_REQUIRED")
                 {
                     status(error.ToString());
                     return;
@@ -143,6 +143,7 @@ public sealed class Rendezvous(CrewLobby lobby, SignalRoute route, Guid crew, in
         throw new ConnectionException(code ?? "SERVER_UNAVAILABLE", code switch
         {
             "GAME_STARTED" => "Игра уже началась.",
+            "ORIGINAL_CREW_REQUIRED" => "Продолжить рейс могут только участники прежнего экипажа. Откройте приглашение в браузере с сохранением этого мира.",
             "CREW_FULL" => "Все места экипажа заняты.",
             "RETURN_UNKNOWN" => "Хост не нашёл прежнее место.",
             _ => "Хост пока недоступен. Повторяем подключение."

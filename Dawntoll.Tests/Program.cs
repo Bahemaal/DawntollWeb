@@ -121,6 +121,8 @@ foreach (var shared in new[] { false, true })
         Assert(guests.All(g => g.Started));
         await RejectAsync("GAME_STARTED", () => host.AcceptAsync(exchanges[0].Answer));
         var saved = CrewLobby.Load(guests[0].Save())!;
+        await host.TickAsync();
+        var previousGuests = guests.Select(g => CrewLobby.Load(g.Save())!).ToArray();
         var originalHost = CrewLobby.Load(host.Save())!;
         var damaged = System.Text.Json.Nodes.JsonNode.Parse(guests[0].Save()!)!;
         damaged["world"] = "broken";
@@ -145,10 +147,48 @@ foreach (var shared in new[] { false, true })
         await using var returned = new CrewLobby(Factory);
         await host.AcceptAsync(await returned.JoinAsync(invitation, saved));
         sender.Connect(peers.Last());
-        Assert(returned.Started && returned.LocalName.Id == saved.Name && returned.Game != null);
+        Assert(!returned.Started && returned.LocalName.Id == saved.Name && !host.CanStart);
+        await RejectAsync("CREW_INCOMPLETE", host.StartAsync);
+        await RejectAsync("ORIGINAL_CREW_REQUIRED", () => host.InviteAsync());
+        await host.TickAsync();
+        Assert(host.Game!.State.Tick == originalHost.World!.Tick);
+        var rejoined = new List<CrewLobby> { returned };
+        foreach (var member in previousGuests.Skip(1))
+        {
+            peers.Clear();
+            var invite = await host.ReturnInviteAsync(member.Name);
+            var offerPeer = peers.Single();
+            var guest = new CrewLobby(Factory);
+            await host.AcceptAsync(await guest.JoinAsync(invite, member));
+            offerPeer.Connect(peers.Last());
+            rejoined.Add(guest);
+        }
+        Assert(host.CanStart && rejoined.All(g => !g.Started));
+        await host.StartAsync();
+        Assert(rejoined.All(g => g.Started && g.Id == originalHost.Crew && g.StartedAt == originalHost.StartedAt
+            && g.Game!.State.Players.SequenceEqual(originalHost.World.Players) && g.Game.State.Tick == originalHost.World.Tick));
+        foreach (var member in rejoined.Skip(1)) await member.DisposeAsync();
         foreach (var guest in guests) await guest.DisposeAsync();
     }));
 }
+
+checks.Add(("solo saves and restores a playable world without a transport", async () =>
+{
+    await using var solo = new CrewLobby(() => throw new Exception("Unexpected network transport"));
+    await solo.StartSoloAsync();
+    await solo.OrderAsync(new(100, 0, 90, false, false));
+    await solo.TickAsync();
+    var saved = CrewLobby.Load(solo.Save())!;
+    await solo.ResetAsync();
+    solo.RestoreHost(saved);
+    Assert(solo.Solo && solo.Started && solo.Id == saved.Crew && solo.StartedAt == saved.StartedAt);
+    Assert(solo.Game!.State.Players.Single() == saved.World!.Players.Single());
+    await solo.TickAsync();
+    Assert(solo.Game.State.Tick == saved.World.Tick + 1);
+    await solo.ResetAsync();
+    await solo.StartSoloAsync();
+    Assert(solo.Id != saved.Crew && solo.Game.State.Tick == 0);
+}));
 
 Check("replicas apply ordered deltas and identify damaged supplies", () =>
 {

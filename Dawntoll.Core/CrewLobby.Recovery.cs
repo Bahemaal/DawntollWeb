@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 namespace Dawntoll.Core;
 
 public sealed record ReturnPass(int Name, string Secret);
-public sealed record CrewCheckpoint(string Version, Guid Crew, bool Host, int Name, int Captain, bool Shared, int Capacity, bool Started, ReturnPass[] Passes, WorldFrame? World, SignalRoute? Route = null);
+public sealed record CrewCheckpoint(string Version, Guid Crew, bool Host, int Name, int Captain, bool Shared, int Capacity, bool Started, ReturnPass[] Passes, WorldFrame? World, SignalRoute? Route = null, DateTimeOffset? StartedAt = null);
 
 public sealed partial class CrewLobby
 {
@@ -19,7 +19,7 @@ public sealed partial class CrewLobby
     {
         if (!Active || (!_host && _guestPass == null)) return null;
         ReturnPass[] passes = _host ? _passes.Select(p => new ReturnPass(p.Key, p.Value)).ToArray() : [new(LocalName.Id, _guestPass!)];
-        var checkpoint = new CrewCheckpoint(SignalCodec.Version, _crew, _host, LocalName.Id, RemoteName?.Id ?? LocalName.Id, Shared, Capacity, Started, passes, Game?.State, Route);
+        var checkpoint = new CrewCheckpoint(SignalCodec.Version, _crew, _host, LocalName.Id, RemoteName?.Id ?? LocalName.Id, Shared, Capacity, Started, passes, Game?.State, Route, StartedAt);
         return JsonSerializer.Serialize(checkpoint, WireJsonContext.Default.CrewCheckpoint);
     }
 
@@ -39,9 +39,10 @@ public sealed partial class CrewLobby
             catch (JsonException) { return null; }
         }
         if (data == null || data.Version != SignalCodec.Version || data.Crew == Guid.Empty || !Callsign.IsValid(data.Name) || !Callsign.IsValid(data.Captain)
-            || data.Capacity is < 2 or > 6 || data.Passes == null || data.Passes.Length >= data.Capacity
+            || data.Capacity is < 1 or > 6 || data.Passes == null || data.Passes.Length >= data.Capacity
             || data.Passes.Any(p => p == null || !Callsign.IsValid(p.Name) || p.Secret?.Length != 64)
             || data.Passes.Select(p => p.Name).Distinct().Count() != data.Passes.Length
+            || (data.Capacity == 1 && (!data.Host || data.Shared || data.Route != null || data.World == null))
             || (!data.Host && (data.Passes.Length != 1 || data.Passes[0].Name != data.Name))) return null;
         if (data.World != null && !ValidCheckpoint(data.World))
         {
@@ -63,11 +64,12 @@ public sealed partial class CrewLobby
     {
         if (!data.Host || Active || (data.Started && data.World == null)) throw Error("CHECKPOINT_INVALID", "Сохранение хоста недоступно.");
         LocalName = Callsign.Get(data.Name);
-        Create(data.Capacity, data.Shared);
+        CreateLocal(data.Capacity, data.Shared);
         Route = data.Route;
         _crew = data.Crew;
         foreach (var pass in data.Passes) _passes.Add(pass.Name, pass.Secret);
-        Started = data.Started;
+        Started = Solo && data.World != null;
+        StartedAt = data.StartedAt ?? (data.World != null ? DateTimeOffset.UtcNow : null);
         if (data.World != null) Game = new(data.World);
         Changed?.Invoke();
     }
@@ -98,6 +100,6 @@ public sealed partial class CrewLobby
         }
         foreach (var old in _seats.Where(p => p.Value != seat && p.Value.Name == seat.ReturnName).Select(p => p.Key).ToArray()) await RemoveAsync(old);
         await WelcomeAsync(seat);
-        if (Game != null) await SendPacketAsync(seat, new("world", Frame: Game.State));
+        if (Started && Game != null) await SendPacketAsync(seat, new("world", Frame: Game.State, StartedAt: StartedAt));
     }
 }

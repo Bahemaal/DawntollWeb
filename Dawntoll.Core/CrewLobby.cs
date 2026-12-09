@@ -5,7 +5,7 @@ namespace Dawntoll.Core;
 public sealed record CrewMember(int Name, bool Gamepad, int? PingMs = null);
 public sealed record SeatDescription(Guid Seat, string Sdp);
 public sealed record CrewSignal(bool Shared, int Capacity, Guid Attempt, SeatDescription[] Seats, int ReturnName = 0);
-public sealed record CrewPacket(string Kind, int Name = 0, bool Gamepad = false, CrewMember[]? Members = null, string? Text = null, string? Id = null, WorldFrame? Frame = null, WorldDelta? Delta = null, PlayerOrder? Order = null, int[]? Regions = null, Supply[]? Supplies = null, int Tick = 0);
+public sealed record CrewPacket(string Kind, int Name = 0, bool Gamepad = false, CrewMember[]? Members = null, string? Text = null, string? Id = null, WorldFrame? Frame = null, WorldDelta? Delta = null, PlayerOrder? Order = null, int[]? Regions = null, Supply[]? Supplies = null, int Tick = 0, DateTimeOffset? StartedAt = null);
 
 public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IAsyncDisposable
 {
@@ -38,8 +38,14 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
     public bool Shared { get; private set; }
     public int Capacity { get; private set; }
     public bool Started { get; private set; }
+    public bool Solo => Active && Capacity == 1;
+    public DateTimeOffset? StartedAt { get; private set; }
+    public bool GatheringOriginalCrew => _host && !Started && Game != null;
+    public bool CanStart => _host && !Started && (!GatheringOriginalCrew ||
+        Game!.State.Players.Select(p => p.Id).ToHashSet().SetEquals(_members.Keys) &&
+        _seats.Values.All(seat => !seat.Admitted || (!seat.Interrupted && seat.Transport.IsOpen)));
     private int AvailableInvitations => Capacity - 1 - _passes.Count - _seats.Values.Count(s => !s.Admitted && s.ReturnName == 0);
-    public bool CanInvite => _host && !Started && AvailableInvitations > 0 && (!Shared || !_seats.Values.Any(s => s.ReturnName == 0 && s.Attempt == Guid.Empty));
+    public bool CanInvite => _host && !Started && !GatheringOriginalCrew && AvailableInvitations > 0 && (!Shared || !_seats.Values.Any(s => s.ReturnName == 0 && s.Attempt == Guid.Empty));
     public bool CanAccept => _host && _seats.Values.Any(s => s.Attempt == Guid.Empty && (!Started || s.ReturnName != 0));
     public event Action<string>? StateChanged;
     public event Action<ChatMessage>? MessageReceived;
@@ -50,6 +56,18 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
     public void Create(int capacity, bool shared)
     {
         if (Active || capacity is < 2 or > 6) throw Error("CREW_INVALID", "Нельзя создать экипаж с этими параметрами.");
+        CreateLocal(capacity, shared);
+    }
+
+    public Task StartSoloAsync()
+    {
+        if (Active) throw Error("CREW_INVALID", "Сначала завершите текущую сессию.");
+        CreateLocal(1, false);
+        return StartAsync();
+    }
+
+    private void CreateLocal(int capacity, bool shared)
+    {
         _crew = Guid.NewGuid();
         _host = true;
         Capacity = capacity;
@@ -87,6 +105,7 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
     public async Task<string> InviteAsync(Guid? peer = null)
     {
         if (peer != null && Shared) throw Error("SIGNAL_MODE", "Для сервера требуется отдельное соединение с каждым гостем.");
+        if (GatheringOriginalCrew) throw Error("ORIGINAL_CREW_REQUIRED", "Этот рейс может продолжить только его прежний экипаж.");
         if (!CanInvite) throw Error("CREW_FULL", "Свободных мест нет.");
         var ids = Enumerable.Range(0, Shared ? AvailableInvitations : 1).Select(_ => peer ?? Guid.NewGuid()).ToArray();
         try
@@ -155,7 +174,7 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
         var answer = Read(envelope);
         if (!_host || envelope.SessionId != _crew.ToString() || answer.Shared != Shared || answer.Capacity != Capacity)
             throw Error("SESSION_MISMATCH", "Ответ другого экипажа или режима приглашений.");
-        if (Started && answer.ReturnName == 0) throw Error("GAME_STARTED", "Игра уже началась.");
+        if ((Started || GatheringOriginalCrew) && answer.ReturnName == 0) throw Error("GAME_STARTED", "Игра уже началась.");
         if (_seats.Values.Any(s => s.Attempt == answer.Attempt)) throw Error("ANSWER_ALREADY_ACCEPTED", "Этот ответ уже принят.");
         var target = answer.Seats.FirstOrDefault(s => _seats.TryGetValue(s.Seat, out var seat) && seat.Attempt == Guid.Empty && seat.ReturnName == answer.ReturnName);
         if (answer.ReturnName == 0 && _passes.Count + _seats.Values.Count(s => !s.Admitted && s.Attempt != Guid.Empty && s.ReturnName == 0) >= Capacity - 1)
@@ -174,7 +193,7 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
     {
         if (seat.Attempt == Guid.Empty) return;
         if (seat.ReturnName != 0) { await SendPacketAsync(seat, new("prove")); return; }
-        if (Started) return;
+        if (Started || GatheringOriginalCrew) return;
         _passes[seat.Name] = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
         await WelcomeAsync(seat);
     }
@@ -225,7 +244,7 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
         {
             if (seat.Admitted && packet.Kind == "leave")
             {
-                if (!Started) _passes.Remove(seat.Name);
+                if (!Started && !GatheringOriginalCrew) _passes.Remove(seat.Name);
                 await LostAsync(_seats.Single(p => p.Value == seat).Key, seat, new("MEMBER_LEFT", $"{Callsign.Get(seat.Name).Name} покинул экипаж."));
                 CheckpointChanged?.Invoke();
                 return;
@@ -240,7 +259,7 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
                 seat.LastOrderTick = Game.State.Tick;
                 Game.Input(seat.Name, packet.Order);
             }
-            if (packet.Kind == "snapshot" && Game != null) await SendPacketAsync(seat, new("world", Frame: Game.State));
+            if (packet.Kind == "snapshot" && Started && Game != null) await SendPacketAsync(seat, new("world", Frame: Game.State, StartedAt: StartedAt));
             if (packet.Kind == "input") { _members[seat.Name] = _members[seat.Name] with { Gamepad = packet.Gamepad }; await PublishRosterAsync(); }
             if (packet.Kind == "chat" && ChatProtocol.IsValid(packet.Text)) await PublishChatAsync(seat.Name, packet.Text!);
             return;
@@ -268,6 +287,7 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
         if (packet.Kind == "chat" && ChatProtocol.IsValid(packet.Text) && packet.Id != null && (packet.Name == 0 || Callsign.IsValid(packet.Name))) Deliver(packet);
         if (packet.Kind == "world" && packet.Frame != null)
         {
+            StartedAt = packet.StartedAt ?? StartedAt ?? DateTimeOffset.UtcNow;
             Game = new(packet.Frame);
             Started = true;
             CheckpointChanged?.Invoke();
@@ -331,11 +351,17 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
     public async Task StartAsync()
     {
         if (!_host || Started) return;
+        if (!CanStart) throw Error("CREW_INCOMPLETE", "Для продолжения нужен весь прежний экипаж.");
         Started = true;
+        StartedAt ??= DateTimeOffset.UtcNow;
         foreach (var id in _seats.Where(pair => !pair.Value.Admitted).Select(pair => pair.Key).ToArray()) await RemoveAsync(id);
-        Game = new(_passes.Keys.Append(LocalName.Id), Random.Shared.Next());
+        if (Game == null)
+        {
+            foreach (var missing in _passes.Keys.Except(_members.Keys).ToArray()) _passes.Remove(missing);
+            Game = new(_members.Keys, Random.Shared.Next());
+        }
         CheckpointChanged?.Invoke();
-        await BroadcastAsync(new("world", Frame: Game.State));
+        await BroadcastAsync(new("world", Frame: Game.State, StartedAt: StartedAt));
         Changed?.Invoke();
     }
 
@@ -408,6 +434,7 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
         _uplink = null;
         _members.Clear();
         _host = Started = false;
+        StartedAt = null;
         Game = null;
         RemoteName = null;
         foreach (var id in _seats.Keys.ToArray()) await RemoveAsync(id);
