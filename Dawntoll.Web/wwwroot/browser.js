@@ -8,8 +8,20 @@ export function createPeer(receiver, configuration, label) {
   const snapshot = () => ({ connection: peer.connectionState, ice: peer.iceConnectionState, gathering: peer.iceGatheringState, signaling: peer.signalingState, channel: channel?.readyState || 'absent', localSdp: peer.localDescription?.sdp || '' });
   const bind = value => {
     channel = value;
+    let fragments = [], size = 0;
     for (const kind of ['open', 'close', 'error']) channel.addEventListener(kind, () => emit(`channel-${kind}`, snapshot()));
-    channel.addEventListener('message', event => { if (typeof event.data === 'string') emit('message', event.data); });
+    channel.addEventListener('message', ({data}) => {
+      if (typeof data !== 'string') return;
+      if (data.startsWith('~') || data.startsWith('!')) {
+        size += data.length - 1;
+        if (size > 16000000 || data.length > 12001) { channel.close(); return; }
+        fragments.push(data.slice(1));
+        if (data[0] === '~') return;
+        data = fragments.join('');
+      }
+      fragments = []; size = 0;
+      emit('message', data);
+    });
   };
   for (const kind of ['connectionstatechange', 'iceconnectionstatechange', 'icegatheringstatechange', 'signalingstatechange']) peer.addEventListener(kind, () => emit(kind, snapshot()));
   peer.addEventListener('icecandidateerror', event => emit('stun-error', { code: event.errorCode }));
@@ -30,7 +42,12 @@ export function createPeer(receiver, configuration, label) {
     },
     async accept(description) { await peer.setRemoteDescription(description); return snapshot(); },
     description() { return { type: peer.localDescription.type, sdp: peer.localDescription.sdp }; },
-    send(payload) { channel.send(payload); },
+    send(payload) {
+      if (payload.length <= 12000) { channel.send(payload); return; }
+      for (let i=0; i<payload.length; i+=12000) {
+        channel.send((i+12000<payload.length ? '~' : '!') + payload.slice(i,i+12000));
+      }
+    },
     bufferedAmount() { return channel?.bufferedAmount || 0; },
     dispose() { disposed = true; channel?.close(); peer.close(); }
   };

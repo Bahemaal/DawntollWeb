@@ -29,7 +29,7 @@ public sealed partial class CrewLobby
 
     public static CrewCheckpoint? Load(string? json)
     {
-        if (json == null || json.Length > 250000) return null;
+        if (json == null || json.Length > 16000000) return null;
         CrewCheckpoint? data;
         try { data = JsonSerializer.Deserialize(json, WireJsonContext.Default.CrewCheckpoint); }
         catch (JsonException)
@@ -42,13 +42,13 @@ public sealed partial class CrewLobby
             }
             catch (JsonException) { return null; }
         }
-        if (data == null || (data.Version != SignalCodec.Version && data.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.1.5")) || data.Crew == Guid.Empty || !Callsign.IsValid(data.Name) || !Callsign.IsValid(data.Captain)
+        if (data == null || (data.Version != SignalCodec.Version && data.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.1.5" or "0.1.6")) || data.Crew == Guid.Empty || !Callsign.IsValid(data.Name) || !Callsign.IsValid(data.Captain)
             || data.Capacity is < 1 or > 6 || data.Passes == null || data.Passes.Length >= data.Capacity
             || data.Passes.Any(p => p == null || !Callsign.IsValid(p.Name) || p.Secret?.Length != 64)
             || data.Passes.Select(p => p.Name).Distinct().Count() != data.Passes.Length
             || (data.Capacity == 1 && (!data.Host || data.Shared || data.Route != null || data.World == null))
             || (!data.Host && (data.Passes.Length != 1 || data.Passes[0].Name != data.Name))) return null;
-        if (data.World != null && (!ValidCheckpoint(data.World, data.Version != SignalCodec.Version) || !ValidCrew(data, data.World)))
+        if (data.World != null && (!ValidCheckpoint(data.World, data.Version != SignalCodec.Version || data.World.Bodies==null || data.Version=="0.1.3" && data.World.Supplies?.Length==WorldInventory.PartCount) || !ValidCrew(data, data.World)))
         {
             if (data.Host) return null;
             data = data with { World = null };
@@ -94,6 +94,7 @@ public sealed partial class CrewLobby
 
     private static bool ValidCheckpoint(WorldFrame frame, bool legacy) =>
         frame.Tick >= 0 && frame.Repaired is >= 0 and <= RailwayGame.RepairCost
+        && (frame.Bodies==null || frame.Bodies.Select((body,i)=>RailwayGame.ValidBody(body) && body.Id==i && body.Born<=frame.Tick).All(valid=>valid))
         && frame.Players is { Length: >= 1 and <= 6 } && frame.Players.All(p => p != null && Callsign.IsValid(p.Id))
         && frame.Players.Select(p => p.Id).Distinct().Count() == frame.Players.Length
         && frame.Supplies != null && (frame.Supplies.Length == WorldInventory.ItemCount || legacy && frame.Supplies.Length is WorldInventory.PartCount or WorldInventory.RackItemCount)

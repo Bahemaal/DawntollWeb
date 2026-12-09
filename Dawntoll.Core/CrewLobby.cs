@@ -213,7 +213,7 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
 
     private async Task ReceiveAsync(Seat seat, string data)
     {
-        if (data.Length > 24000) return;
+        if (data.Length > (seat==_uplink ? 16000000 : 24000)) return;
         CrewPacket? packet;
         try { packet = JsonSerializer.Deserialize(data, WireJsonContext.Default.CrewPacket); }
         catch (JsonException) { return; }

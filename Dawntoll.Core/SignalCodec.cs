@@ -14,7 +14,7 @@ public static class SignalCodec
 
     public static string Encode(SessionDescription description, string sessionId, int callsignId = 1)
     {
-        var envelope = new SignalEnvelope(2, sessionId, description.Type, description.Sdp, Version, callsignId);
+        var envelope = new SignalEnvelope(3, sessionId, description.Type, description.Sdp, Version, callsignId);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(envelope, WireJsonContext.Default.SignalEnvelope);
         using var output = new MemoryStream();
         using (var compression = new DeflateStream(output, CompressionLevel.SmallestSize, true))
@@ -63,7 +63,7 @@ public static class SignalCodec
         {
             throw new ConnectionException("SIGNAL_CORRUPT", "Данные ссылки повреждены или обрезаны. Попросите отправить ссылку целиком.");
         }
-        if (signal.V != 2 || signal.Version != Version) throw new ConnectionException("SIGNAL_VERSION", "Версия ссылки не поддерживается. Обновите сайт у обоих участников.");
+        if (signal.V != 3 || signal.Version != Version) throw new ConnectionException("SIGNAL_VERSION", "Версия ссылки не поддерживается. Обновите сайт у обоих участников.");
         if (!Callsign.IsValid(signal.CallsignId) || signal.Type is not ("offer" or "answer") || string.IsNullOrEmpty(signal.Sdp) || !Guid.TryParseExact(signal.SessionId, "D", out _))
             throw new ConnectionException("SIGNAL_DATA_INVALID", "В ссылке отсутствуют необходимые данные соединения. Создайте её заново.");
         if (prefix != null && (prefix == "invite" ? "offer" : "answer") != signal.Type)
