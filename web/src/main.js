@@ -183,7 +183,7 @@ session.addEventListener('state', event => {
     notice('Попутчик на связи. Проверьте канал сообщением.');
     $('message').focus();
   }
-  if (phase === 'closed') notice('Попутчик отключился. Для нового соединения сбросьте сессию.');
+  if (phase === 'closed') notice('Браузер закрыл соединение. Для нового соединения сбросьте сессию.');
   if (phase === 'disconnected') notice('Связь прервана. Ожидаем восстановления канала.');
   controls();
 });
