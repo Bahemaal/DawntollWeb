@@ -277,8 +277,9 @@ Check("held sprint, walker facing and damage survive deltas", () =>
     Assert(Move(false) == 45 && Move(true) == 78 && Move(true) == 78 && Move(false) == 45);
     game = new(game.State with { Tick = 18, Walkers = [new(2, start.Offset(-110, 0), 2)], Players = [new(1,start,Health:1)] });
     var guest = new RailwayGame(game.State);
-    for (var i = 0; i < 8; i++) Assert(guest.Apply(game.Step()));
+    for (var i = 0; i < 3; i++) Assert(guest.Apply(game.Step()));
     Assert(game.State.Walkers[0].Heading == 90 && guest.State.Walkers[0].Heading == 90);
+    for (var i = 0; i < 5; i++) Assert(guest.Apply(game.Step()));
     Assert(game.State.Players[0].LastHitTick >= 20 && guest.State.Players[0] == game.State.Players[0]);
     Assert(guest.State.Seed == 17);
 });
@@ -519,6 +520,7 @@ Check("replicas apply ordered deltas and identify damaged supplies", () =>
 Check("a lone crew member collects parts, repairs the train and leaves at sunrise", () =>
 {
     var game = new RailwayGame([1], 42);
+    game=new(game.State with { Walkers=game.State.Walkers.Select(w=>w with { Health=0 }).ToArray() });
     void Walk(GroundPoint point)
     {
         for (var i = 0; i < 180; i++)
@@ -543,6 +545,60 @@ Check("a lone crew member collects parts, repairs the train and leaves at sunris
     Assert(game.State.Repaired == RailwayGame.RepairCost && !game.State.Departed);
     while (game.State.Tick < RailwayGame.SunriseTick) game.Step();
     Assert(game.State.Departed);
+});
+
+Check("fallen zombie joints settle, wake under another player's feet and replicate after a reload", () =>
+{
+    var game=new RailwayGame([1,2],55);
+    var at=new GroundPoint(245,1650);
+    var items=game.State.Supplies.ToArray();
+    items[11]=items[11] with { Carrier=1,Available=false };
+    game=new(game.State with { Players=[new(1,at),new(2,at.Offset(300,0))],Supplies=items,Walkers=[new(0,at.Offset(0,110),2)] });
+    var guest=new RailwayGame(game.State);
+    void Step()
+    {
+        Assert(guest.Apply(game.Step()));
+        Assert(guest.State.Bodies!.Single().Pose.SequenceEqual(game.State.Bodies!.Single().Pose));
+    }
+    game.Input(1,new(0,0,0,false,true)); Step();
+    var falling=game.State.Bodies!.Single();
+    Assert(falling.Actor==~0 && game.State.Walkers[0].Health==0 && falling.Point(Joint.Head).Y>1.3f);
+    var restored=new RailwayGame(game.State);
+    restored.Step(); Step();
+    Assert(restored.State.Bodies![0].Pose.SequenceEqual(game.State.Bodies![0].Pose));
+    for(var i=0;i<140 && game.State.Bodies![0].Velocity!=null;i++) Step();
+    var resting=game.State.Bodies![0];
+    Assert(resting.Velocity==null && resting.Point(Joint.Head).Y<.45f,"body never settled flat");
+    Assert(game.Step().Bodies==null);
+    var hip=resting.Point(Joint.Pelvis);
+    var foot=new GroundPoint((int)(hip.X*100)-90,(int)(hip.Z*100));
+    game=new(game.State with {Players=[game.State.Players[0],new(2,foot,90)]});
+    guest=new(game.State);
+    game.Input(2,new(100,0,90,false,false));
+    for(var i=0;i<5;i++) Step();
+    Assert(!game.State.Bodies![0].Pose.SequenceEqual(resting.Pose),"another player's feet must move a sleeping body");
+});
+
+Check("player leaves a body, cannot act while dead and returns in a coach after thirty ticks", () =>
+{
+    var game=new RailwayGame([1],73);
+    var at=game.State.Players[0].Position;
+    game=new(game.State with { Tick=19,Players=[new(1,at,Health:1)],Walkers=[new(0,at.Offset(0,35),2)] });
+    var guest=new RailwayGame(game.State);
+    Assert(guest.Apply(game.Step()));
+    Assert(game.State.Players[0].Health==0 && game.State.Bodies!.Single().Actor==1);
+    var restored=new RailwayGame(game.State);
+    for(var i=1;i<=30;i++)
+    {
+        game.Input(1,new(100,0,180,true,true,Jump:true));
+        Assert(guest.Apply(game.Step()));
+        restored.Step();
+        Assert(guest.State.Players[0]==game.State.Players[0] && restored.State.Players[0]==game.State.Players[0]);
+        if(i<30) Assert(game.State.Players[0].Health==0 && game.State.Players[0].Position==at);
+    }
+    var alive=game.State.Players[0];
+    Assert(alive.Health==3 && game.Map.Shelters.Any(s=>s.Kind==ShelterKind.Coach && s.Bounds.Contains(alive.Position)));
+    Assert(game.State.Bodies!.Length==1 && game.State.Bodies[0].Born==20 && game.Map.CanStand(alive.Position));
 });
 
 var failures = 0;

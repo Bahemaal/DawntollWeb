@@ -119,7 +119,11 @@ public static class WorldInventory
     }
 
     public static PlayerState Swing(ValleyMap map, PlayerState player, Supply[] items, Walker[] walkers, int tick)
+        => Swing(map,player,items,walkers,tick,out _);
+
+    public static PlayerState Swing(ValleyMap map, PlayerState player, Supply[] items, Walker[] walkers, int tick,out Walker? killed)
     {
+        killed=null;
         var weapon = Held(items, player.Id)?.Kind;
         if (weapon is not (ItemKind.Wrench or ItemKind.WireBat) || tick - player.LastSwingTick < 4 && player.LastSwingTick != 0) return player;
         var angle = player.Heading * Math.PI / 180;
@@ -128,7 +132,11 @@ public static class WorldInventory
             (w.Position.X - player.Position.X) * Math.Sin(angle) + (w.Position.Z - player.Position.Z) * Math.Cos(angle) >= 0)
             .MinBy(w => w.Position.DistanceSquared(player.Position));
         if (target != null)
-            walkers[Array.IndexOf(walkers, target)] = target with { Health = Math.Max(0, target.Health - (weapon == ItemKind.WireBat ? 2 : 1)) };
+        {
+            var hit=target with { Health = Math.Max(0, target.Health - (weapon == ItemKind.WireBat ? 2 : 1)) };
+            walkers[Array.IndexOf(walkers,target)]=hit;
+            if(hit.Health==0) killed=hit;
+        }
         return player with { LastSwingTick = tick };
     }
 
