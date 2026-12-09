@@ -242,6 +242,11 @@ Check("seeded pine trunks stop movement and restored occupants can walk clear", 
         var trees = map.Forest.Trees;
         Assert(trees.Count > 10 && map.CanStand(host.State.Players[0].Position));
         Assert(host.State.Walkers.All(w => map.CanStand(w.Position)));
+        var crew = host.State.Players[0].Position;
+        var approach = host.State.Walkers.Where(w =>
+            w.Position.Z < crew.Z && Math.Abs(w.Position.X - crew.X) < (crew.Z - w.Position.Z) / 2 &&
+            WorldInventory.Reachable(map, crew, w.Position, 2100)).ToArray();
+        Assert(host.State.Walkers.Length == 32 && approach.Length >= 2);
         var tree = trees.First(t => Math.Abs(t.Position.X)<6100 && Math.Abs(t.Position.Z)<6100);
         Assert(!map.CanStand(tree.Position));
         var side = tree.Position.Offset(-70,0);

@@ -18,7 +18,7 @@ public sealed record WorldDelta(int Tick, int Repaired, bool Departed, PlayerSta
 
 public sealed class RailwayGame
 {
-    public const int WalkerCount = 14;
+    public const int WalkerCount = WalkerPopulation.Count;
     public const int RepairCost = 4;
     public const int SunriseTick = 1200;
     public static readonly GroundPoint Train = new(0, 310);
@@ -41,14 +41,7 @@ public sealed class RailwayGame
             } while (!Map.OpenGround(point, 220));
             return new Supply(i, Map.ClearTrunk(point), true);
         }).ToArray();
-        var walkers = Enumerable.Range(0,WalkerCount).Select(id =>
-        {
-            var anchor = supplies[id % supplies.Length].Position;
-            GroundPoint point;
-            do point = anchor.Offset(random.Next(-450,451),random.Next(-450,451));
-            while (!Map.CanStand(point) || !Map.OpenGround(point,45));
-            return new Walker(id,point,2+id%2,random.Next(360));
-        }).ToArray();
+        var walkers = WalkerPopulation.Spawn(Map, supplies, seed);
         State = new(0, 0, false, players.Select((id, i) => new PlayerState(id, new(350 + i * 60, 940), Heading: 180)).ToArray(), walkers, WorldInventory.Stock(Map, supplies), seed);
     }
 
@@ -121,10 +114,10 @@ public sealed class RailwayGame
             }
             var destination = target?.Position ?? walker.Position;
             var speed = 16;
-            if (distance > 1300)
+            if (distance > 2100)
             {
                 var phase = (tick / 90 + walker.Id) * 1.91 + (previous.Seed % 97);
-                destination = supplies.First(s => s.Id == walker.Id % WorldInventory.PartCount).Position.Offset(240 * Math.Sin(phase), 240 * Math.Cos(phase));
+                destination = WalkerPopulation.Patrol(Map, supplies, walker.Id).Offset(240 * Math.Sin(phase), 240 * Math.Cos(phase));
                 speed = 5;
             }
             var dx = destination.X - walker.Position.X;
