@@ -59,11 +59,13 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
         CreateLocal(capacity, shared);
     }
 
-    public Task StartSoloAsync()
+    public Task StartSoloAsync() => StartSoloAsync(Random.Shared.Next());
+
+    public Task StartSoloAsync(int seed)
     {
         if (Active) throw Error("CREW_INVALID", "Сначала завершите текущую сессию.");
         CreateLocal(1, false);
-        return StartAsync();
+        return StartAsync(seed);
     }
 
     private void CreateLocal(int capacity, bool shared)
@@ -348,7 +350,9 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
     }
     private void Deliver(CrewPacket packet) => MessageReceived?.Invoke(new(packet.Id!, packet.Text!, packet.Name == LocalName.Id, DateTimeOffset.Now, packet.Name == 0 ? "Экипаж" : Callsign.Get(packet.Name).Name));
 
-    public async Task StartAsync()
+    public Task StartAsync() => StartAsync(Random.Shared.Next());
+
+    public async Task StartAsync(int seed)
     {
         if (!_host || Started) return;
         if (!CanStart) throw Error("CREW_INCOMPLETE", "Для продолжения нужен весь прежний экипаж.");
@@ -358,7 +362,7 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
         if (Game == null)
         {
             foreach (var missing in _passes.Keys.Except(_members.Keys).ToArray()) _passes.Remove(missing);
-            Game = new(_members.Keys, Random.Shared.Next());
+            Game = new(_members.Keys, seed);
         }
         CheckpointChanged?.Invoke();
         await BroadcastAsync(new("world", Frame: Game.State, StartedAt: StartedAt));

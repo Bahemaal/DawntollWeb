@@ -13,6 +13,7 @@ public sealed class Shelter(ShelterKind kind, GroundPoint center, int halfWidth,
     public ShelterKind Kind { get; } = kind;
     public GroundPoint Center { get; } = center;
     public bool IsRailcar => Kind is ShelterKind.Coach or ShelterKind.Engine;
+    public int WallHeight => Kind switch { ShelterKind.Depot => 390, ShelterKind.SignalBox => 345, _ => 275 };
     public Footprint Bounds { get; } = new(center.X - halfWidth, center.Z - halfDepth, center.X + halfWidth, center.Z + halfDepth);
     public GroundPoint Door => IsRailcar ? new(Bounds.Right, Center.Z) : new(Center.X, Bounds.Front);
     public Footprint[] Walls { get; } = MakeWalls(kind, center, halfWidth, halfDepth);
@@ -53,6 +54,11 @@ public sealed class ValleyMap
     public const int Cells = 2 * Limit / Cell;
     private readonly int[,] _heights = new int[Cells + 1, Cells + 1];
     public Shelter[] Shelters { get; }
+
+    public Shelter FreightCar => Shelters[2];
+    public GroundPoint Rack => FreightCar.Center.Offset(-77,0);
+    public GroundPoint RackSlot(int id) => Rack.Offset(id % 2 * 28 - 14, (id / 2) * 55 - 137);
+    public bool AtRack(GroundPoint point) => FreightCar.Bounds.Contains(point) && Math.Abs(point.X - Rack.X) <= 135 && Math.Abs(point.Z - Rack.Z) <= 200;
 
     public ValleyMap(int seed)
     {

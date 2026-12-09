@@ -8,10 +8,10 @@ public readonly record struct GroundPoint(int X, int Z)
     public GroundPoint Offset(double x, double z) => new(Math.Clamp(X + (int)Math.Round(x), -ValleyMap.Limit, ValleyMap.Limit), Math.Clamp(Z + (int)Math.Round(z), -ValleyMap.Limit, ValleyMap.Limit));
 }
 
-public sealed record PlayerState(int Id, GroundPoint Position, int Heading = 0, [property: JsonPropertyName("cargo"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int LegacyCargo = 0, int Health = 3, int LastHitTick = 0, int LastSwingTick = 0);
+public sealed record PlayerState(int Id, GroundPoint Position, int Heading = 0, [property: JsonPropertyName("cargo"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int LegacyCargo = 0, int Health = 3, int LastHitTick = 0, int LastSwingTick = 0, int Lift = 0, int VerticalSpeed = 0);
 public sealed record Walker(int Id, GroundPoint Position, int Health, int Heading = 0);
-public sealed record Supply(int Id, GroundPoint Position, bool Available, ItemKind Kind = ItemKind.Part, int Carrier = 0);
-public sealed record PlayerOrder(int Forward, int Side, int Heading, bool Use, bool Attack, bool Sprint = false, bool Drop = false);
+public sealed record Supply(int Id, GroundPoint Position, bool Available, ItemKind Kind = ItemKind.Part, int Carrier = 0, bool Stowed = false);
+public sealed record PlayerOrder(int Forward, int Side, int Heading, bool Use, bool Attack, bool Sprint = false, bool Drop = false, bool Jump = false);
 public sealed record WorldFrame(int Tick, int Repaired, bool Departed, PlayerState[] Players, Walker[] Walkers, Supply[] Supplies, int Seed = 0);
 public sealed record WorldDelta(int Tick, int Repaired, bool Departed, PlayerState[] Players, Walker[] Walkers, Supply[] Supplies, int[]? Checks);
 
@@ -53,7 +53,7 @@ public sealed class RailwayGame
     {
         if (Math.Abs((long)order.Forward) > 100 || Math.Abs((long)order.Side) > 100 || order.Heading is < 0 or >= 360) return;
         if (_orders.TryGetValue(id, out var pending))
-            order = order with { Use = pending.Use || order.Use, Attack = pending.Attack || order.Attack, Drop = pending.Drop || order.Drop };
+            order = order with { Use = pending.Use || order.Use, Attack = pending.Attack || order.Attack, Drop = pending.Drop || order.Drop, Jump = pending.Jump || order.Jump };
         _orders[id] = order;
     }
 
@@ -68,15 +68,26 @@ public sealed class RailwayGame
         for (var i = 0; i < players.Length; i++)
         {
             var player = players[i];
-            if (!_orders.TryGetValue(player.Id, out var order)) continue;
+            if (!_orders.TryGetValue(player.Id, out var order))
+            {
+                if (player.Lift == 0) continue;
+                order = new(0,0,player.Heading,false,false);
+            }
             var angle = order.Heading * Math.PI / 180;
             var scale = (order.Sprint ? 78 : 45) / Math.Max(100, Math.Sqrt(order.Forward * order.Forward + order.Side * order.Side));
             var position = Map.Move(player.Position, (Math.Sin(angle) * order.Forward + Math.Cos(angle) * order.Side) * scale, (Math.Cos(angle) * order.Forward - Math.Sin(angle) * order.Side) * scale);
-            player = player with { Position = position, Heading = order.Heading };
+            var verticalSpeed = order.Jump && player.Lift == 0 ? 46 : player.VerticalSpeed - 10;
+            var lift = Math.Max(0, player.Lift + verticalSpeed);
+            if (lift > 0 && Map.Shelters.FirstOrDefault(site => site.Bounds.Contains(position)) is { } shelter && lift >= shelter.WallHeight - 180)
+            {
+                lift = shelter.WallHeight - 180;
+                verticalSpeed = 0;
+            }
+            player = player with { Position = position, Heading = order.Heading, Lift = lift, VerticalSpeed = lift == 0 ? 0 : verticalSpeed };
             if (order.Use || order.Drop) WorldInventory.Act(Map, player, supplies, ref repaired, order.Drop);
             if (order.Attack) player = WorldInventory.Swing(Map, player, supplies, walkers, tick);
-            if (order.Use || order.Drop || order.Attack)
-                _orders[player.Id] = order with { Use = false, Drop = false, Attack = false };
+            if (order.Use || order.Drop || order.Attack || order.Jump)
+                _orders[player.Id] = order with { Use = false, Drop = false, Attack = false, Jump = false };
             players[i] = player;
         }
         for (var i = 0; i < walkers.Length; i++)
@@ -84,17 +95,16 @@ public sealed class RailwayGame
             var walker = walkers[i];
             if (walker.Health == 0) continue;
             var target = players.MinBy(p => p.Position.DistanceSquared(walker.Position));
-            if (target == null) continue;
-            var distance = Math.Sqrt(target.Position.DistanceSquared(walker.Position));
-            if (distance <= 70 && Map.Move(walker.Position, target.Position.X - walker.Position.X, target.Position.Z - walker.Position.Z) == target.Position)
+            var distance = target == null ? double.PositiveInfinity : Math.Sqrt(target.Position.DistanceSquared(walker.Position));
+            if (target is { Lift: < 95 } && distance <= 70 && Map.Move(walker.Position, target.Position.X - walker.Position.X, target.Position.Z - walker.Position.Z) == target.Position)
             {
                 if (tick - target.LastHitTick >= 20)
                     players[Array.IndexOf(players, target)] = target.Health == 1
-                        ? target with { Position = new(350, 940), Health = 3, LastHitTick = tick }
+                        ? target with { Position = new(350, 940), Health = 3, LastHitTick = tick, Lift = 0, VerticalSpeed = 0 }
                         : target with { Health = target.Health - 1, LastHitTick = tick };
                 continue;
             }
-            var destination = target.Position;
+            var destination = target?.Position ?? walker.Position;
             var speed = 16;
             if (distance > 1300)
             {
@@ -120,7 +130,7 @@ public sealed class RailwayGame
     }
 
     public static int[] Checks(WorldFrame frame) => frame.Supplies.GroupBy(s => s.Id / 4).OrderBy(g => g.Key)
-        .Select(group => group.Sum(s => (1 + s.Id) * ((s.Available ? 1 : 0) + 3 * s.Position.X + 7 * s.Position.Z + 13 * s.Carrier + 17 * (int)s.Kind))).ToArray();
+        .Select(group => group.Sum(s => (1 + s.Id) * ((s.Available ? 1 : 0) + 3 * s.Position.X + 7 * s.Position.Z + 13 * s.Carrier + 17 * (int)s.Kind + (s.Stowed ? 23 : 0)))).ToArray();
 
     public void RepairRegions(Supply[] supplies) =>
         State = State with { Supplies = Merge(State.Supplies, supplies, s => s.Id) };

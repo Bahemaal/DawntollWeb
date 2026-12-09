@@ -90,7 +90,7 @@ public sealed partial class CrewLobby
         && frame.Players.Select(p => p.Id).Distinct().Count() == frame.Players.Length
         && frame.Supplies != null && (frame.Supplies.Length == WorldInventory.ItemCount || legacy && frame.Supplies.Length == WorldInventory.PartCount)
         && frame.Supplies.All(s => s != null && s.Id >= 0 && s.Id < frame.Supplies.Length
-            && Enum.IsDefined(s.Kind) && (s.Carrier == 0 || !s.Available && frame.Players.Any(p => p.Id == s.Carrier)))
+            && Enum.IsDefined(s.Kind) && (!s.Stowed || s.Available && s.Carrier == 0) && (s.Carrier == 0 || !s.Available && frame.Players.Any(p => p.Id == s.Carrier)))
         && frame.Supplies.Where(s => s.Carrier != 0).GroupBy(s => s.Carrier).All(group => group.Count() == 1)
         && frame.Supplies.Select(s => s.Id).Distinct().Count() == frame.Supplies.Length
         && frame.Walkers is { Length: 3 } && frame.Walkers.All(w => w != null && w.Id is >= 0 and < 10);

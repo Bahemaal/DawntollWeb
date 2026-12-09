@@ -287,6 +287,80 @@ Check("single-slot interactions, weapon hits and ownership replicate", () =>
     Assert(repair == 1 && WorldInventory.Held(items,1) == null);
 });
 
+Check("previous backpack saves keep one part in hand and put surplus within reach", () =>
+{
+    var frame = new RailwayGame([1],23).State;
+    var parts = frame.Supplies.Where(s => s.Kind == ItemKind.Part)
+        .Select(s => s with { Available = s.Id >= 4 }).ToArray();
+    var player = frame.Players[0] with { LegacyCargo = 3 };
+    var previous = new CrewCheckpoint("0.1.3", Guid.NewGuid(), true, 1, 1, false, 1, true, [],
+        frame with { Repaired = 1, Supplies = parts, Players = [player] });
+    var restored = CrewLobby.Load(previous.ToJson())!.World!;
+    Assert(restored.Seed == 23 && restored.Repaired == 1 && restored.Supplies.Length == 12);
+    Assert(restored.Supplies.Count(s => s.Carrier == 1) == 1 && restored.Players[0].LegacyCargo == 0);
+    Assert(restored.Supplies.Count(s => s.Available && s.Kind == ItemKind.Part && s.Position == player.Position) == 2);
+    Assert(restored.Supplies.Count(s => !s.Available && s.Carrier == 0) == 1);
+    var current = previous with { Version = SignalCodec.Version, World = restored };
+    Assert(CrewLobby.Load(current.ToJson())!.World!.Supplies.SequenceEqual(restored.Supplies));
+});
+
+Check("jump replicates and resumes midair without retriggering", () =>
+{
+    var host = new RailwayGame([1],219);
+    var guest = new RailwayGame(host.State);
+    host.Input(1,new(0,0,180,false,false,Jump:true));
+    Assert(guest.Apply(host.Step()));
+    var airborne = host.State.Players[0];
+    Assert(airborne.Lift > 0 && airborne.LastSwingTick == 0 && guest.State.Players[0] == airborne);
+    var restored = new RailwayGame(host.State);
+    host.Input(1,new(0,0,180,false,false,Jump:true));
+    var peak = airborne.Lift;
+    for (var i=0;i<15;i++)
+    {
+        Assert(guest.Apply(host.Step()));
+        restored.Step();
+        var player = host.State.Players[0];
+        peak = Math.Max(peak,player.Lift);
+        Assert(player == guest.State.Players[0] && player.Lift == restored.State.Players[0].Lift);
+    }
+    Assert(peak > 100 && host.State.Players[0].Lift == 0 && host.State.Players[0].VerticalSpeed == 0);
+});
+
+Check("all twelve items fit in the shared railcar rack and can be retrieved after reopening", () =>
+{
+    var initial = new RailwayGame([1,2],786);
+    var one = new PlayerState(1,initial.Map.Rack);
+    var items = initial.State.Supplies.ToArray();
+    var repair = 0;
+    for (var i=0;i<items.Length;i++)
+    {
+        var pickup = one with { Position = items[i].Position };
+        WorldInventory.Act(initial.Map,pickup,items,ref repair,false);
+        Assert(WorldInventory.Held(items,1)?.Id == items[i].Id);
+        WorldInventory.Act(initial.Map,one,items,ref repair,false);
+        Assert(items[i].Stowed && items[i].Available && items[i].Carrier == 0);
+    }
+    var snapshot = initial.State with { Supplies = items };
+    var checkpoint = new CrewCheckpoint(SignalCodec.Version,Guid.NewGuid(),true,1,1,false,2,true,
+        [new(2,new string('x',64))],snapshot);
+    var reloaded = CrewLobby.Load(checkpoint.ToJson())!.World!;
+    Assert(reloaded.Supplies.Count(s => s.Stowed) == WorldInventory.ItemCount);
+    var host = new RailwayGame(reloaded with { Players = [one,new(2,initial.Map.RackSlot(11))] });
+    var guest = new RailwayGame(host.State);
+    host.Input(2,new(0,0,0,true,false));
+    Assert(guest.Apply(host.Step()));
+    Assert(WorldInventory.Held(guest.State.Supplies,2) is { Kind: ItemKind.WireBat, Stowed: false });
+    Assert(guest.State.Supplies.Count(s => s.Stowed) == 11);
+});
+
+Check("unoccupied preview world has moving walkers", () =>
+{
+    var world = new RailwayGame([],80);
+    var before = world.State.Walkers.ToArray();
+    for(var i=0;i<20;i++) world.Step();
+    Assert(!world.State.Walkers.SequenceEqual(before) && world.State.Players.Length == 0);
+});
+
 Check("replicas apply ordered deltas and identify damaged supplies", () =>
 {
     var host = new RailwayGame([1, 2], 17);

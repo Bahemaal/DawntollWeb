@@ -1,7 +1,7 @@
 namespace Dawntoll.Core;
 
 public enum ItemKind { Part, Wrench, WireBat }
-public enum InteractionKind { None, Take, Swap, Repair }
+public enum InteractionKind { None, Take, Swap, Repair, Store, Retrieve }
 
 public readonly record struct Interaction(InteractionKind Kind, Supply? Item = null);
 
@@ -26,16 +26,17 @@ public static class WorldInventory
         if (held?.Kind == ItemKind.Part && repaired < RailwayGame.RepairCost && Reachable(map, player.Position, RailwayGame.Train, 200))
             return new(InteractionKind.Repair, held);
 
+        if (held != null && map.AtRack(player.Position)) return new(InteractionKind.Store, held);
         Supply? closest = null;
         var best = int.MaxValue;
         foreach (var item in items)
         {
             var distance = player.Position.DistanceSquared(item.Position);
-            if (!item.Available || distance >= best || !Reachable(map, player.Position, item.Position, 200)) continue;
+            if (!item.Available || item.Stowed && !map.AtRack(player.Position) || distance >= best || !Reachable(map, player.Position, item.Position, 200)) continue;
             closest = item;
             best = distance;
         }
-        return closest == null ? default : new(held == null ? InteractionKind.Take : InteractionKind.Swap, closest);
+        return closest == null ? default : new(closest.Stowed ? InteractionKind.Retrieve : held == null ? InteractionKind.Take : InteractionKind.Swap, closest);
     }
 
     public static bool Reachable(ValleyMap map, GroundPoint from, GroundPoint to, int reach) =>
@@ -48,12 +49,13 @@ public static class WorldInventory
         if (held != null && (drop || action.Kind != InteractionKind.None))
         {
             var deposit = action.Kind == InteractionKind.Repair;
+            var stow = action.Kind == InteractionKind.Store;
             var index = Array.IndexOf(items, held);
-            items[index] = held with { Carrier = 0, Available = !deposit, Position = action.Item?.Position ?? player.Position };
+            items[index] = held with { Carrier = 0, Available = !deposit, Stowed = stow, Position = stow ? map.RackSlot(held.Id) : action.Item?.Position ?? player.Position };
             if (deposit) repaired++;
         }
-        if (action.Kind is InteractionKind.Take or InteractionKind.Swap && action.Item is { } taken)
-            items[Array.IndexOf(items, taken)] = taken with { Available = false, Carrier = player.Id };
+        if (action.Kind is InteractionKind.Take or InteractionKind.Swap or InteractionKind.Retrieve && action.Item is { } taken)
+            items[Array.IndexOf(items, taken)] = taken with { Available = false, Carrier = player.Id, Stowed = false };
     }
 
     public static PlayerState Swing(ValleyMap map, PlayerState player, Supply[] items, Walker[] walkers, int tick)
