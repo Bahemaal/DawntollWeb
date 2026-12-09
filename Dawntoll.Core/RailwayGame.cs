@@ -31,7 +31,7 @@ public sealed class RailwayGame
             return new Supply(i, new((int)(Math.Sin(angle) * radius), (int)(Math.Cos(angle) * radius)), true);
         }).ToArray();
         var walkers = supplies.Where(s => s.Id % 3 == 2).Select(s => new Walker(s.Id, s.Position.Offset(130, 130), 2)).ToArray();
-        State = new(0, 0, false, players.Select((id, i) => new PlayerState(id, new(-140 + i * 60, 170))).ToArray(), walkers, supplies);
+        State = new(0, 0, false, players.Select((id, i) => new PlayerState(id, new(-140 + i * 60, 170), Heading: 180)).ToArray(), walkers, supplies);
     }
 
     public RailwayGame(WorldFrame frame) => State = frame;

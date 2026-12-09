@@ -20,7 +20,7 @@
     @if (HostRole && !Session.Active && _rendezvous == null)
     {
       <section class="panel solo-menu" aria-labelledby="solo-title">
-        <div><h2 id="solo-title">Одиночная игра</h2><p>@(SoloWorld == null ? "Один вагон, один выживший. Прогресс сохраняется в этом браузере." : $"Начало рейса {StartDate(SoloWorld)} · {Callsign.Get(SoloWorld.Name).Name}")</p></div>
+        <div><h2 id="solo-title">Одиночная игра</h2><p>@(SoloWorld == null ? "Прогресс сохраняется в этом браузере." : $"Начало рейса {StartDate(SoloWorld)} · {Callsign.Get(SoloWorld.Name).Name}")</p></div>
         <div class="world-actions">
           @if (SoloWorld is { } solo)
           {
@@ -48,7 +48,7 @@
       <div class="workspace">
         <section class="connection panel" aria-labelledby="connection-title">
           <div class="panel-title"><h3 id="connection-title">Соединение</h3><span class="capacity">@Session.LocalName.Name</span></div>
-          <p id="instructions" class="instructions">@(HostRole ? "Для входа гостем откройте ссылку от хоста." : $"Подключаемся к {(Session.RemoteName ?? _serverCaptain)?.Dative}.")</p>
+          <p id="instructions" class="instructions">@(HostRole ? "Для входа гостем откройте ссылку от хоста." : (Session.RemoteName ?? _serverCaptain) is { } captain ? $"Подключаемся к {captain.Dative}." : "Для возврата откройте приглашение хоста.")</p>
           @if (HostRole && !Session.Active && _rendezvous == null)
           {
             <label>Мест, включая хоста <select @bind="Capacity">@foreach (var n in Enumerable.Range(2, 5)) { <option value="@n">@n</option> }</select></label>
@@ -101,7 +101,7 @@
           }
           @if (HostRole && Session.Active && !Session.Started)
           {
-            <button id="start-game" disabled="@(ControlsLocked || !Session.CanStart)" class="secondary" @onclick="() => RunAsync(Session.StartAsync)">@(Session.GatheringOriginalCrew ? "Продолжить игру" : "Начать игру")</button>
+            <button id="start-game" disabled="@(ControlsLocked || !Session.CanStart)" class="secondary" @onclick="StartGameAsync">@(Session.GatheringOriginalCrew ? "Продолжить игру" : "Начать игру")</button>
           }
           @if (Session.Started) { <p>Игра началась</p> }
           <p id="notice" class="notice @(NoticeError ? "error" : "")" role="status" aria-live="polite">@Notice</p>
@@ -140,10 +140,17 @@
       <section class="panel archive" aria-labelledby="archive-title">
         <h2 id="archive-title">Сетевые рейсы</h2>
         <ul>
-          @foreach (var entry in _worlds.Where(w => !w.Solo))
+          @foreach (var world in _worlds.Where(w => !w.Solo).GroupBy(w => w.Crew))
           {
-            <li @key="entry.Key"><div><strong>@StartDate(entry)</strong><p>@Names(entry.Players)</p><small>@(entry.Host ? "Хост" : "Гость") · @Callsign.Get(entry.Name).Name</small></div>
-              <button class="secondary" disabled="@ControlsLocked" @onclick="() => OpenWorldAsync(entry)">@(entry.Host ? "Собрать прежний экипаж" : "Вернуться в экипаж")</button>
+            var voyage = world.First();
+            <li @key="world.Key">
+              <div><strong>@StartDate(voyage)</strong><p>@Names(voyage.Players)</p></div>
+              <div class="world-actions">
+                @foreach (var entry in world.OrderByDescending(w => w.Host))
+                {
+                  <button @key="entry.Key" class="secondary" disabled="@ControlsLocked" @onclick="() => OpenWorldAsync(entry)">@(entry.Host ? "Собрать экипаж" : "Вернуться") · @Callsign.Get(entry.Name).Name</button>
+                }
+              </div>
             </li>
           }
         </ul>

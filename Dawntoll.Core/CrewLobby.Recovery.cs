@@ -48,12 +48,19 @@ public sealed partial class CrewLobby
             || data.Passes.Select(p => p.Name).Distinct().Count() != data.Passes.Length
             || (data.Capacity == 1 && (!data.Host || data.Shared || data.Route != null || data.World == null))
             || (!data.Host && (data.Passes.Length != 1 || data.Passes[0].Name != data.Name))) return null;
-        if (data.World != null && !ValidCheckpoint(data.World))
+        if (data.World != null && (!ValidCheckpoint(data.World) || !ValidCrew(data, data.World)))
         {
             if (data.Host) return null;
             data = data with { World = null };
         }
         return data;
+    }
+
+    private static bool ValidCrew(CrewCheckpoint data, WorldFrame frame)
+    {
+        var names = frame.Players.Select(p => p.Id).ToHashSet();
+        if (names.Count > data.Capacity || !names.Contains(data.Name) || !names.Contains(data.Captain)) return false;
+        return !data.Host || names.SetEquals(data.Passes.Select(p => p.Name).Append(data.Name));
     }
 
     private static bool ValidCheckpoint(WorldFrame frame) =>

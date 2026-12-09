@@ -49,6 +49,12 @@ public partial class App
         finally { Busy = false; }
     }
 
+    private Task StartGameAsync() => RunAsync(async () =>
+    {
+        await Session.StartAsync();
+        if (!NoticeError) SetNotice("");
+    });
+
     private async Task StartSoloAsync()
     {
         if (Busy || Session.Active) return;

@@ -53,7 +53,9 @@
         try
         {
             _module = await Runtime.InvokeAsync<IJSObjectReference>("import", "./valley.js");
-            _renderer = new(Lobby.LocalName.Id);
+            var player = Lobby.Game?.State.Players.FirstOrDefault(p => p.Id == Lobby.LocalName.Id);
+            if (player == null) return;
+            _renderer = new(player.Id, player.Heading);
             _receiver = DotNetObjectReference.Create(this);
             _view = await _module.InvokeAsync<IJSInProcessObjectReference>("createDevice", _canvas, _screen, _toggle, _receiver, ValleyRenderer.VertexShader, ValleyRenderer.FragmentShader, ValleyRenderer.Cube());
             _loop = RunAsync(_stop.Token);

@@ -5,7 +5,7 @@ using Microsoft.JSInterop;
 
 namespace Dawntoll.Web.Rendering;
 
-public sealed class ValleyRenderer(int localId)
+public sealed class ValleyRenderer(int localId, int heading)
 {
     public const string VertexShader = """
         #version 300 es
@@ -61,7 +61,7 @@ public sealed class ValleyRenderer(int localId)
     private double _departureTime;
     private float _departure;
     private double _clock;
-    private float _yaw = MathF.PI;
+    private float _yaw = heading * MathF.PI / 180;
     private float _pitch = -.15f;
     private Vector3 _eye;
     private Vector3 _travel;

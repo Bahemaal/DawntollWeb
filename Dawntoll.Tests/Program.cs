@@ -124,6 +124,7 @@ foreach (var shared in new[] { false, true })
         await host.TickAsync();
         var previousGuests = guests.Select(g => CrewLobby.Load(g.Save())!).ToArray();
         var originalHost = CrewLobby.Load(host.Save())!;
+        Assert(CrewLobby.Load((originalHost with { Passes = originalHost.Passes.Skip(1).ToArray() }).ToJson()) == null);
         var damaged = System.Text.Json.Nodes.JsonNode.Parse(guests[0].Save()!)!;
         damaged["world"] = "broken";
         Assert(CrewLobby.Load(damaged.ToJsonString())?.Passes.Single().Secret == saved.Passes.Single().Secret);

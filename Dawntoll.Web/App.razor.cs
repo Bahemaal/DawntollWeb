@@ -153,7 +153,12 @@ public partial class App
 
     private async Task LeaveWorldAsync()
     {
-        if (!await SaveAsync()) return;
+        if (!await SaveAsync())
+        {
+            if (!Session.Solo) return;
+            await RefreshWorldsAsync();
+            if (SoloWorld == null || SoloWorld.Crew == Session.Id) return;
+        }
         await StopRendezvousAsync();
         await Session.LeaveAsync();
         try
