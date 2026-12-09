@@ -23,7 +23,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
             vec3 local = vertex * scale;
             local.xz *= mix(1., shape.y, clamp(vertex.y*.5+.5,0.,1.));
             float c=cos(shape.x), s=sin(shape.x);
-            vec3 p = origin + travel*lens.y + vec3(local.x*c+local.z*s,local.y,local.z*c-local.x*s)-camera;
+            vec3 p = origin + vec3(0,0,lens.w) + travel*lens.y + vec3(local.x*c+local.z*s,local.y,local.z*c-local.x*s)-camera;
             float z = dot(p.xz,rotation.xy);
             float depth = z*rotation.z + p.y*rotation.w;
             gl_Position = vec4(dot(p.xz,vec2(rotation.y,-rotation.x))*1.6/lens.x,
@@ -94,8 +94,6 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
     private byte[] Scene(WorldFrame frame)
     {
         _instances.Clear();
-        var departure = _departure;
-        foreach (var car in map.Shelters.Where(s => s.IsRailcar)) Structure(car,departure);
         foreach(var s in frame.Supplies.Where(s=>s.Available))
         {
             var point=Position(s.Position);
@@ -107,7 +105,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
             var previous=_frame?.Players.FirstOrDefault(p=>p.Id==player.Id)?.Position ?? player.Position;
             if(player.Id==localId)
             {
-                _eye=frame.Departed ? new Vector3(0,2.7f,departure+.7f) : Position(previous)+new Vector3(0,1.65f,0);
+                _eye=Position(previous)+new Vector3(0,1.65f,0);
                 _travel=Position(player.Position)-Position(previous);
             }
             else Actor(player.Position,previous,player.Heading*MathF.PI/180,new(.27f,.43f,.62f),new(.8f,.62f,.44f));
@@ -122,7 +120,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
 
     public void Render(IJSInProcessObjectReference gpu, WorldFrame frame, double now, float mouseX, float mouseY, float stickX, float stickY)
     {
-        if (_frame == null) gpu.InvokeVoid("landscape", Terrain(), Scenery(frame.Seed));
+        if (_frame == null) gpu.InvokeVoid("landscape", Terrain(), Scenery(frame.Seed), RollingStock());
         var seconds=(float)Math.Clamp((now-_clock)/1000,0,.05);
         _clock=now;
         _yaw+=mouseX*.003f+stickX*seconds*2.7f;
@@ -132,16 +130,16 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
             if (_departureTime == 0) _departureTime=now;
             _departure=Math.Min(26,(float)(now-_departureTime)*.0035f);
         }
-        if (!ReferenceEquals(frame,_frame) || (frame.Departed && _departure<26))
+        if (!ReferenceEquals(frame,_frame))
         {
             gpu.InvokeVoid("upload",Scene(frame));
             _frame=frame;
             _arrival=now;
         }
         var blend=(float)Math.Clamp((now-_arrival)/100,0,1);
-        var eye=_eye+_travel*blend;
+        var eye=frame.Departed ? new Vector3(0,2.1f,_departure+.7f) : _eye+_travel*blend;
         var dawn=Math.Min(1,(float)frame.Tick/RailwayGame.SunriseTick);
         gpu.InvokeVoid("draw",eye.X,eye.Y,eye.Z,MathF.Sin(_yaw),MathF.Cos(_yaw),MathF.Cos(_pitch),MathF.Sin(_pitch),blend,dawn,
-            (frame.Tick+blend)*.1f, (frame.Seed % 8191)*.031f, -_yaw);
+            (frame.Tick+blend)*.1f, (frame.Seed % 8191)*.031f, -_yaw, _departure);
     }
 }

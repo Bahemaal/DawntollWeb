@@ -16,11 +16,16 @@
                 {
                     <circle class="radar-friend" cx="@member.Position.X" cy="@(-member.Position.Z)" r="91" />
                 }
-                @foreach (var zombie in Frame.Walkers.Where(w => w.Health > 0))
-                {
-                    <circle class="radar-enemy" cx="@zombie.Position.X" cy="@(-zombie.Position.Z)" r="110" />
-                }
             </g>
+            @foreach (var zombie in Frame.Walkers.Where(w => w.Health > 0))
+            {
+                var x = (zombie.Position.X - Center.X) * MapScale;
+                var y = (Center.Z - zombie.Position.Z) * MapScale;
+                var distance = Math.Sqrt(x * x + y * y);
+                var edge = distance > 56;
+                var scale = edge ? 56 / distance : 1;
+                <circle @key="zombie.Id" class="radar-enemy" cx="@((int)Math.Round(x * scale))" cy="@((int)Math.Round(y * scale))" r="@(edge ? 2 : 3)" />
+            }
             <path class="radar-north" d="M-2 -54 L0 -59 L2 -54 Z" />
         </g>
         <path class="radar-cone" d="M0 0 L-13 -21 Q0 -27 13 -21 Z" />
@@ -32,6 +37,7 @@
     [Parameter, EditorRequired] public ValleyMap Map { get; set; } = null!;
     [Parameter, EditorRequired] public WorldFrame Frame { get; set; } = null!;
     [Parameter] public int LocalId { get; set; }
+    private const double MapScale = .024;
     private GroundPoint Center => Frame.Players.First(p => p.Id == LocalId).Position;
     private ValleyMap? _previous;
     private string _contours = "";

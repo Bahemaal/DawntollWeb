@@ -50,7 +50,7 @@ public sealed partial class ValleyRenderer
         Box(new(0,.01f,0),new(1.42f,.035f,64),new(.40f,.38f,.34f));
         for (var z = -64; z <= 64; z++) Box(new(0,.075f,z),new(1.14f,.055f,.14f),Timber);
         foreach (var x in new[] {-.73f,.73f}) Box(new(x,.16f,0),new(.055f,.05f,64),Iron);
-        foreach (var site in map.Shelters.Where(s => !s.IsRailcar)) Structure(site,0);
+        foreach (var site in map.Shelters.Where(s => !s.IsRailcar)) Structure(site);
         for (var i = 0; i < 34; i++)
         {
             var grove = new GroundPoint(random.Next(-6150,6151),random.Next(-6150,6151));
@@ -58,7 +58,7 @@ public sealed partial class ValleyRenderer
             {
                 var point = grove.Offset(random.Next(-440,441),random.Next(-440,441));
                 var basePoint = Position(point);
-                if (Math.Abs(point.X) < 460 || !map.OpenGround(point,125) || basePoint.Y > 16) continue;
+                if ((Math.Abs(point.X) < 800 && point.Z is > -1600 and < 1500) || Math.Abs(point.X) < 460 || !map.OpenGround(point,125) || basePoint.Y > 16) continue;
                 var h = 2.4f + (float)random.NextDouble()*3.5f;
                 var angle = (float)random.NextDouble()*MathF.PI;
                 Box(basePoint+Vector3.UnitY*h*.22f,new(.09f,h*.23f,.09f),Timber);
@@ -69,7 +69,14 @@ public sealed partial class ValleyRenderer
         return InstanceBytes();
     }
 
-    private void Structure(Shelter site, float travel)
+    private byte[] RollingStock()
+    {
+        _instances.Clear();
+        foreach (var car in map.Shelters.Where(s => s.IsRailcar)) Structure(car);
+        return InstanceBytes();
+    }
+
+    private void Structure(Shelter site)
     {
         var floor = site.IsRailcar ? .42f : 0f;
         var height = site.Kind switch { ShelterKind.Depot => 3.9f, ShelterKind.SignalBox => 3.45f, _ => 2.75f };
@@ -82,11 +89,11 @@ public sealed partial class ValleyRenderer
         var b = site.Bounds;
         var width = (b.Right-b.Left)*.005f;
         var depth = (b.Front-b.Back)*.005f;
-        var center = new Vector3(site.Center.X*.01f, floor, site.Center.Z*.01f + travel);
+        var center = new Vector3(site.Center.X*.01f, floor, site.Center.Z*.01f);
         Box(center-new Vector3(0,.08f,0),new(width,.08f,depth),site.IsRailcar ? Timber : new(.43f,.41f,.34f));
         foreach (var wall in site.Walls)
         {
-            var middle = new Vector3((wall.Right+wall.Left)*.005f, floor, (wall.Front+wall.Back)*.005f + travel);
+            var middle = new Vector3((wall.Right+wall.Left)*.005f, floor, (wall.Front+wall.Back)*.005f);
             var half = new Vector3((wall.Right-wall.Left)*.005f,0,(wall.Front-wall.Back)*.005f);
             var horizontal = half.X > half.Z;
             var axis = horizontal ? Vector3.UnitX : Vector3.UnitZ;
@@ -94,13 +101,18 @@ public sealed partial class ValleyRenderer
             var bays = Math.Max(1,(int)MathF.Round(length/1.05f));
             Box(middle+Vector3.UnitY*.50f,half+Vector3.UnitY*.50f,body);
             Box(middle+Vector3.UnitY*((height+1.93f)*.5f),half+Vector3.UnitY*((height-1.93f)*.5f),body);
+            if (site.IsRailcar)
+            {
+                var stripe = half + new Vector3(.012f,.04f,.012f);
+                Box(middle+Vector3.UnitY*.91f,stripe,trim);
+            }
             for (var i=0;i<=bays;i++)
             {
                 var post = horizontal ? new Vector3(.075f,.47f,half.Z) : new Vector3(half.X,.47f,.075f);
                 Box(middle+axis*(length*(2f*i/bays-1))+Vector3.UnitY*1.46f,post,trim);
             }
         }
-        var door = new Vector3(site.Door.X*.01f,floor+(height+2.18f)*.5f,site.Door.Z*.01f+travel);
+        var door = new Vector3(site.Door.X*.01f,floor+(height+2.18f)*.5f,site.Door.Z*.01f);
         var lintel = site.IsRailcar ? new Vector3(.065f,(height-2.18f)*.5f,.77f) : new(.77f,(height-2.18f)*.5f,.065f);
         Box(door,lintel,body);
         var rise = site.Kind switch { ShelterKind.Cottage => .95f, ShelterKind.Depot => .45f, _ => .21f };
@@ -123,7 +135,13 @@ public sealed partial class ValleyRenderer
         if (site.Kind == ShelterKind.Engine)
         {
             Box(center+new Vector3(0,height+.63f,.86f),new(.23f,.48f,.23f),Iron);
-            Box(center+new Vector3(0,1.75f,depth+.08f),new(.22f,.19f,.09f),new(1,.83f,.48f));
+            var front = center+Vector3.UnitZ*depth;
+            Box(front+new Vector3(0,-.02f,.13f),new(width*.94f,.105f,.17f),new(.53f,.25f,.16f));
+            foreach (var side in new[] {-1,1})
+            {
+                Box(front+new Vector3(side*.92f,.72f,.08f),new(.16f,.16f,.105f),Iron);
+                Box(front+new Vector3(side*.92f,.72f,.2f),new(.11f,.11f,.035f),new(1,.83f,.48f));
+            }
         }
     }
 

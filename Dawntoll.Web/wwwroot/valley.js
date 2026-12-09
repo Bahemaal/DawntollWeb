@@ -41,7 +41,7 @@ export function createDevice(canvas, screen, toggle, receiver, vertexSource, fra
     gl.bindVertexArray(null);
     return { vao, data, count: 0 };
   }
-  const terrain = batch(true), scenery = batch(false), actors = batch(false);
+  const terrain = batch(true), scenery = batch(false), train = batch(false), actors = batch(false);
   function upload(target, bytes, stride, usage) {
     gl.bindBuffer(gl.ARRAY_BUFFER, target.data);
     gl.bufferData(gl.ARRAY_BUFFER, bytes, usage);
@@ -101,16 +101,17 @@ export function createDevice(canvas, screen, toggle, receiver, vertexSource, fra
       const forward=Number(keys.has('KeyW'))-Number(keys.has('KeyS'))-axis(pad?.axes[1]);
       const side=Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+axis(pad?.axes[0]);
       const order={forward:Math.round(Math.max(-1,Math.min(1,forward))*100),side:Math.round(Math.max(-1,Math.min(1,side))*100),
-        heading,sprint:keys.has('ShiftLeft')||keys.has('ShiftRight')||!!pad?.buttons[10]?.pressed,use:interact||keys.has('KeyE')||!!pad?.buttons[0]?.pressed,attack:strike||keys.has('Space')||!!pad?.buttons[2]?.pressed};
+        heading,sprint:keys.has('ShiftLeft')||keys.has('ShiftRight')||!!pad?.buttons[10]?.pressed||!!pad?.buttons[11]?.pressed,use:interact||keys.has('KeyE')||!!pad?.buttons[0]?.pressed,attack:strike||keys.has('Space')||!!pad?.buttons[2]?.pressed};
       interact=strike=false;
       return order;
     },
-    landscape(ground, objects) {
+    landscape(ground, objects, rollingStock) {
       upload(terrain, ground, 7, gl.STATIC_DRAW);
       upload(scenery, objects, 14, gl.STATIC_DRAW);
+      upload(train, rollingStock, 14, gl.STATIC_DRAW);
     },
     upload(bytes) { upload(actors, bytes, 14, gl.DYNAMIC_DRAW); },
-    draw(x,y,z,dx,dz,cp,sp,blend,dawn,time,seed,turn) {
+    draw(x,y,z,dx,dz,cp,sp,blend,dawn,time,seed,turn,departure) {
       if (turn !== previousTurn) {
         screen.style.setProperty('--map-turn', turn + 'rad');
         previousTurn = turn;
@@ -137,7 +138,8 @@ export function createDevice(canvas, screen, toggle, receiver, vertexSource, fra
       gl.vertexAttrib3f(4,1,1,1);
       gl.vertexAttrib2f(6,0,1);
       gl.drawArrays(gl.TRIANGLES,0,terrain.count);
-      for (const layer of [scenery, actors]) {
+      for (const layer of [scenery,actors,train]) {
+        if (layer === train) gl.uniform4f(lens,width/height,blend,dawn,departure);
         gl.bindVertexArray(layer.vao);
         gl.drawArraysInstanced(gl.TRIANGLES,0,vertices.length/4,layer.count);
       }
@@ -145,7 +147,7 @@ export function createDevice(canvas, screen, toggle, receiver, vertexSource, fra
     dispose() {
       cancelAnimationFrame(animation);events.abort();
       if(document.pointerLockElement===canvas) document.exitPointerLock();
-      for (const layer of [terrain,scenery,actors]) {
+      for (const layer of [terrain,scenery,train,actors]) {
         gl.deleteVertexArray(layer.vao);
         gl.deleteBuffer(layer.data);
       }
