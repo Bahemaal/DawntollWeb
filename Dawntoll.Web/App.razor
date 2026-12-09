@@ -7,7 +7,7 @@
       <div class="landscape" aria-hidden="true"><div class="sun"></div><div class="hills far"></div><div class="hills near"></div><div class="train"><i></i><i></i><i></i></div><div class="rail"></div><div class="landscape-caption"><span>ПОСЛЕДНИЙ ПЕРЕГОН</span><span>05:47 / ПЕРВЫЙ СВЕТ</span></div></div>
     </section>
 
-    @if (Session.Started) { <Valley Lobby="Session" /> }
+    @if (Session.Started) { <Valley Lobby="Session" Gamepad="LocalGamepad" /> }
     @if (Session.Solo)
     {
       <section class="world-actions" aria-label="Одиночный рейс">

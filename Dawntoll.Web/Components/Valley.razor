@@ -2,16 +2,12 @@
 @inject IJSRuntime Runtime
 @using Dawntoll.Web.Rendering
 <section class="game panel" aria-label="Горная долина">
-    <div class="panel-title"><h3>Горный перегон</h3><span>@Progress</span></div>
+    <div class="panel-title"><h3>Горный перегон</h3></div>
     <div class="game-screen" @ref="_screen">
     <canvas tabindex="0" @ref="_canvas" aria-label="Игровая сцена. Нажмите для управления"></canvas>
     @if (Lobby.Game is { } game && game.State.Players.FirstOrDefault(p => p.Id == Lobby.LocalName.Id) is { } local)
     {
-        <div class="health-hud" aria-label="Здоровье @local.Health из 3">
-            <span>Здоровье</span>
-            <div class="health-meter" aria-hidden="true">@for (var i = 0; i < 3; i++) { <i class="@(i < local.Health ? "filled" : "")"></i> }</div>
-            <strong>@local.Health/3</strong>
-        </div>
+        <FieldHud Game="game" Player="local" Gamepad="Gamepad" />
         <Minimap Map="game.Map" Frame="game.State" LocalId="local.Id" />
         @if (local.LastHitTick > 0 && game.State.Tick - local.LastHitTick < 6)
         {
@@ -20,24 +16,25 @@
     }
     @if (!Lobby.Solo)
     {
-    <aside class="scoreboard" aria-label="Задержка участников до хоста">
-        <h4>Экипаж</h4>
+    <details class="scoreboard" aria-label="Задержка участников до хоста">
+        <summary>Экипаж</summary>
         @foreach (var member in Lobby.Members)
         {
             <div @key="member.Name"><span>@Callsign.Get(member.Name).Name</span>
                 <span class="latency" data-quality="@Quality(member.PingMs)">@(member.PingMs is int ms ? $"{ms} мс" : "Нет замера")</span></div>
         }
-    </aside>
+    </details>
     }
-    <button class="screen-toggle secondary" @ref="_toggle" aria-label="Полноэкранный режим">На весь экран</button>
+    <button class="screen-toggle secondary" @ref="_toggle" aria-label="Полноэкранный режим" title="На весь экран"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6" fill="none" stroke="currentColor" stroke-width="2" /></svg></button>
     </div>
-    <p>Соберите четыре детали в жёлтых ящиках и доставьте к локомотиву. На рассвете исправный поезд покинет долину.</p>
-    <p class="instructions">WASD / левый стик: движение. Бег: удерживайте Shift, L3 или R3. Мышь / правый стик: обзор. E / A: собрать деталь или починить поезд. Пробел / X: ударить зомби гаечным ключом. Esc: освободить мышь.</p>
+    <p>Соберите четыре детали и доставьте к локомотиву. На рассвете исправный поезд покинет долину.</p>
+    <p class="instructions">WASD / левый стик: движение. Бег: удерживайте Shift, L3 или R3. Мышь / правый стик: обзор. ЛКМ / A: взаимодействие. ПКМ / X: удар оружием. Q / Y: положить предмет. Esc: освободить мышь.</p>
     @if (_error != null) { <p class="notice error">@_error</p> }
 </section>
 
 @code {
     [Parameter, EditorRequired] public CrewLobby Lobby { get; set; } = null!;
+    [Parameter] public bool Gamepad { get; set; }
     private ElementReference _canvas;
     private ElementReference _screen;
     private ElementReference _toggle;
@@ -56,10 +53,6 @@
     private readonly CancellationTokenSource _stop = new();
     private Task? _loop;
     private string? _error;
-    private string Progress => Lobby.Game?.State is { } frame
-        ? frame.Departed ? "Поезд ушёл на рассвете" : $"Ремонт {frame.Repaired}/{RailwayGame.RepairCost} · В рюкзаке {frame.Players.FirstOrDefault(p => p.Id == Lobby.LocalName.Id)?.Cargo} · До рассвета {Math.Max(0, RailwayGame.SunriseTick - frame.Tick) / 10} с"
-        : "";
-
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
@@ -70,7 +63,7 @@
             if (player == null) return;
             _renderer = new(player.Id, player.Heading, Lobby.Game!.Map);
             _receiver = DotNetObjectReference.Create(this);
-            _view = await _module.InvokeAsync<IJSInProcessObjectReference>("createDevice", _canvas, _screen, _toggle, _receiver, ValleyRenderer.VertexShader, ValleyRenderer.FragmentShader, ValleyRenderer.Cube(), ValleySky.Vertex, ValleySky.Fragment);
+            _view = await _module.InvokeAsync<IJSInProcessObjectReference>("createDevice", _canvas, _screen, _toggle, _receiver, ValleyLight.Vertex, ValleyLight.Fragment, ValleyRenderer.Cube(), ValleySky.Vertex, ValleySky.Fragment, ValleyLight.ShadowVertex, ValleyLight.ShadowFragment);
             _loop = RunAsync(_stop.Token);
         }
         catch (JSException error) { _error = error.Message; StateHasChanged(); }
@@ -87,7 +80,7 @@
             {
                 var order = await _view!.InvokeAsync<PlayerOrder>("input", _renderer!.Heading);
                 ticksSinceOrder++;
-                if (order != previous || ticksSinceOrder >= 8)
+                if (order != previous || order.Use || order.Attack || order.Drop || ticksSinceOrder >= 8)
                 {
                     try { await Lobby.OrderAsync(order); previous = order; ticksSinceOrder = 0; }
                     catch (ConnectionException) { previous = null; }
