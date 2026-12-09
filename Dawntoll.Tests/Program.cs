@@ -28,6 +28,20 @@ Check("typed links round trip across project domains", () =>
     Assert(!link.Contains("ignored"));
 });
 
+Check("server invitations share only the public room and enforce secure endpoints", () =>
+{
+    var route = SignalRoute.Create("127.0.0.1:5182", false);
+    Assert(route.Endpoint == "ws://127.0.0.1:5182/signal");
+    Assert(SignalRoute.Address("signal.example", true).AbsoluteUri == "wss://signal.example/signal");
+    Assert(SignalRoute.Address("https://signal.example/custom", true).AbsoluteUri == "wss://signal.example/custom");
+    Assert(SignalRoute.Address("[::1]:5182", false).Port == 5182);
+    Reject("SERVER_TLS", () => SignalRoute.Address("ws://signal.example", true));
+    Reject("SERVER_ADDRESS", () => SignalRoute.Address("ftp://signal.example", false));
+    var offer = SignalCodec.Decode(route.Invitation(Guid.NewGuid(), 2), "offer");
+    var guestRoute = SignalRoute.From(offer, false);
+    Assert(guestRoute == (route with { HostKey = null }) && !offer.Sdp.Contains(route.HostKey!));
+});
+
 Check("legacy invitations report an incompatible version", () =>
 {
     var legacy = "JchNCoMwEAbQu3zrDCStvwMeoHfIJk0mQRCVxAoi3r2Ib_lO7GCjUKSUcZk_AQxtXu-qblrqevelygehLmpDz97pAxS2YxUwlhglQ6GEFYx90Dbb2Q2jF_rF7BJPkpw_7sX1Bw";

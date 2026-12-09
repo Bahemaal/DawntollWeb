@@ -14,28 +14,37 @@
         <section class="connection panel" aria-labelledby="connection-title">
           <div class="panel-title"><h3 id="connection-title">Соединение</h3><span class="capacity">@Session.LocalName.Name</span></div>
           <p id="instructions" class="instructions">@(HostRole ? "Для входа гостем откройте ссылку от хоста." : $"Подключаемся к {Session.RemoteName?.Dative}.")</p>
-          @if (HostRole && !Session.Active)
+          @if (HostRole && !Session.Active && _rendezvous == null)
           {
             <label>Мест, включая хоста <select @bind="Capacity">@foreach (var n in Enumerable.Range(2, 5)) { <option value="@n">@n</option> }</select></label>
-            <label>Приглашения <select @bind="InvitationMode"><option value="personal">Персональные</option><option value="shared">Общая ссылка</option></select></label>
-            @if (Shared) { <p>В некоторых домашних и мобильных сетях общая ссылка может не сработать. Для разных сетей надёжнее персональные ссылки.</p> }
+            <label for="signal-server">Сервер подключения (необязательно)</label>
+            <input id="signal-server" type="text" placeholder="Адрес или IP с портом" autocomplete="off" spellcheck="false" @bind="ServerAddress" @bind:event="oninput" />
+            @if (!string.IsNullOrWhiteSpace(ServerAddress))
+            {
+              <p>Одна ссылка для всех гостей. Сервер передаст параметры подключения автоматически.</p>
+            }
+            else
+            {
+              <label>Приглашения <select @bind="InvitationMode"><option value="personal">Персональные</option><option value="shared">Общая ссылка</option></select></label>
+              @if (Shared) { <p>В некоторых домашних и мобильных сетях общая ссылка может не сработать. Для разных сетей надёжнее персональные ссылки.</p> }
+            }
           }
-          @if (HostRole && (!Session.Active || Session.CanInvite)) { <button id="create" class="primary wide" disabled="@ControlsLocked" @onclick="HostAsync">@(Session.Active ? (Shared ? "Создать общую ссылку" : "Пригласить ещё гостя") : "Создать экипаж")</button> }
-          @if (_saved != null && (!Session.Active || (!HostRole && Phase == "failed")) && !_returnPrompt)
+          @if (_rendezvous == null && HostRole && (!Session.Active || Session.CanInvite)) { <button id="create" class="primary wide" disabled="@ControlsLocked" @onclick="HostAsync">@(Session.Active ? (Shared ? "Создать общую ссылку" : "Пригласить ещё гостя") : "Создать экипаж")</button> }
+          @if (_rendezvous == null && _saved != null && (!Session.Active || (!HostRole && Phase == "failed")) && !_returnPrompt)
           {
             <button class="secondary" id="resume" @onclick="ResumeAsync">@(_saved.Host ? "Восстановить экипаж" : $"Попробовать вернуться в экипаж к {Callsign.Get(_saved.Captain).Dative} как {Callsign.Get(_saved.Name).Name}")</button>
           }
-          @if (_returnPrompt)
+          @if (_rendezvous == null && _returnPrompt)
           {
             <label for="return-link">Приглашение для возврата</label>
             <textarea id="return-link" @bind="SignalInput" @bind:event="oninput"></textarea>
             <button class="secondary" @onclick="() => ImportAsync(SignalInput)">Вернуться</button>
           }
-          @foreach (var name in Session.Missing)
+          @foreach (var name in Session.Missing.Where(_ => _rendezvous == null))
           {
             <button class="secondary" @onclick="() => InviteBackAsync(name)">Пригласить обратно: @Callsign.Get(name).Name</button>
           }
-          @if (ShowExchange && (!Session.Started || _returnOffer))
+          @if (_rendezvous == null && ShowExchange && (!Session.Started || _returnOffer))
           {
             <form id="exchange" @onsubmit="ApplyAsync" @onsubmit:preventDefault>
               <label id="input-label" for="signal-input">@(HostRole ? "Ответ гостя" : "Приглашение хоста")</label>
@@ -56,7 +65,7 @@
           <p id="notice" class="notice @(NoticeError ? "error" : "")" role="status" aria-live="polite">@Notice</p>
           @if (ShowReset) { <button id="reset" class="text-button" disabled="@ControlsLocked" @onclick="LeaveAsync">Выйти из экипажа</button> }
           <details><summary>Диагностика соединения</summary><pre id="diagnostics">@DiagnosticText</pre></details>
-          <details><summary>Как это работает</summary><p>Хост отправляет приглашение. Гость открывает его и автоматически получает ответ. Хост вставляет ответ в исходную вкладку - открывается прямой зашифрованный канал.</p><p>Нужен современный браузер и HTTPS. Публичный STUN помогает найти сетевой адрес. При строгом NAT, VPN или блокировке UDP связь может не установиться. Ретранслятора TURN нет.</p><p>Приглашение помечено #invite=, ответ - #answer=. Передавайте ссылки только своему попутчику. После перезагрузки нужен новый обмен.</p></details>
+          <details><summary>Как это работает</summary><p>С сервером подключения достаточно открыть общую ссылку. В ручном режиме хост отправляет приглашение. Гость открывает его и автоматически получает ответ. Хост вставляет ответ в исходную вкладку - открывается прямой зашифрованный канал.</p><p>Нужен современный браузер и HTTPS. Публичный STUN помогает найти сетевой адрес. При строгом NAT, VPN или блокировке UDP связь может не установиться. Ретранслятора TURN нет.</p><p>Приглашение помечено #invite=, ответ - #answer=. Передавайте ссылки только своему попутчику. В ручном режиме после перезагрузки нужен новый обмен ссылками.</p></details>
         </section>
         <section class="chat panel" aria-labelledby="chat-title">
           <div class="panel-title"><h3 id="chat-title">Радиорубка</h3><span id="connection-status" class="status" data-state="@Phase">@StatusLabel</span></div>

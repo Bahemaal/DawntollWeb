@@ -5,9 +5,9 @@ using Dawntoll.Signaling;
 
 var builder = WebApplication.CreateBuilder(args);
 var app = builder.Build();
-app.UseWebSockets();
+app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20), KeepAliveTimeout = TimeSpan.FromSeconds(20) });
 var rooms = new ConcurrentDictionary<string, SignalRoom>();
-app.MapGet("/signal", async (HttpContext http) =>
+app.MapMethods("/signal", ["GET", "CONNECT"], async (HttpContext http) =>
 {
     if (!http.WebSockets.IsWebSocketRequest) { http.Response.StatusCode = 400; return; }
     using var raw = await http.WebSockets.AcceptWebSocketAsync();
@@ -46,7 +46,7 @@ sealed class SignalRoom(SignalSocket host) : IDisposable
         while (true)
         {
             var message = await host.ReadAsync(token);
-            if (message.Kind is not ("offer" or "error") || !_guests.TryGetValue(message.Peer, out var guest)) continue;
+            if (message.Kind is not ("offer" or "error" or "accepted") || !_guests.TryGetValue(message.Peer, out var guest)) continue;
             try { await guest.SendAsync(message, token); }
             catch (Exception error) when (error is IOException or WebSocketException or ObjectDisposedException) { }
         }

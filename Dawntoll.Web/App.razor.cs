@@ -1,5 +1,6 @@
 using Dawntoll.Core;
 using Dawntoll.Web.Browser;
+using Dawntoll.Web.Signaling;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 
@@ -15,6 +16,33 @@ public partial class App
     private bool LocalGamepad { get; set; }
     private int Capacity { get; set; } = 6;
     private string InvitationMode { get; set; } = "personal";
+    private string ServerAddress { get; set; } = "";
+    private Rendezvous? _rendezvous;
+    private bool SecurePage => new Uri(Navigation.Uri).Scheme == "https";
+
+    private void StartRendezvous(SignalRoute route, Guid crew, int captain, CrewCheckpoint? saved)
+    {
+        _rendezvous = new(Session, route, crew, captain, text => _ = InvokeAsync(() =>
+        {
+            if (_disposed) return;
+            SetNotice(text);
+            StateHasChanged();
+        }));
+        _rendezvous.Start(saved);
+        ShowReset = true;
+        ShowExchange = false;
+        if (HostRole) ShowLink(route.Invitation(crew, captain));
+        else { Phase = "connecting"; ShowOutput = false; }
+    }
+
+    private async Task StopRendezvousAsync()
+    {
+        if (_rendezvous == null) return;
+        var current = _rendezvous;
+        _rendezvous = null;
+        await current.DisposeAsync();
+    }
+
     private bool Shared => InvitationMode == "shared";
     private DotNetObjectReference<App>? _receiver;
     private CrewCheckpoint? _saved;
@@ -62,10 +90,21 @@ public partial class App
             Capacity = _saved.Capacity;
             InvitationMode = _saved.Shared ? "shared" : "personal";
             ShowReset = true;
+            if (_saved.Route is { } route)
+            {
+                StartRendezvous(route, _saved.Crew, _saved.Captain, _saved);
+                return;
+            }
             SetNotice("Экипаж восстановлен. Передайте прежним участникам приглашения для возврата.");
         }
         else
         {
+            if (_saved.Route is { } route)
+            {
+                HostRole = false;
+                StartRendezvous(route, _saved.Crew, _saved.Captain, _saved);
+                return;
+            }
             _returnPrompt = true;
             SetNotice("Получите у хоста приглашение для возврата. Вставьте его в этой вкладке.");
         }
@@ -80,6 +119,7 @@ public partial class App
 
     private async Task LeaveAsync()
     {
+        await StopRendezvousAsync();
         await Session.LeaveAsync();
         try { await (await Browser.ModuleAsync()).InvokeVoidAsync("checkpoint", "clear"); }
         catch (JSException) { AddDiagnostic("CHECKPOINT_UNAVAILABLE"); }
@@ -147,7 +187,8 @@ public partial class App
                     try { _saved = CrewLobby.Load(await module.InvokeAsync<string?>("checkpoint", "read")); }
                     catch (JSException) { SetNotice("Хранилище вкладки недоступно.", true); }
                     _maintenance = MaintainAsync(_stop.Token);
-                    await ImportAsync(Navigation.Uri);
+                    if (_saved?.Route != null && new Uri(Navigation.Uri).Fragment.Length == 0) await ResumeAsync();
+                    else await ImportAsync(Navigation.Uri);
                 }
             }
             catch (Exception error) { SetNotice(FormatError(error), true); Supported = false; }
@@ -195,7 +236,7 @@ public partial class App
         if (_disposed) return;
         Phase = state;
 
-        if (Connected) { ShowExchange = HostRole && Session.CanAccept; ShowOutput = HostRole && Session.Shared && Session.CanAccept; SetNotice("Попутчик на связи. Проверьте канал сообщением."); }
+        if (Connected) { ShowExchange = _rendezvous == null && HostRole && Session.CanAccept; ShowOutput = HostRole && (_rendezvous != null || Session.Shared && Session.CanAccept); SetNotice("Попутчик на связи. Проверьте канал сообщением."); }
         if (state == "disconnected") SetNotice("Связь прервана. Ожидаем восстановления канала.");
         if (state == "closed") SetNotice("Браузер закрыл соединение. Для нового соединения сбросьте сессию.");
         StateHasChanged();
@@ -272,7 +313,15 @@ public partial class App
     {
         if (!Session.Active)
         {
-            Session.Create(Capacity, Shared);
+            var route = string.IsNullOrWhiteSpace(ServerAddress) ? null : SignalRoute.Create(ServerAddress, SecurePage);
+            Session.Create(Capacity, route == null && Shared);
+            Session.Route = route;
+            if (route != null)
+            {
+                StartRendezvous(route, Session.Id, Session.LocalName.Id, null);
+                await SaveAsync();
+                return;
+            }
             await SaveAsync();
         }
         ShowLink(await Session.InviteAsync());
@@ -340,6 +389,23 @@ public partial class App
                 else SetNotice("Это ответ гостя (#answer=). Вставьте его в исходную вкладку хоста. Новая вкладка не восстанавливает сессию.", true);
                 return;
             }
+            var route = SignalRoute.From(signal, SecurePage);
+            if (route != null)
+            {
+                if (Session.Active && HostRole) throw new ConnectionException("SESSION_NOT_GUEST", "Приглашение открывают в гостевой вкладке.");
+                await StopRendezvousAsync();
+                await SelectRoleAsync(false);
+                var crew = Guid.Parse(signal.SessionId);
+                var saved = _saved is { Host: false } && _saved.Crew == crew && _saved.Route == route ? _saved : null;
+                if (_saved is { Host: true } && _saved.Crew == crew && _saved.Route?.Room == route.Room)
+                {
+                    await ResumeAsync();
+                    return;
+                }
+                StartRendezvous(route, crew, signal.CallsignId, saved);
+                return;
+            }
+            if (_rendezvous != null) throw new ConnectionException("SIGNAL_MODE", "Этот экипаж использует сервер подключения.");
             var incoming = CrewLobby.Read(signal);
             if (Session.Active && HostRole) { SetNotice("Это приглашение хоста. Здесь нужен ответ гостя (#answer=).", true); return; }
             if (_returnPrompt && (incoming.ReturnName == 0 || _saved?.Crew.ToString() != signal.SessionId))
@@ -358,6 +424,7 @@ public partial class App
     public async ValueTask DisposeAsync()
     {
         _disposed = true;
+        await StopRendezvousAsync();
         _stop.Cancel();
         if (_maintenance != null) await _maintenance;
         _stop.Dispose();

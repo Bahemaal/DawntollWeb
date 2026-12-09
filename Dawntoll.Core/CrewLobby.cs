@@ -32,6 +32,8 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
     public Callsign LocalName { get; private set; } = Callsign.Choose([]);
     public Callsign? RemoteName { get; private set; }
     public IEnumerable<CrewMember> Members => _members.Values.OrderBy(member => member.Name);
+    public bool GuestOnline => _uplink is { Interrupted: false, Transport.IsOpen: true };
+    public SignalRoute? Route { get; set; }
     public bool Active => _crew != Guid.Empty;
     public bool Shared { get; private set; }
     public int Capacity { get; private set; }
@@ -82,10 +84,11 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
         }
     }
 
-    public async Task<string> InviteAsync()
+    public async Task<string> InviteAsync(Guid? peer = null)
     {
+        if (peer != null && Shared) throw Error("SIGNAL_MODE", "Для сервера требуется отдельное соединение с каждым гостем.");
         if (!CanInvite) throw Error("CREW_FULL", "Свободных мест нет.");
-        var ids = Enumerable.Range(0, Shared ? AvailableInvitations : 1).Select(_ => Guid.NewGuid()).ToArray();
+        var ids = Enumerable.Range(0, Shared ? AvailableInvitations : 1).Select(_ => peer ?? Guid.NewGuid()).ToArray();
         try
         {
             var slots = await Task.WhenAll(ids.Select(async id =>
@@ -120,11 +123,12 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
         return signal;
     }
 
-    public async Task<string> JoinAsync(string input, CrewCheckpoint? saved = null)
+    public async Task<string> JoinAsync(string input, CrewCheckpoint? saved = null, SignalRoute? route = null)
     {
         var envelope = SignalCodec.Decode(input, "offer");
         var offer = Read(envelope);
         await ResetAsync();
+        Route = route;
         _crew = Guid.Parse(envelope.SessionId);
         if (offer.ReturnName != 0)
         {
@@ -375,6 +379,11 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
         if (_host || _seats.Count == 0) Failed?.Invoke(failure);
         Changed?.Invoke();
     }
+    public async Task CancelPendingAsync(Guid id)
+    {
+        if (_seats.TryGetValue(id, out var seat) && !seat.Admitted) await RemoveAsync(id);
+    }
+
     private async Task RemoveAsync(Guid id)
     {
         if (_seats.Remove(id, out var seat)) await seat.Transport.DisposeAsync();
@@ -391,6 +400,7 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
 
     public async Task ResetAsync()
     {
+        Route = null;
         _guestPass = null;
         _returning = null;
         _passes.Clear();

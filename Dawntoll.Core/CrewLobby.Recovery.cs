@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 namespace Dawntoll.Core;
 
 public sealed record ReturnPass(int Name, string Secret);
-public sealed record CrewCheckpoint(string Version, Guid Crew, bool Host, int Name, int Captain, bool Shared, int Capacity, bool Started, ReturnPass[] Passes, WorldFrame? World);
+public sealed record CrewCheckpoint(string Version, Guid Crew, bool Host, int Name, int Captain, bool Shared, int Capacity, bool Started, ReturnPass[] Passes, WorldFrame? World, SignalRoute? Route = null);
 
 public sealed partial class CrewLobby
 {
@@ -19,7 +19,7 @@ public sealed partial class CrewLobby
     {
         if (!Active || (!_host && _guestPass == null)) return null;
         ReturnPass[] passes = _host ? _passes.Select(p => new ReturnPass(p.Key, p.Value)).ToArray() : [new(LocalName.Id, _guestPass!)];
-        var checkpoint = new CrewCheckpoint(SignalCodec.Version, _crew, _host, LocalName.Id, RemoteName?.Id ?? LocalName.Id, Shared, Capacity, Started, passes, Game?.State);
+        var checkpoint = new CrewCheckpoint(SignalCodec.Version, _crew, _host, LocalName.Id, RemoteName?.Id ?? LocalName.Id, Shared, Capacity, Started, passes, Game?.State, Route);
         return JsonSerializer.Serialize(checkpoint, WireJsonContext.Default.CrewCheckpoint);
     }
 
@@ -64,6 +64,7 @@ public sealed partial class CrewLobby
         if (!data.Host || Active || (data.Started && data.World == null)) throw Error("CHECKPOINT_INVALID", "Сохранение хоста недоступно.");
         LocalName = Callsign.Get(data.Name);
         Create(data.Capacity, data.Shared);
+        Route = data.Route;
         _crew = data.Crew;
         foreach (var pass in data.Passes) _passes.Add(pass.Name, pass.Secret);
         Started = data.Started;
@@ -71,11 +72,12 @@ public sealed partial class CrewLobby
         Changed?.Invoke();
     }
 
-    public async Task<string> ReturnInviteAsync(int name)
+    public async Task<string> ReturnInviteAsync(int name, Guid? peer = null)
     {
         if (!_host || !_passes.ContainsKey(name)) throw Error("RETURN_UNKNOWN", "Место участника не найдено.");
-        foreach (var key in _seats.Where(p => p.Value.ReturnName == name).Select(p => p.Key).ToArray()) await RemoveAsync(key);
-        var id = Guid.NewGuid();
+        if (peer == null)
+            foreach (var key in _seats.Where(p => p.Value.ReturnName == name && !p.Value.Admitted).Select(p => p.Key).ToArray()) await RemoveAsync(key);
+        var id = peer ?? Guid.NewGuid();
         var seat = Add(id);
         seat.ReturnName = name;
         try
