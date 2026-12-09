@@ -1,5 +1,6 @@
 @implements IAsyncDisposable
 @inject IJSRuntime Runtime
+@using Dawntoll.Web.Rendering
 <section class="game panel" aria-label="Горная долина">
     <div class="panel-title"><h3>Горный перегон</h3><span>@Progress</span></div>
     <canvas tabindex="0" @ref="_canvas" aria-label="Игровая сцена. Нажмите для управления"></canvas>
@@ -11,7 +12,16 @@
     [Parameter, EditorRequired] public CrewLobby Lobby { get; set; } = null!;
     private ElementReference _canvas;
     private IJSObjectReference? _module;
-    private IJSObjectReference? _view;
+    private IJSInProcessObjectReference? _view;
+    private ValleyRenderer? _renderer;
+    private DotNetObjectReference<Valley>? _receiver;
+
+    [JSInvokable]
+    public void RenderFrame(double time, float mouseX, float mouseY, float stickX, float stickY)
+    {
+        if (_view != null && Lobby.Game != null)
+            _renderer!.Render(_view, Lobby.Game.State, time, mouseX, mouseY, stickX, stickY);
+    }
     private readonly CancellationTokenSource _stop = new();
     private Task? _loop;
     private string? _error;
@@ -25,7 +35,9 @@
         try
         {
             _module = await Runtime.InvokeAsync<IJSObjectReference>("import", "./valley.js");
-            _view = await _module.InvokeAsync<IJSObjectReference>("openValley", _canvas, Lobby.LocalName.Id);
+            _renderer = new(Lobby.LocalName.Id);
+            _receiver = DotNetObjectReference.Create(this);
+            _view = await _module.InvokeAsync<IJSInProcessObjectReference>("createDevice", _canvas, _receiver, ValleyRenderer.VertexShader, ValleyRenderer.FragmentShader, ValleyRenderer.Cube());
             _loop = RunAsync(_stop.Token);
         }
         catch (JSException error) { _error = error.Message; StateHasChanged(); }
@@ -39,10 +51,9 @@
         {
             while (await timer.WaitForNextTickAsync(cancellation) && Lobby.Game != null)
             {
-                var order = await _view!.InvokeAsync<PlayerOrder>("input");
+                var order = await _view!.InvokeAsync<PlayerOrder>("input", _renderer!.Heading);
                 if (order != previous) { await Lobby.OrderAsync(order); previous = order; }
                 await Lobby.TickAsync();
-                await _view!.InvokeVoidAsync("update", Lobby.Game.State);
                 StateHasChanged();
             }
         }
@@ -56,6 +67,7 @@
         if (_loop != null) await _loop;
         if (_view != null) { await _view.InvokeVoidAsync("dispose"); await _view.DisposeAsync(); }
         if (_module != null) await _module.DisposeAsync();
+        _receiver?.Dispose();
         _stop.Dispose();
     }
 }
