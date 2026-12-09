@@ -55,6 +55,7 @@ public sealed class ValleyMap
     public const int Cells = 2 * Limit / Cell;
     private readonly int[,] _heights = new int[Cells + 1, Cells + 1];
     public Shelter[] Shelters { get; }
+    public ValleyForest Forest { get; }
 
     public Shelter FreightCar => Shelters[2];
     public GroundPoint Rack => FreightCar.Center.Offset(-77,0);
@@ -114,6 +115,7 @@ public sealed class ValleyMap
             }
             _heights[ix, iz] = (int)Math.Round(height);
         }
+        Forest = new(this,seed);
     }
 
     public int Corner(int x, int z) => _heights[x, z];
@@ -151,7 +153,20 @@ public sealed class ValleyMap
     {
         foreach (var site in Shelters)
             if (site.Bounds.Contains(point, margin) && site.Walls.Any(w => w.Contains(point, margin))) return false;
-        return true;
+        return !Forest.Blocks(point,margin);
+    }
+
+    public GroundPoint ClearTrunk(GroundPoint point)
+    {
+        if (!Forest.Blocks(point,22)) return point;
+        for (var radius = 24; radius <= 120; radius += 12)
+        for (var i = 0; i < 8; i++)
+        {
+            var angle = i*Math.Tau/8;
+            var candidate = point.Offset(radius*Math.Cos(angle),radius*Math.Sin(angle));
+            if (CanStand(candidate)) return candidate;
+        }
+        return point;
     }
 
     public GroundPoint Move(GroundPoint from, double dx, double dz)

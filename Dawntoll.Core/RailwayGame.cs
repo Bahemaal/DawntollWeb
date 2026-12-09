@@ -37,16 +37,20 @@ public sealed class RailwayGame
                 var radius = random.Next(900, 4850);
                 point = new((int)(Math.Sin(angle) * radius), (int)(Math.Cos(angle) * radius));
             } while (!Map.OpenGround(point, 220));
-            return new Supply(i, point, true);
+            return new Supply(i, Map.ClearTrunk(point), true);
         }).ToArray();
-        var walkers = supplies.Where(s => s.Id % 3 == 2).Select(s => new Walker(s.Id, s.Position.Offset(130, 130), 2)).ToArray();
+        var walkers = supplies.Where(s => s.Id % 3 == 2).Select(s => new Walker(s.Id, Map.ClearTrunk(s.Position.Offset(130, 130)), 2)).ToArray();
         State = new(0, 0, false, players.Select((id, i) => new PlayerState(id, new(350 + i * 60, 940), Heading: 180)).ToArray(), walkers, WorldInventory.Stock(Map, supplies), seed);
     }
 
     public RailwayGame(WorldFrame frame)
     {
         Map = new(frame.Seed);
-        State = frame;
+        State = frame with {
+            Players = frame.Players.Select(p => p with { Position = Map.ClearTrunk(p.Position) }).ToArray(),
+            Walkers = frame.Walkers.Select(w => w with { Position = Map.ClearTrunk(w.Position) }).ToArray(),
+            Supplies = frame.Supplies.Select(s => s.Available && !s.Stowed ? s with { Position = Map.ClearTrunk(s.Position) } : s).ToArray()
+        };
     }
 
     public void Input(int id, PlayerOrder order)

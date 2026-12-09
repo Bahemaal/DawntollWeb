@@ -233,6 +233,31 @@ Check("seeded terrain, structures and walkable entrances agree for host and repl
     Assert(landscapes.Count > 10);
 });
 
+Check("seeded pine trunks stop movement and restored occupants can walk clear", () =>
+{
+    for (var seed = 0; seed < 8; seed++)
+    {
+        var host = new RailwayGame([1],seed);
+        var map = host.Map;
+        var trees = map.Forest.Trees;
+        Assert(trees.Count > 10 && map.CanStand(host.State.Players[0].Position));
+        Assert(host.State.Walkers.All(w => map.CanStand(w.Position)));
+        var tree = trees.First(t => Math.Abs(t.Position.X)<6100 && Math.Abs(t.Position.Z)<6100);
+        Assert(!map.CanStand(tree.Position));
+        var side = tree.Position.Offset(-70,0);
+        var stopped = map.Move(side,150,0);
+        Assert(stopped.X < tree.Position.X && map.CanStand(stopped));
+        var old = host.State;
+        var replica = new RailwayGame(old with {
+            Players = [old.Players[0] with { Position=tree.Position }],
+            Walkers = [old.Walkers[0] with { Position=tree.Position }]
+        });
+        Assert(trees.SequenceEqual(replica.Map.Forest.Trees));
+        Assert(replica.Map.CanStand(replica.State.Players[0].Position) && replica.Map.CanStand(replica.State.Walkers[0].Position));
+        Assert(replica.Map.Move(side,150,0)==stopped);
+    }
+});
+
 Check("held sprint, walker facing and damage survive deltas", () =>
 {
     var game = new RailwayGame([1], 17);
