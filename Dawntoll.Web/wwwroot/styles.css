@@ -101,7 +101,9 @@ h1 em { font-style: normal; color: var(--accent); }
 .section-heading .eyebrow { margin-block-end: .625rem; }
 h2 { font-size: clamp(1.5rem, 3vw, 1.75rem); letter-spacing: -.04em; margin: 0; font-weight: 600; }
 .section-heading > p { color: var(--muted); font-size: .875rem; flex: 0 1 18rem; line-height: 1.6; margin: 0; }
-.workspace { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr)); gap: 1.375rem; align-items: start; }
+.workspace { display: flex; flex-wrap: wrap; gap: 1.375rem; align-items: flex-start; }
+.workspace .connection { flex: 1 1 18rem; }
+.workspace .chat { flex: 3 1 32rem; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: var(--panel-padding); min-inline-size: 0; }
 .panel-title { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem; margin-block-end: 1.5rem; }
 h3 { font-size: 1.125rem; margin: 0; font-weight: 600; letter-spacing: -.02em; }

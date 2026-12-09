@@ -91,6 +91,9 @@ public sealed class RailwayGame
     public static int[] Checks(WorldFrame frame) => frame.Supplies.GroupBy(s => s.Id / 4).OrderBy(g => g.Key)
         .Select(group => group.Sum(s => (1 + s.Id) * ((s.Available ? 1 : 0) + 3 * s.Position.X + 7 * s.Position.Z))).ToArray();
 
+    public void RepairRegions(Supply[] supplies) =>
+        State = State with { Supplies = Merge(State.Supplies, supplies, s => s.Id) };
+
     public bool Apply(WorldDelta delta)
     {
         if (delta.Tick != State.Tick + 1) return false;

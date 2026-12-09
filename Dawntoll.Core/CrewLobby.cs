@@ -5,7 +5,7 @@ namespace Dawntoll.Core;
 public sealed record CrewMember(int Name, bool Gamepad);
 public sealed record SeatDescription(Guid Seat, string Sdp);
 public sealed record CrewSignal(bool Shared, int Capacity, Guid Attempt, SeatDescription[] Seats, int ReturnName = 0);
-public sealed record CrewPacket(string Kind, int Name = 0, bool Gamepad = false, CrewMember[]? Members = null, string? Text = null, string? Id = null, WorldFrame? Frame = null, WorldDelta? Delta = null, PlayerOrder? Order = null);
+public sealed record CrewPacket(string Kind, int Name = 0, bool Gamepad = false, CrewMember[]? Members = null, string? Text = null, string? Id = null, WorldFrame? Frame = null, WorldDelta? Delta = null, PlayerOrder? Order = null, int[]? Regions = null, Supply[]? Supplies = null, int Tick = 0);
 
 public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IAsyncDisposable
 {
@@ -141,6 +141,8 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
         if (Started && answer.ReturnName == 0) throw Error("GAME_STARTED", "Игра уже началась.");
         if (_seats.Values.Any(s => s.Attempt == answer.Attempt)) throw Error("ANSWER_ALREADY_ACCEPTED", "Этот ответ уже принят.");
         var target = answer.Seats.FirstOrDefault(s => _seats.TryGetValue(s.Seat, out var seat) && seat.Attempt == Guid.Empty && seat.ReturnName == answer.ReturnName);
+        if (answer.ReturnName == 0 && _passes.Count + _seats.Values.Count(s => !s.Admitted && s.Attempt != Guid.Empty && s.ReturnName == 0) >= Capacity - 1)
+            throw Error("CREW_FULL", "Все места экипажа заняты.");
         if (target == null) throw Error("SEAT_UNAVAILABLE", "Все места этого приглашения заняты или закрыты.");
         var selected = _seats[target.Seat];
         var occupied = _seats.Values.Select(s => s.Name).Append(LocalName.Id).Concat(_passes.Keys).ToHashSet();
@@ -195,9 +197,18 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
         }
         if (_host)
         {
+            if (seat.Admitted && packet.Kind == "leave")
+            {
+                if (!Started) _passes.Remove(seat.Name);
+                await LostAsync(_seats.Single(p => p.Value == seat).Key, seat, new("MEMBER_LEFT", $"{Callsign.Get(seat.Name).Name} покинул экипаж."));
+                CheckpointChanged?.Invoke();
+                return;
+            }
             if (!seat.Admitted && seat.ReturnName != 0 && packet.Kind == "proof")
                 await CompleteReturnAsync(seat, packet.Text);
             if (!seat.Admitted) return;
+            if (packet.Kind == "regions" && Game != null && packet.Regions is { Length: > 0 and <= 3 } regions)
+                await SendPacketAsync(seat, new("repair", Supplies: Game.State.Supplies.Where(s => regions.Contains(s.Id / 4)).ToArray(), Tick: Game.State.Tick));
             if (packet.Kind == "order" && packet.Order != null) Game?.Input(seat.Name, packet.Order);
             if (packet.Kind == "snapshot" && Game != null) await SendPacketAsync(seat, new("world", Frame: Game.State));
             if (packet.Kind == "input") { _members[seat.Name] = new(seat.Name, packet.Gamepad); await PublishRosterAsync(); }
@@ -232,9 +243,21 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
             CheckpointChanged?.Invoke();
             Changed?.Invoke();
         }
+        if (packet.Kind == "repair" && Game != null && packet.Supplies != null)
+        {
+            if (Game.State.Tick == packet.Tick) Game.RepairRegions(packet.Supplies);
+            else await SendPacketAsync(seat, new("snapshot"));
+        }
         if (packet.Kind == "delta" && packet.Delta != null && Game != null)
         {
-            if (!Game.Apply(packet.Delta)) await SendPacketAsync(seat, new("snapshot"));
+            var sequential = packet.Delta.Tick == Game.State.Tick + 1;
+            if (!Game.Apply(packet.Delta))
+            {
+                var checks = RailwayGame.Checks(Game.State);
+                if (sequential && packet.Delta.Checks?.Length == checks.Length)
+                    await SendPacketAsync(seat, new("regions", Regions: Enumerable.Range(0, checks.Length).Where(i => checks[i] != packet.Delta.Checks[i]).ToArray()));
+                else await SendPacketAsync(seat, new("snapshot"));
+            }
             WorldChanged?.Invoke();
         }
     }
@@ -281,7 +304,7 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
         if (!_host || Started) return;
         Started = true;
         foreach (var id in _seats.Where(pair => !pair.Value.Admitted).Select(pair => pair.Key).ToArray()) await RemoveAsync(id);
-        Game = new(_members.Keys, Random.Shared.Next());
+        Game = new(_passes.Keys.Append(LocalName.Id), Random.Shared.Next());
         CheckpointChanged?.Invoke();
         await BroadcastAsync(new("world", Frame: Game.State));
         Changed?.Invoke();
@@ -312,6 +335,7 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
     private async Task LostAsync(Guid id, Seat seat, ConnectionFailure failure)
     {
         if (_uplink == seat) _uplink = null;
+        Game?.Input(seat.Name, new(0, 0, 0, false, false));
         await RemoveAsync(id);
         if (_host && seat.Admitted) { _members.Remove(seat.Name); await PublishRosterAsync(); }
         if (!_host && _seats.Count == 0) StateChanged?.Invoke("failed");
@@ -322,6 +346,16 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
     {
         if (_seats.Remove(id, out var seat)) await seat.Transport.DisposeAsync();
     }
+    public async Task LeaveAsync()
+    {
+        if (!_host && _uplink?.Transport.IsOpen == true)
+        {
+            try { await SendPacketAsync(_uplink, new("leave")); }
+            catch (ConnectionException failure) { Diagnostic?.Invoke(failure.Code); }
+        }
+        await ResetAsync();
+    }
+
     public async Task ResetAsync()
     {
         _guestPass = null;

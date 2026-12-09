@@ -81,7 +81,9 @@ public partial class App
 
     private async Task LeaveAsync()
     {
-        await (await Browser.ModuleAsync()).InvokeVoidAsync("checkpoint", "clear");
+        await Session.LeaveAsync();
+        try { await (await Browser.ModuleAsync()).InvokeVoidAsync("checkpoint", "clear"); }
+        catch (JSException) { AddDiagnostic("CHECKPOINT_UNAVAILABLE"); }
         _saved = null;
         _returnPrompt = _returnOffer = false;
         await SelectRoleAsync(true);
@@ -170,7 +172,11 @@ public partial class App
     }
     private void OnDiagnostic(string detail) => _ = InvokeAsync(() => { if (_disposed) return; AddDiagnostic(detail); StateHasChanged(); });
     private void OnFailure(ConnectionFailure failure) => _ = InvokeAsync(() => { if (_disposed) return; SetNotice($"{failure.Message} [{failure.Code}]", true); ShowReset = true; StateHasChanged(); });
-    private void OnCrewChanged() => _ = InvokeAsync(StateHasChanged);
+    private void OnCrewChanged() => _ = InvokeAsync(() =>
+    {
+        if (HostRole && Session.Active && Session.Members.Count() == 1) Phase = "waiting";
+        StateHasChanged();
+    });
 
     [JSInvokable]
     public async Task OnInputChanged(bool gamepad)
@@ -274,6 +280,7 @@ public partial class App
         }
         ShowLink(await Session.InviteAsync());
         ShowCreate = false;
+        if (!Connected) Phase = "waiting";
         ShowExchange = true;
         SetNotice("Приглашение готово. Ждём ответ попутчика.");
     });
@@ -282,6 +289,7 @@ public partial class App
     {
         ShowLink(await Session.JoinAsync(input, _saved));
         _returnPrompt = false;
+        Phase = "connecting";
         ShowExchange = false;
         SetNotice("Ответ готов. Отправьте его хосту и оставьте эту вкладку открытой.");
     }
@@ -321,7 +329,8 @@ public partial class App
     private async Task ImportAsync(string location)
     {
         if (Busy) { _pendingLocation = location; return; }
-        if (!new Uri(location).Fragment.Any()) return;
+        if (!Uri.TryCreate(location, UriKind.Absolute, out var address)) { SetNotice("Введите полную ссылку для возврата.", true); return; }
+        if (address.Fragment.Length == 0) return;
         await (await Browser.ModuleAsync()).InvokeVoidAsync("clearFragment");
         try
         {
@@ -330,6 +339,13 @@ public partial class App
             {
                 if (HostRole && Session.CanAccept) { SignalInput = location; ValidateInput(); SetNotice("Получен ответ гостя. Нажмите «Подключить гостя»."); }
                 else SetNotice("Это ответ гостя (#answer=). Вставьте его в исходную вкладку хоста. Новая вкладка не восстанавливает сессию.", true);
+                return;
+            }
+            var incoming = CrewLobby.Read(signal);
+            if (Session.Active && HostRole) { SetNotice("Это приглашение хоста. Здесь нужен ответ гостя (#answer=).", true); return; }
+            if (_returnPrompt && (incoming.ReturnName == 0 || _saved?.Crew.ToString() != signal.SessionId))
+            {
+                SetNotice("Нужно приглашение для возврата в прежний экипаж.", true);
                 return;
             }
             await SelectRoleAsync(false);

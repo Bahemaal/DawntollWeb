@@ -21,7 +21,7 @@
             @if (Shared) { <p>В некоторых домашних и мобильных сетях общая ссылка может не сработать. Для разных сетей надёжнее персональные ссылки.</p> }
           }
           @if (HostRole && (ShowCreate || (Session.CanInvite && !Shared))) { <button id="create" class="primary wide" disabled="@ControlsLocked" @onclick="HostAsync">@(Session.Active ? "Пригласить ещё гостя" : "Создать экипаж")</button> }
-          @if (_saved != null && !Session.Active && !_returnPrompt)
+          @if (_saved != null && (!Session.Active || (!HostRole && Phase == "failed")) && !_returnPrompt)
           {
             <button class="secondary" id="resume" @onclick="ResumeAsync">@(_saved.Host ? "Восстановить экипаж" : $"Попробовать вернуться в экипаж к {Callsign.Get(_saved.Captain).Dative} как {Callsign.Get(_saved.Name).Name}")</button>
           }
@@ -84,6 +84,6 @@
         </section>
       </div>
     </section>
-    <section class="journey" aria-label="Будущий игровой цикл"><div><span>ИССЛЕДУЙТЕ</span><p>За припасами - за пределы состава.</p></div><div><span>ДЕРЖИТЕСЬ ВМЕСТЕ</span><p>Временная база. Оборона до утра.</p></div><div><span>ВСТРЕЧАЙТЕ РАССВЕТ</span><p>Почините поезд. Продолжите путь.</p></div></section>
+    <section class="journey" aria-label="Игровой цикл"><div><span>ИССЛЕДУЙТЕ</span><p>За припасами - за пределы состава.</p></div><div><span>ДЕРЖИТЕСЬ ВМЕСТЕ</span><p>Временная база. Оборона до утра.</p></div><div><span>ВСТРЕЧАЙТЕ РАССВЕТ</span><p>Почините поезд. Продолжите путь.</p></div></section>
   </main>
   <footer><span>DAWNTOLL</span><p>Дожить до первого света.</p><span>РАННИЙ ПРОТОТИП · 2026</span></footer>
