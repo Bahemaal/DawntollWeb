@@ -47,13 +47,14 @@
         if (_previous == Map) return;
         _previous = Map;
         var path = new StringBuilder();
-        for (var z = 0; z < ValleyMap.Cells; z++)
-        for (var x = 0; x < ValleyMap.Cells; x++)
+        const int stride = 2;
+        for (var z = 0; z < ValleyMap.Cells; z += stride)
+        for (var x = 0; x < ValleyMap.Cells; x += stride)
         {
             var a = (x,z,Map.Corner(x,z));
-            var b = (x+1,z,Map.Corner(x+1,z));
-            var c = (x,z+1,Map.Corner(x,z+1));
-            var d = (x+1,z+1,Map.Corner(x+1,z+1));
+            var b = (x+stride,z,Map.Corner(x+stride,z));
+            var c = (x,z+stride,Map.Corner(x,z+stride));
+            var d = (x+stride,z+stride,Map.Corner(x+stride,z+stride));
             Isolines(path,a,b,c);
             Isolines(path,b,d,c);
         }

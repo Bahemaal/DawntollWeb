@@ -35,7 +35,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
     gl.bindVertexArray(vao);
     if (ground) {
       gl.bindBuffer(gl.ARRAY_BUFFER, data);
-      attr(0,3,7,0); attr(1,1,7,3); attr(5,3,7,4);
+      attr(0,3,9,0); attr(7,3,9,3); attr(5,3,9,6);
     } else {
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       attr(0,3,4,0); attr(1,1,4,3);
@@ -46,6 +46,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
     return { vao, data, count: 0 };
   }
   const terrain = batch(true), scenery = batch(false), train = batch(false), actors = batch(false);
+  const groundIndices = gl.createBuffer();
   const localBody = batch(false), heldItem = batch(false), freight = batch(false);
   function upload(target, bytes, stride, usage) {
     gl.bindBuffer(gl.ARRAY_BUFFER, target.data);
@@ -73,7 +74,9 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
     gl.vertexAttrib3f(3,0,0,0);
     gl.vertexAttrib3f(4,1,1,1);
     gl.vertexAttrib4f(6,0,1,0,0);
-    gl.drawArrays(gl.TRIANGLES,0,terrain.count);
+    gl.vertexAttrib1f(1,1);
+    gl.drawElements(gl.TRIANGLES,terrain.count,gl.UNSIGNED_INT,0);
+    gl.vertexAttrib3f(7,0,0,0);
     instances(scenery);
     instances(actors);
     if (includeLocal) instances(localBody);
@@ -84,8 +87,13 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
   gl.enable(gl.DEPTH_TEST);
   let previousTurn;
   return {
-    landscape(ground, objects, rollingStock) {
-      upload(terrain, ground, 7, gl.STATIC_DRAW);
+    landscape(ground, indices, objects, rollingStock) {
+      upload(terrain, ground, 9, gl.STATIC_DRAW);
+      gl.bindVertexArray(terrain.vao);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, groundIndices);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+      terrain.count = indices.byteLength / 4;
+      gl.bindVertexArray(null);
       upload(scenery, objects, 16, gl.STATIC_DRAW);
       upload(train, rollingStock, 16, gl.STATIC_DRAW);
     },
@@ -137,6 +145,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
         gl.deleteBuffer(layer.data);
       }
       gl.deleteBuffer(buffer);
+      gl.deleteBuffer(groundIndices);
       gl.deleteProgram(program);
       gl.deleteProgram(skyProgram);
       gl.deleteProgram(depthProgram);

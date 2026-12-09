@@ -103,7 +103,8 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         if (_frame == null)
         {
             var random = new Random(frame.Seed ^ 0x7d13);
-            gpu.InvokeVoid("landscape", Terrain(random), Scenery(random), RollingStock());
+            var terrain = new ValleyTerrain(map, frame.Seed).Build(random);
+            gpu.InvokeVoid("landscape", terrain.Vertices, terrain.Indices, Scenery(random), RollingStock());
         }
         if (!ReferenceEquals(frame,_frame))
         {

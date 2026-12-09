@@ -50,7 +50,7 @@ public sealed class Shelter(ShelterKind kind, GroundPoint center, int halfWidth,
 public sealed class ValleyMap
 {
     public const int Limit = 6400;
-    public const int Cell = 200;
+    public const int Cell = 100;
     public const int Cells = 2 * Limit / Cell;
     private readonly int[,] _heights = new int[Cells + 1, Cells + 1];
     public Shelter[] Shelters { get; }
@@ -100,13 +100,16 @@ public sealed class ValleyMap
                 var weight = Math.Max(0, 1d - (dx * dx + dz * dz) / (double)(peak.Radius * peak.Radius));
                 height += peak.Height * weight * weight;
             }
-            height *= Math.Clamp((Math.Abs(x) - 320) / 850d, 0, 1);
+            var relief = SurfaceNoise.Sample(seed, x / 690f, z / 690f) * 26
+                + SurfaceNoise.Sample(~seed, x / 260f, z / 260f) * 10;
+            height += relief * (1 + Math.Min(height / 1600, 1));
+            height *= SurfaceNoise.Fade(Math.Clamp((Math.Abs(x) - 245) / 850f, 0, 1));
             foreach (var site in sites)
             {
                 if (site.IsRailcar) continue;
                 var b = site.Bounds;
                 var distance = Math.Max(Math.Max(b.Left - x, x - b.Right), Math.Max(b.Back - z, z - b.Front));
-                height *= Math.Clamp((distance - Cell) / 700d, 0, 1);
+                height *= SurfaceNoise.Fade(Math.Clamp((distance - 180) / 700f, 0, 1));
             }
             _heights[ix, iz] = (int)Math.Round(height);
         }

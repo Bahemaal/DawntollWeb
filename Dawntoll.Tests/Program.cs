@@ -211,6 +211,10 @@ Check("seeded terrain, structures and walkable entrances agree for host and repl
         }
         landscapes.Add(highest);
         Assert(highest > 900 && host.Map.GroundHeight(RailwayGame.Train) == 0);
+        for (var z = -ValleyMap.Limit; z <= ValleyMap.Limit; z += ValleyMap.Cell)
+            Assert(host.Map.GroundHeight(new(120,z)) == 0);
+        var clearing = Enumerable.Range(0, 12).Select(z => host.Map.GroundHeight(new(1080,1800+z*79))).ToArray();
+        Assert(clearing.Max() > clearing.Min());
         Assert(host.State.Supplies.Where(s => s.Kind == ItemKind.Part).All(s => host.Map.OpenGround(s.Position, 200)));
         Assert(host.Map.Shelters.Select(s => s.Bounds).SequenceEqual(replica.Map.Shelters.Select(s => s.Bounds)));
         foreach (var site in host.Map.Shelters)
