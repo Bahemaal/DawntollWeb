@@ -137,6 +137,13 @@ summary { cursor: pointer; color: var(--ink); font-size: .875rem; min-block-size
 details p { margin-block-end: 0; }
 #diagnostics { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .75rem; line-height: 1.7; max-block-size: 18rem; overflow: auto; }
 .chat { display: flex; flex-direction: column; min-block-size: 29.375rem; }
+.radio-layout { display: flex; flex-wrap: wrap; align-content: start; gap: 1rem; }
+.roster { flex: 1 1 7rem; }
+.roster h4 { margin: 0 0 .75rem; }
+.roster ul { display: grid; gap: .5rem; list-style: none; padding: 0; }
+.roster li { display: flex; align-items: center; gap: .5rem; }
+.radio-layout .messages { flex: 5 1 17rem; min-inline-size: 0; block-size: clamp(20rem, 45svh, 36rem); }
+.radio-layout .composer { flex-basis: 100%; }
 .status { font-size: .75rem; color: var(--muted); background: var(--status); padding: .375rem .5625rem; border-radius: 3px; }
 .status[data-state=connected] { color: var(--success-ink); background: var(--success); }
 .status[data-state=failed] { color: var(--error-ink); background: var(--error); }

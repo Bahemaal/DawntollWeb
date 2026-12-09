@@ -41,6 +41,14 @@
         </section>
         <section class="chat panel" aria-labelledby="chat-title">
           <div class="panel-title"><h3 id="chat-title">Радиорубка</h3><span id="connection-status" class="status" data-state="@Phase">@StatusLabel</span></div>
+          <div class="radio-layout">
+          <aside class="roster" aria-label="Список участников">
+            <h4>Экипаж</h4>
+            <ul>
+              <li><InputIcon Gamepad="LocalGamepad" /> Вы</li>
+              @if (Connected) { <li><InputIcon Gamepad="RemoteGamepad" /> @(HostRole ? "Гость" : "Хост")</li> }
+            </ul>
+          </aside>
           <div id="messages" @ref="MessagesElement" class="messages" role="log" aria-live="polite" aria-label="Сообщения экипажа">
             @if (Messages.Count == 0) { <div id="empty-chat" class="empty-chat"><span class="radio-icon" aria-hidden="true">⌁</span><h4>В эфире пока тихо</h4><p>Подключите попутчика.<br>Здесь появятся ваши сообщения.</p></div> }
             @foreach (var message in Messages)
@@ -49,6 +57,7 @@
             }
           </div>
           <form id="chat-form" class="composer" @onsubmit="SendAsync" @onsubmit:preventDefault><label class="sr-only" for="message">Сообщение попутчику</label><input id="message" placeholder="@(Connected ? "Сообщение попутчику..." : "Сначала установите связь")" maxlength="1000" autocomplete="off" disabled="@(!Connected || Sending)" required @bind="MessageText" @bind:event="oninput"><button id="send" class="primary" disabled="@(!Connected || Sending)">Отправить</button></form>
+          </div>
           <div class="chat-foot"><span>ПРЯМОЙ КАНАЛ / WEBRTC</span><span>История только в этой вкладке</span></div>
         </section>
       </div>

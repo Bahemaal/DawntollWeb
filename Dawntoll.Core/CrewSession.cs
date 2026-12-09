@@ -13,6 +13,11 @@ public sealed class CrewSession(Func<IPeerTransport> createTransport) : IAsyncDi
     public event Action<ChatMessage>? MessageReceived;
     public event Action<ConnectionFailure>? Failed;
     public event Action<string>? Diagnostic;
+    public event Action<bool>? RemoteInputChanged;
+
+    public Task ReportInputAsync(bool gamepad) => _transport is { IsOpen: true } peer
+        ? peer.SendAsync(gamepad ? "input/gamepad" : "input/mouse")
+        : Task.CompletedTask;
 
     private async Task<IPeerTransport> StartAsync(bool host, string sessionId)
     {
@@ -27,6 +32,11 @@ public sealed class CrewSession(Func<IPeerTransport> createTransport) : IAsyncDi
         transport.MessageReceived += payload =>
         {
             if (_transport != transport) return;
+            if (payload is "input/gamepad" or "input/mouse")
+            {
+                RemoteInputChanged?.Invoke(payload == "input/gamepad");
+                return;
+            }
             var packet = ChatProtocol.Parse(payload);
             if (packet == null || !Remember(packet.Id)) return;
             MessageReceived?.Invoke(new(packet.Id, packet.Text, false, DateTimeOffset.Now));

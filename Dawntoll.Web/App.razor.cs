@@ -11,6 +11,9 @@ public partial class App
     [Inject] private BrowserBridge Browser { get; set; } = null!;
     [Inject] private NavigationManager Navigation { get; set; } = null!;
     private IJSObjectReference? _locationWatcher;
+    private IJSObjectReference? _inputWatcher;
+    private bool LocalGamepad { get; set; }
+    private bool RemoteGamepad { get; set; }
     private DotNetObjectReference<App>? _receiver;
     private bool _scrollMessages;
     private bool _disposed;
@@ -49,6 +52,7 @@ public partial class App
     protected override void OnInitialized()
     {
         Session.StateChanged += OnState;
+        Session.RemoteInputChanged += OnRemoteInput;
         Session.MessageReceived += OnMessage;
         Session.Failed += OnFailure;
         Session.Diagnostic += OnDiagnostic;
@@ -66,6 +70,7 @@ public partial class App
                 else
                 {
                     _receiver = DotNetObjectReference.Create(this);
+                    _inputWatcher = await module.InvokeAsync<IJSObjectReference>("watchInput", _receiver);
                     _locationWatcher = await module.InvokeAsync<IJSObjectReference>("watchLocation", _receiver);
                     await ImportAsync(Navigation.Uri);
                 }
@@ -90,10 +95,27 @@ public partial class App
     }
     private void OnDiagnostic(string detail) => _ = InvokeAsync(() => { if (_disposed) return; AddDiagnostic(detail); StateHasChanged(); });
     private void OnFailure(ConnectionFailure failure) => _ = InvokeAsync(() => { if (_disposed) return; SetNotice($"{failure.Message} [{failure.Code}]", true); ShowReset = true; StateHasChanged(); });
+    private void OnRemoteInput(bool gamepad) => _ = InvokeAsync(() => { RemoteGamepad = gamepad; StateHasChanged(); });
+
+    [JSInvokable]
+    public async Task OnInputChanged(bool gamepad)
+    {
+        LocalGamepad = gamepad;
+        StateHasChanged();
+        await ReportInputAsync();
+    }
+
+    private async Task ReportInputAsync()
+    {
+        try { await Session.ReportInputAsync(LocalGamepad); }
+        catch (Exception error) { AddDiagnostic(FormatError(error)); }
+    }
+
     private void OnState(string state) => _ = InvokeAsync(() =>
     {
         if (_disposed) return;
         Phase = state;
+        if (Connected) _ = ReportInputAsync();
         if (Connected) { ShowExchange = false; ShowOutput = false; SetNotice("Попутчик на связи. Проверьте канал сообщением."); }
         if (state == "disconnected") SetNotice("Связь прервана. Ожидаем восстановления канала.");
         if (state == "closed") SetNotice("Браузер закрыл соединение. Для нового соединения сбросьте сессию.");
@@ -238,6 +260,12 @@ public partial class App
     {
         _disposed = true;
         Session.StateChanged -= OnState;
+        Session.RemoteInputChanged -= OnRemoteInput;
+        if (_inputWatcher != null)
+        {
+            await _inputWatcher.InvokeVoidAsync("dispose");
+            await _inputWatcher.DisposeAsync();
+        }
         Session.MessageReceived -= OnMessage;
         Session.Failed -= OnFailure;
         Session.Diagnostic -= OnDiagnostic;

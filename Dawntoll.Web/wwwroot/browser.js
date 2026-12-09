@@ -48,3 +48,28 @@ export function select(element) { element.focus(); element.select(); }
 export function scrollToEnd(element) { element.scrollTop = element.scrollHeight; }
 export function supported() { return Boolean(globalThis.RTCPeerConnection && globalThis.isSecureContext); }
 
+export function watchInput(receiver) {
+  let gamepad = false;
+  const selectDevice = next => {
+    if (gamepad === next) return;
+    gamepad = next;
+    receiver.invokeMethodAsync('OnInputChanged', next).catch(() => {});
+  };
+  const pointer = () => selectDevice(false);
+  const events = ['keydown', 'pointerdown', 'pointermove'];
+  for (const event of events) window.addEventListener(event, pointer);
+  const poll = setInterval(() => {
+    if (document.hidden) return;
+    for (const pad of navigator.getGamepads?.() ?? []) {
+      if (pad && (pad.buttons.some(button => button.pressed) || pad.axes.some(axis => Math.abs(axis) > 0.2))) {
+        selectDevice(true);
+        break;
+      }
+    }
+  }, 120);
+  return { dispose() {
+    clearInterval(poll);
+    for (const event of events) window.removeEventListener(event, pointer);
+  }};
+}
+
