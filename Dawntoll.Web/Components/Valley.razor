@@ -4,7 +4,8 @@
 <section class="game panel" aria-label="Горная долина">
     <div class="panel-title"><h3>Горный перегон</h3><span>@Progress</span></div>
     <canvas tabindex="0" @ref="_canvas" aria-label="Игровая сцена. Нажмите для управления"></canvas>
-    <p class="instructions">WASD / левый стик: движение. Мышь / правый стик: обзор. E / A: собрать деталь или починить поезд. Пробел / X: ударить зомби. Esc: освободить мышь.</p>
+    <p>Соберите четыре детали в жёлтых ящиках и доставьте к локомотиву. На рассвете исправный поезд покинет долину.</p>
+    <p class="instructions">WASD / левый стик: движение. Мышь / правый стик: обзор. E / A: собрать деталь или починить поезд. Пробел / X: ударить зомби гаечным ключом. Esc: освободить мышь.</p>
     @if (_error != null) { <p class="notice error">@_error</p> }
 </section>
 
@@ -26,7 +27,7 @@
     private Task? _loop;
     private string? _error;
     private string Progress => Lobby.Game?.State is { } frame
-        ? frame.Departed ? "Поезд ушёл на рассвете" : $"Ремонт {frame.Repaired}/{RailwayGame.RepairCost} · В рюкзаке {frame.Players.FirstOrDefault(p => p.Id == Lobby.LocalName.Id)?.Cargo} · До рассвета {Math.Max(0, RailwayGame.SunriseTick - frame.Tick) / 10} с"
+        ? frame.Departed ? "Поезд ушёл на рассвете" : $"Ремонт {frame.Repaired}/{RailwayGame.RepairCost} · В рюкзаке {frame.Players.FirstOrDefault(p => p.Id == Lobby.LocalName.Id)?.Cargo} · Здоровье {frame.Players.FirstOrDefault(p => p.Id == Lobby.LocalName.Id)?.Health}/3 · До рассвета {Math.Max(0, RailwayGame.SunriseTick - frame.Tick) / 10} с"
         : "";
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

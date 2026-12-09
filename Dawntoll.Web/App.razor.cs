@@ -61,7 +61,6 @@ public partial class App
             HostRole = true;
             Capacity = _saved.Capacity;
             InvitationMode = _saved.Shared ? "shared" : "personal";
-            ShowCreate = false;
             ShowReset = true;
             SetNotice("Экипаж восстановлен. Передайте прежним участникам приглашения для возврата.");
         }
@@ -101,7 +100,6 @@ public partial class App
     private bool ControlsLocked => Busy || !Supported;
     private string Phase { get; set; } = "idle";
     private bool Connected => Phase == "connected";
-    private bool ShowCreate { get; set; } = true;
     private bool ShowExchange { get; set; }
     private bool ShowOutput { get; set; }
     private bool ShowReset { get; set; }
@@ -240,7 +238,6 @@ public partial class App
         await Session.ResetAsync();
         HostRole = host;
 
-        ShowCreate = host;
         ShowExchange = !host;
         ShowOutput = false;
         ShowReset = false;
@@ -279,7 +276,6 @@ public partial class App
             await SaveAsync();
         }
         ShowLink(await Session.InviteAsync());
-        ShowCreate = false;
         if (!Connected) Phase = "waiting";
         ShowExchange = true;
         SetNotice("Приглашение готово. Ждём ответ попутчика.");

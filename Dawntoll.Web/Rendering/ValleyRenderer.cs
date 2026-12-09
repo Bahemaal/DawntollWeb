@@ -58,6 +58,8 @@ public sealed class ValleyRenderer(int localId)
     private readonly List<float> _instances = new(4096);
     private WorldFrame? _frame;
     private double _arrival;
+    private double _departureTime;
+    private float _departure;
     private double _clock;
     private float _yaw = MathF.PI;
     private float _pitch = -.15f;
@@ -98,7 +100,9 @@ public sealed class ValleyRenderer(int localId)
         }
         for(var z=-32;z<33;z++) Box(new(0,.04f,z),new(1.1f,.04f,.13f),Timber);
         foreach(var x in new[] {-.65f,.65f}) Box(new(x,.13f,0),new(.06f,.06f,34),Iron);
-        var departure=frame.Departed?18:0;
+        var departure=_departure;
+        var dawn=Math.Clamp((float)frame.Tick/RailwayGame.SunriseTick,0,1);
+        Box(new(-14,-4+12*dawn,-70),new(3,3,2),new(1,.77f,.41f),taper:.9f);
         foreach(var z in new[] {0,-5,-10})
         {
             Box(new(0,1.14f,z+departure),new(.96f,.78f,2.1f),Iron);
@@ -120,7 +124,7 @@ public sealed class ValleyRenderer(int localId)
             var previous=_frame?.Players.FirstOrDefault(p=>p.Id==player.Id)?.Position ?? player.Position;
             if(player.Id==localId)
             {
-                _eye=Position(previous)+new Vector3(0,1.65f,0);
+                _eye=frame.Departed ? new Vector3(0,2.7f,departure+.7f) : Position(previous)+new Vector3(0,1.65f,0);
                 _travel=Position(player.Position)-Position(previous);
             }
             else Actor(player.Position,previous,player.Heading*MathF.PI/180,new(.27f,.43f,.62f),new(.8f,.62f,.44f));
@@ -139,7 +143,12 @@ public sealed class ValleyRenderer(int localId)
         _clock=now;
         _yaw+=mouseX*.003f+stickX*seconds*2.7f;
         _pitch=Math.Clamp(_pitch-mouseY*.003f-stickY*seconds*2,-1,.8f);
-        if (!ReferenceEquals(frame,_frame))
+        if (frame.Departed)
+        {
+            if (_departureTime == 0) _departureTime=now;
+            _departure=Math.Min(26,(float)(now-_departureTime)*.0035f);
+        }
+        if (!ReferenceEquals(frame,_frame) || (frame.Departed && _departure<26))
         {
             gpu.InvokeVoid("upload",Scene(frame));
             _frame=frame;

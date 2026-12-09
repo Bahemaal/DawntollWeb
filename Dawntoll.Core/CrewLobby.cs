@@ -35,7 +35,8 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
     public bool Shared { get; private set; }
     public int Capacity { get; private set; }
     public bool Started { get; private set; }
-    public bool CanInvite => _host && !Started && _passes.Count + _seats.Values.Count(s => !s.Admitted && s.ReturnName == 0) < Capacity - 1;
+    private int AvailableInvitations => Capacity - 1 - _passes.Count - _seats.Values.Count(s => !s.Admitted && s.ReturnName == 0);
+    public bool CanInvite => _host && !Started && AvailableInvitations > 0 && (!Shared || !_seats.Values.Any(s => s.ReturnName == 0 && s.Attempt == Guid.Empty));
     public bool CanAccept => _host && _seats.Values.Any(s => s.Attempt == Guid.Empty && (!Started || s.ReturnName != 0));
     public event Action<string>? StateChanged;
     public event Action<ChatMessage>? MessageReceived;
@@ -63,17 +64,27 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
         seat.Transport.StateChanged += state =>
         {
             if (!_seats.ContainsValue(seat)) return;
-            if (state == "connected" && _host && !seat.Admitted) _ = AdmitAsync(seat);
+            if (state == "connected" && _host && !seat.Admitted) _ = HandlePeerAsync(id, seat, () => AdmitAsync(seat));
             if (!_host && _uplink == seat) StateChanged?.Invoke(state);
         };
-        seat.Transport.MessageReceived += data => { if (_seats.ContainsValue(seat)) _ = ReceiveAsync(seat, data); };
+        seat.Transport.MessageReceived += data => { if (_seats.ContainsValue(seat)) _ = HandlePeerAsync(id, seat, () => ReceiveAsync(seat, data)); };
         return seat;
+    }
+
+    private async Task HandlePeerAsync(Guid id, Seat seat, Func<Task> action)
+    {
+        try { await action(); }
+        catch (Exception error) when (error is ConnectionException or ObjectDisposedException or InvalidOperationException)
+        {
+            if (_seats.TryGetValue(id, out var current) && current == seat)
+                await LostAsync(id, seat, new("CHANNEL_INTERRUPTED", "Операция на канале прервана. Можно восстановить место участника."));
+        }
     }
 
     public async Task<string> InviteAsync()
     {
         if (!CanInvite) throw Error("CREW_FULL", "Свободных мест нет.");
-        var ids = Enumerable.Range(0, Shared ? Capacity - 1 : 1).Select(_ => Guid.NewGuid()).ToArray();
+        var ids = Enumerable.Range(0, Shared ? AvailableInvitations : 1).Select(_ => Guid.NewGuid()).ToArray();
         try
         {
             var slots = await Task.WhenAll(ids.Select(async id =>
@@ -98,7 +109,8 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
         CrewSignal? signal;
         try { signal = JsonSerializer.Deserialize(envelope.Sdp, WireJsonContext.Default.CrewSignal); }
         catch (JsonException) { signal = null; }
-        if (signal == null || signal.Capacity is < 2 or > 6 || signal.Seats == null || signal.Seats.Length != (signal.Shared && signal.ReturnName == 0 ? signal.Capacity - 1 : 1)
+        if (signal == null || signal.Capacity is < 2 or > 6 || signal.Seats == null || signal.Seats.Length < 1 || signal.Seats.Length >= signal.Capacity
+            || ((!signal.Shared || signal.ReturnName != 0) && signal.Seats.Length != 1)
             || (signal.ReturnName != 0 && !Callsign.IsValid(signal.ReturnName))
             || signal.Seats.Any(s => s == null || s.Seat == Guid.Empty || string.IsNullOrEmpty(s.Sdp))
             || signal.Seats.Select(s => s.Seat).Distinct().Count() != signal.Seats.Length
@@ -334,6 +346,7 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
 
     private async Task LostAsync(Guid id, Seat seat, ConnectionFailure failure)
     {
+        if (!_seats.TryGetValue(id, out var current) || current != seat) return;
         if (_uplink == seat) _uplink = null;
         Game?.Input(seat.Name, new(0, 0, 0, false, false));
         await RemoveAsync(id);

@@ -20,7 +20,7 @@
             <label>Приглашения <select @bind="InvitationMode"><option value="personal">Персональные</option><option value="shared">Общая ссылка</option></select></label>
             @if (Shared) { <p>В некоторых домашних и мобильных сетях общая ссылка может не сработать. Для разных сетей надёжнее персональные ссылки.</p> }
           }
-          @if (HostRole && (ShowCreate || (Session.CanInvite && !Shared))) { <button id="create" class="primary wide" disabled="@ControlsLocked" @onclick="HostAsync">@(Session.Active ? "Пригласить ещё гостя" : "Создать экипаж")</button> }
+          @if (HostRole && (!Session.Active || Session.CanInvite)) { <button id="create" class="primary wide" disabled="@ControlsLocked" @onclick="HostAsync">@(Session.Active ? (Shared ? "Создать общую ссылку" : "Пригласить ещё гостя") : "Создать экипаж")</button> }
           @if (_saved != null && (!Session.Active || (!HostRole && Phase == "failed")) && !_returnPrompt)
           {
             <button class="secondary" id="resume" @onclick="ResumeAsync">@(_saved.Host ? "Восстановить экипаж" : $"Попробовать вернуться в экипаж к {Callsign.Get(_saved.Captain).Dative} как {Callsign.Get(_saved.Name).Name}")</button>
