@@ -5,9 +5,9 @@ namespace Dawntoll.Core;
 public sealed record CrewMember(int Name, bool Gamepad);
 public sealed record SeatDescription(Guid Seat, string Sdp);
 public sealed record CrewSignal(bool Shared, int Capacity, Guid Attempt, SeatDescription[] Seats);
-public sealed record CrewPacket(string Kind, int Name = 0, bool Gamepad = false, CrewMember[]? Members = null, string? Text = null, string? Id = null);
+public sealed record CrewPacket(string Kind, int Name = 0, bool Gamepad = false, CrewMember[]? Members = null, string? Text = null, string? Id = null, WorldFrame? Frame = null, WorldDelta? Delta = null, PlayerOrder? Order = null);
 
-public sealed class CrewLobby(Func<IPeerTransport> createTransport) : IAsyncDisposable
+public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IAsyncDisposable
 {
     private sealed class Seat(IPeerTransport transport)
     {
@@ -160,6 +160,8 @@ public sealed class CrewLobby(Func<IPeerTransport> createTransport) : IAsyncDisp
         if (_host)
         {
             if (!seat.Admitted) return;
+            if (packet.Kind == "order" && packet.Order != null) Game?.Input(seat.Name, packet.Order);
+            if (packet.Kind == "snapshot" && Game != null) await SendPacketAsync(seat, new("world", Frame: Game.State));
             if (packet.Kind == "input") { _members[seat.Name] = new(seat.Name, packet.Gamepad); await PublishRosterAsync(); }
             if (packet.Kind == "chat" && ValidText(packet.Text)) await PublishChatAsync(seat.Name, packet.Text!);
             return;
@@ -181,7 +183,17 @@ public sealed class CrewLobby(Func<IPeerTransport> createTransport) : IAsyncDisp
             Changed?.Invoke();
         }
         if (packet.Kind == "chat" && ValidText(packet.Text) && packet.Id != null && (packet.Name == 0 || Callsign.IsValid(packet.Name))) Deliver(packet);
-        if (packet.Kind == "start") { Started = true; Changed?.Invoke(); }
+        if (packet.Kind == "world" && packet.Frame != null)
+        {
+            Game = new(packet.Frame);
+            Started = true;
+            Changed?.Invoke();
+        }
+        if (packet.Kind == "delta" && packet.Delta != null && Game != null)
+        {
+            if (!Game.Apply(packet.Delta)) await SendPacketAsync(seat, new("snapshot"));
+            WorldChanged?.Invoke();
+        }
     }
 
     private static bool ValidText(string? text) => !string.IsNullOrWhiteSpace(text) && text.Length <= ChatProtocol.MaximumLength;
@@ -226,7 +238,8 @@ public sealed class CrewLobby(Func<IPeerTransport> createTransport) : IAsyncDisp
         if (!_host || Started) return;
         Started = true;
         foreach (var id in _seats.Where(pair => !pair.Value.Admitted).Select(pair => pair.Key).ToArray()) await RemoveAsync(id);
-        await BroadcastAsync(new("start"));
+        Game = new(_members.Keys, Random.Shared.Next());
+        await BroadcastAsync(new("world", Frame: Game.State));
         Changed?.Invoke();
     }
 
@@ -249,6 +262,7 @@ public sealed class CrewLobby(Func<IPeerTransport> createTransport) : IAsyncDisp
         _uplink = null;
         _members.Clear();
         _host = Started = false;
+        Game = null;
         RemoteName = null;
         foreach (var id in _seats.Keys.ToArray()) await RemoveAsync(id);
         StateChanged?.Invoke("idle");

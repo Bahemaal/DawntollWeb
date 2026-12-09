@@ -14,7 +14,8 @@ public partial class App
     private IJSObjectReference? _inputWatcher;
     private bool LocalGamepad { get; set; }
     private int Capacity { get; set; } = 6;
-    private bool Shared { get; set; }
+    private string InvitationMode { get; set; } = "personal";
+    private bool Shared => InvitationMode == "shared";
     private DotNetObjectReference<App>? _receiver;
     private bool _scrollMessages;
     private bool _disposed;

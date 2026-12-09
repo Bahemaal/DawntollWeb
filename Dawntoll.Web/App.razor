@@ -7,6 +7,7 @@
       <div class="landscape" aria-hidden="true"><div class="sun"></div><div class="hills far"></div><div class="hills near"></div><div class="train"><i></i><i></i><i></i></div><div class="rail"></div><div class="landscape-caption"><span>ПОСЛЕДНИЙ ПЕРЕГОН</span><span>05:47 / ПЕРВЫЙ СВЕТ</span></div></div>
     </section>
 
+    @if (Session.Started) { <Valley Lobby="Session" /> }
     <section class="station" aria-labelledby="station-title">
       <div class="section-heading"><div><p class="eyebrow">ПЕРЕД ОТПРАВЛЕНИЕМ</p><h2 id="station-title">Соберите экипаж</h2></div><p>До шести человек в одном экипаже.</p></div>
       <div class="workspace">
@@ -16,7 +17,7 @@
           @if (HostRole && !Session.Active)
           {
             <label>Мест, включая хоста <select @bind="Capacity">@foreach (var n in Enumerable.Range(2, 5)) { <option value="@n">@n</option> }</select></label>
-            <label>Приглашения <select @bind="Shared"><option value="false">Персональные</option><option value="true">Общая ссылка</option></select></label>
+            <label>Приглашения <select @bind="InvitationMode"><option value="personal">Персональные</option><option value="shared">Общая ссылка</option></select></label>
             @if (Shared) { <p>В некоторых домашних и мобильных сетях общая ссылка может не сработать. Для разных сетей надёжнее персональные ссылки.</p> }
           }
           @if (HostRole && (ShowCreate || (Session.CanInvite && !Shared))) { <button id="create" class="primary wide" disabled="@ControlsLocked" @onclick="HostAsync">@(Session.Active ? "Пригласить ещё гостя" : "Создать экипаж")</button> }

@@ -1,0 +1,61 @@
+@implements IAsyncDisposable
+@inject IJSRuntime Runtime
+<section class="game panel" aria-label="Горная долина">
+    <div class="panel-title"><h3>Горный перегон</h3><span>@Progress</span></div>
+    <canvas tabindex="0" @ref="_canvas" aria-label="Игровая сцена. Нажмите для управления"></canvas>
+    <p class="instructions">WASD / левый стик: движение. Мышь / правый стик: обзор. E / A: собрать деталь или починить поезд. Пробел / X: ударить зомби. Esc: освободить мышь.</p>
+    @if (_error != null) { <p class="notice error">@_error</p> }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public CrewLobby Lobby { get; set; } = null!;
+    private ElementReference _canvas;
+    private IJSObjectReference? _module;
+    private IJSObjectReference? _view;
+    private readonly CancellationTokenSource _stop = new();
+    private Task? _loop;
+    private string? _error;
+    private string Progress => Lobby.Game?.State is { } frame
+        ? frame.Departed ? "Поезд ушёл на рассвете" : $"Ремонт {frame.Repaired}/{RailwayGame.RepairCost} · В рюкзаке {frame.Players.FirstOrDefault(p => p.Id == Lobby.LocalName.Id)?.Cargo} · До рассвета {Math.Max(0, RailwayGame.SunriseTick - frame.Tick) / 10} с"
+        : "";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            _module = await Runtime.InvokeAsync<IJSObjectReference>("import", "./valley.js");
+            _view = await _module.InvokeAsync<IJSObjectReference>("openValley", _canvas, Lobby.LocalName.Id);
+            _loop = RunAsync(_stop.Token);
+        }
+        catch (JSException error) { _error = error.Message; StateHasChanged(); }
+    }
+
+    private async Task RunAsync(CancellationToken cancellation)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(100));
+        PlayerOrder? previous = null;
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellation) && Lobby.Game != null)
+            {
+                var order = await _view!.InvokeAsync<PlayerOrder>("input");
+                if (order != previous) { await Lobby.OrderAsync(order); previous = order; }
+                await Lobby.TickAsync();
+                await _view!.InvokeVoidAsync("update", Lobby.Game.State);
+                StateHasChanged();
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) { if (!cancellation.IsCancellationRequested) { _error = error.Message; StateHasChanged(); } }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _stop.Cancel();
+        if (_loop != null) await _loop;
+        if (_view != null) { await _view.InvokeVoidAsync("dispose"); await _view.DisposeAsync(); }
+        if (_module != null) await _module.DisposeAsync();
+        _stop.Dispose();
+    }
+}

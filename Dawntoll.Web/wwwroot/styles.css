@@ -170,3 +170,4 @@ footer p { letter-spacing: 0; font-size: .75rem; margin: 0; }
 [hidden] { display: none !important; }
 .boot { padding-block: 4rem; }
 #blazor-error-ui { display: none; position: fixed; inset-inline: 0; inset-block-end: 0; padding: 1rem; background: var(--error); color: var(--error-ink); z-index: 10; }
+.game canvas { display: block; inline-size: 100%; block-size: clamp(18rem, 55svh, 42rem); background: var(--soft); }
