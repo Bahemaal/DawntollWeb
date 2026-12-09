@@ -111,8 +111,8 @@ public static class ValleyLight
             vec3 albedo=material;
             vec2 footprint=fwidth(world.xz);
             if(ground && distanceToEye<32.) {
-                vec2 patch=world.xz*mat2(2.1,1.3,-1.3,2.1);
-                float detail=soilGrain(patch)*.16;
+                vec2 soilUV=world.xz*mat2(2.1,1.3,-1.3,2.1);
+                float detail=soilGrain(soilUV)*.16;
                 float fine=1.-smoothstep(.015,.09,max(footprint.x,footprint.y));
                 detail+=soilGrain(world.xz*13.)*.12*fine;
                 albedo*=1.+detail*(1.-smoothstep(12.,32.,distanceToEye));
