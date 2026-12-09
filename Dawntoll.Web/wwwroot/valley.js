@@ -1,4 +1,4 @@
-export function createDevice(canvas, receiver, vertexSource, fragmentSource, vertices) {
+export function createDevice(canvas, screen, toggle, receiver, vertexSource, fragmentSource, vertices) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: true });
   if (!gl) throw Error('Для сцены требуется WebGL 2.');
   const program = gl.createProgram();
@@ -34,6 +34,15 @@ export function createDevice(canvas, receiver, vertexSource, fragmentSource, ver
   const events = new AbortController();
   const listen = (element, kind, handler) => element.addEventListener(kind, handler, {signal:events.signal});
   let mouseX=0, mouseY=0, interact=false, strike=false, animation, count=0;
+  toggle.disabled = !document.fullscreenEnabled;
+  listen(toggle, 'click', async () => {
+    try {
+      if (document.fullscreenElement === screen) await document.exitFullscreen();
+      else await screen.requestFullscreen();
+      canvas.focus();
+    } catch { toggle.title = 'Браузер отклонил полноэкранный режим'; }
+  });
+  listen(document, 'fullscreenchange', () => toggle.setAttribute('aria-pressed', String(document.fullscreenElement === screen)));
   listen(canvas,'click',()=> { canvas.focus(); canvas.requestPointerLock?.()?.catch(()=>{}); });
   listen(canvas,'keydown',event=>{
     if (['Tab','Escape'].includes(event.code)) return;

@@ -1,6 +1,7 @@
 @import url('https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700;800&display=swap');
 
 :root {
+  --latency-fair: #805100;
   --ink: #243831;
   --muted: #66716a;
   --line: #d8ded5;
@@ -173,3 +174,18 @@ footer p { letter-spacing: 0; font-size: .75rem; margin: 0; }
 .boot { padding-block: 4rem; }
 #blazor-error-ui { display: none; position: fixed; inset-inline: 0; inset-block-end: 0; padding: 1rem; background: var(--error); color: var(--error-ink); z-index: 10; }
 .game canvas { display: block; inline-size: 100%; block-size: clamp(18rem, 55svh, 42rem); background: var(--soft); }
+
+.game-screen { position: relative; }
+.game-screen:fullscreen { inline-size: 100%; block-size: 100%; background: var(--surface); }
+.game-screen:fullscreen canvas { block-size: 100%; }
+.scoreboard, .screen-toggle { position: absolute; inset-block-start: .65rem; }
+.scoreboard { inset-inline-start: .65rem; padding: .5rem .65rem; border-radius: 3px; background: var(--surface); font-size: .75rem; pointer-events: none; }
+.scoreboard h4 { margin: 0 0 .25rem; }
+.scoreboard div { display: flex; justify-content: space-between; gap: .75rem; }
+.latency { font-variant-numeric: tabular-nums; color: var(--muted); }
+.latency[data-quality=good] { color: var(--success-ink); }
+.latency[data-quality=fair] { color: var(--latency-fair); }
+.latency[data-quality=poor] { color: var(--error-ink); }
+.screen-toggle { inset-inline-end: .65rem; background: var(--surface); font-size: .75rem; padding: .35rem .5rem; }
+.exit-screen, .game-screen:fullscreen .enter-screen { display: none; }
+.game-screen:fullscreen .exit-screen { display: inline; }

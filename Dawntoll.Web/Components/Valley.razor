@@ -3,7 +3,18 @@
 @using Dawntoll.Web.Rendering
 <section class="game panel" aria-label="Горная долина">
     <div class="panel-title"><h3>Горный перегон</h3><span>@Progress</span></div>
+    <div class="game-screen" @ref="_screen">
     <canvas tabindex="0" @ref="_canvas" aria-label="Игровая сцена. Нажмите для управления"></canvas>
+    <aside class="scoreboard" aria-label="Задержка участников до хоста">
+        <h4>Экипаж</h4>
+        @foreach (var member in Lobby.Members)
+        {
+            <div @key="member.Name"><span>@Callsign.Get(member.Name).Name</span>
+                <span class="latency" data-quality="@Quality(member.PingMs)">@(member.PingMs is int ms ? $"{ms} мс" : "Нет замера")</span></div>
+        }
+    </aside>
+    <button class="screen-toggle secondary" @ref="_toggle" aria-label="Полноэкранный режим"><span class="enter-screen">На весь экран</span><span class="exit-screen">Свернуть</span></button>
+    </div>
     <p>Соберите четыре детали в жёлтых ящиках и доставьте к локомотиву. На рассвете исправный поезд покинет долину.</p>
     <p class="instructions">WASD / левый стик: движение. Мышь / правый стик: обзор. E / A: собрать деталь или починить поезд. Пробел / X: ударить зомби гаечным ключом. Esc: освободить мышь.</p>
     @if (_error != null) { <p class="notice error">@_error</p> }
@@ -12,6 +23,9 @@
 @code {
     [Parameter, EditorRequired] public CrewLobby Lobby { get; set; } = null!;
     private ElementReference _canvas;
+    private ElementReference _screen;
+    private ElementReference _toggle;
+    private static string Quality(int? ms) => ms switch { null => "unknown", < 80 => "good", < 160 => "fair", _ => "poor" };
     private IJSObjectReference? _module;
     private IJSInProcessObjectReference? _view;
     private ValleyRenderer? _renderer;
@@ -38,7 +52,7 @@
             _module = await Runtime.InvokeAsync<IJSObjectReference>("import", "./valley.js");
             _renderer = new(Lobby.LocalName.Id);
             _receiver = DotNetObjectReference.Create(this);
-            _view = await _module.InvokeAsync<IJSInProcessObjectReference>("createDevice", _canvas, _receiver, ValleyRenderer.VertexShader, ValleyRenderer.FragmentShader, ValleyRenderer.Cube());
+            _view = await _module.InvokeAsync<IJSInProcessObjectReference>("createDevice", _canvas, _screen, _toggle, _receiver, ValleyRenderer.VertexShader, ValleyRenderer.FragmentShader, ValleyRenderer.Cube());
             _loop = RunAsync(_stop.Token);
         }
         catch (JSException error) { _error = error.Message; StateHasChanged(); }
