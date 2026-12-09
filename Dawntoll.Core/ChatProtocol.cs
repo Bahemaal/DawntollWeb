@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace Dawntoll.Core;
 
 public sealed record ChatPacket(int V, string Kind, string Id, string Text);
-public sealed record ChatMessage(string Id, string Text, bool Local, DateTimeOffset ReceivedAt);
+public sealed record ChatMessage(string Id, string Text, bool Local, DateTimeOffset ReceivedAt, string Author = "");
 
 public static class ChatProtocol
 {

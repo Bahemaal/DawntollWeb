@@ -7,13 +7,14 @@ namespace Dawntoll.Web;
 
 public partial class App
 {
-    [Inject] private CrewSession Session { get; set; } = null!;
+    [Inject] private CrewLobby Session { get; set; } = null!;
     [Inject] private BrowserBridge Browser { get; set; } = null!;
     [Inject] private NavigationManager Navigation { get; set; } = null!;
     private IJSObjectReference? _locationWatcher;
     private IJSObjectReference? _inputWatcher;
     private bool LocalGamepad { get; set; }
-    private bool RemoteGamepad { get; set; }
+    private int Capacity { get; set; } = 6;
+    private bool Shared { get; set; }
     private DotNetObjectReference<App>? _receiver;
     private bool _scrollMessages;
     private bool _disposed;
@@ -27,7 +28,6 @@ public partial class App
     private bool ControlsLocked => Busy || !Supported;
     private string Phase { get; set; } = "idle";
     private bool Connected => Phase == "connected";
-    private bool AnswerAccepted { get; set; }
     private bool ShowCreate { get; set; } = true;
     private bool ShowExchange { get; set; }
     private bool ShowOutput { get; set; }
@@ -46,13 +46,13 @@ public partial class App
     private string DiagnosticText => _diagnostics.Count == 0 ? "События соединения появятся здесь. Адреса и содержимое ссылок не записываются." : string.Join('\n', _diagnostics);
     private string StatusLabel => Phase switch
     {
-        "gathering" => "Поиск адресов", "waiting" => "Ждём ответ", "connecting" => "Соединяемся", "connected" => "В эфире · 2/2", "failed" => "Нет соединения", "closed" => "Канал закрыт", "disconnected" => "Связь прервана", _ => "Нет связи"
+        "gathering" => "Поиск адресов", "waiting" => "Ждём ответ", "connecting" => "Соединяемся", "connected" => $"В эфире · {Session.Members.Count()}/{Session.Capacity}", "failed" => "Нет соединения", "closed" => "Канал закрыт", "disconnected" => "Связь прервана", _ => "Нет связи"
     };
 
     protected override void OnInitialized()
     {
         Session.StateChanged += OnState;
-        Session.RemoteInputChanged += OnRemoteInput;
+        Session.Changed += OnCrewChanged;
         Session.MessageReceived += OnMessage;
         Session.Failed += OnFailure;
         Session.Diagnostic += OnDiagnostic;
@@ -95,7 +95,7 @@ public partial class App
     }
     private void OnDiagnostic(string detail) => _ = InvokeAsync(() => { if (_disposed) return; AddDiagnostic(detail); StateHasChanged(); });
     private void OnFailure(ConnectionFailure failure) => _ = InvokeAsync(() => { if (_disposed) return; SetNotice($"{failure.Message} [{failure.Code}]", true); ShowReset = true; StateHasChanged(); });
-    private void OnRemoteInput(bool gamepad) => _ = InvokeAsync(() => { RemoteGamepad = gamepad; StateHasChanged(); });
+    private void OnCrewChanged() => _ = InvokeAsync(StateHasChanged);
 
     [JSInvokable]
     public async Task OnInputChanged(bool gamepad)
@@ -116,7 +116,7 @@ public partial class App
         if (_disposed) return;
         Phase = state;
         if (Connected) _ = ReportInputAsync();
-        if (Connected) { ShowExchange = false; ShowOutput = false; SetNotice("Попутчик на связи. Проверьте канал сообщением."); }
+        if (Connected) { ShowExchange = HostRole && Session.CanAccept; ShowOutput = HostRole && Session.Shared && Session.CanAccept; SetNotice("Попутчик на связи. Проверьте канал сообщением."); }
         if (state == "disconnected") SetNotice("Связь прервана. Ожидаем восстановления канала.");
         if (state == "closed") SetNotice("Браузер закрыл соединение. Для нового соединения сбросьте сессию.");
         StateHasChanged();
@@ -158,7 +158,7 @@ public partial class App
     {
         await Session.ResetAsync();
         HostRole = host;
-        AnswerAccepted = false;
+
         ShowCreate = host;
         ShowExchange = !host;
         ShowOutput = false;
@@ -177,7 +177,7 @@ public partial class App
         if (string.IsNullOrWhiteSpace(SignalInput)) return;
         try
         {
-            SignalCodec.Decode(SignalInput, HostRole ? "answer" : "offer");
+            CrewLobby.Read(SignalCodec.Decode(SignalInput, HostRole ? "answer" : "offer"));
             SignalValid = true;
             SignalFeedback = HostRole ? "Это ответ гостя. Можно принять." : "Это приглашение хоста. Можно создать ответ.";
         }
@@ -192,7 +192,8 @@ public partial class App
 
     private Task HostAsync() => RunAsync(async () =>
     {
-        ShowLink(await Session.HostAsync());
+        if (!Session.Active) Session.Create(Capacity, Shared);
+        ShowLink(await Session.InviteAsync());
         ShowCreate = false;
         ShowExchange = true;
         SetNotice("Приглашение готово. Ждём ответ попутчика.");
@@ -210,7 +211,10 @@ public partial class App
         if (HostRole)
         {
             await Session.AcceptAsync(SignalInput);
-            AnswerAccepted = true;
+            SignalInput = "";
+            ValidateInput();
+            ShowExchange = Session.CanAccept;
+            ShowOutput = Shared && Session.CanAccept;
             if (!Connected) SetNotice("Ответ принят. Устанавливаем прямое соединение...");
         }
         else await CreateAnswerAsync(SignalInput);
@@ -244,7 +248,7 @@ public partial class App
             var signal = SignalCodec.Decode(location);
             if (signal.Type == "answer")
             {
-                if (HostRole && Phase == "waiting") { SignalInput = location; ValidateInput(); SetNotice("Получен ответ гостя. Нажмите «Подключить гостя»."); }
+                if (HostRole && Session.CanAccept) { SignalInput = location; ValidateInput(); SetNotice("Получен ответ гостя. Нажмите «Подключить гостя»."); }
                 else SetNotice("Это ответ гостя (#answer=). Вставьте его в исходную вкладку хоста. Новая вкладка не восстанавливает сессию.", true);
                 return;
             }
@@ -260,7 +264,7 @@ public partial class App
     {
         _disposed = true;
         Session.StateChanged -= OnState;
-        Session.RemoteInputChanged -= OnRemoteInput;
+        Session.Changed -= OnCrewChanged;
         if (_inputWatcher != null)
         {
             await _inputWatcher.InvokeVoidAsync("dispose");

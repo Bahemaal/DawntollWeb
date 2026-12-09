@@ -8,5 +8,5 @@ var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<App>("#app");
 builder.RootComponents.Add<HeadOutlet>("head::after");
 builder.Services.AddScoped<BrowserBridge>();
-builder.Services.AddScoped(provider => new CrewSession(() => new BrowserPeerTransport(provider.GetRequiredService<BrowserBridge>())));
+builder.Services.AddScoped(provider => new CrewLobby(() => new BrowserPeerTransport(provider.GetRequiredService<BrowserBridge>())));
 await builder.Build().RunAsync();
