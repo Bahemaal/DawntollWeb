@@ -54,18 +54,39 @@ public partial class App
     private readonly CancellationTokenSource _stop = new();
     private Task? _maintenance;
 
-    private async Task SaveAsync()
+    private readonly SemaphoreSlim _saveLock = new(1);
+
+    private async Task<bool> SaveAsync()
     {
-        if (_disposed) return;
+        await _saveLock.WaitAsync();
         try
         {
+            if (_disposed) return true;
             var json = Session.Save();
-            if (json == null) return;
-            await (await Browser.ModuleAsync()).InvokeVoidAsync("checkpoint", "write", json);
-            _saved = CrewLobby.Load(json);
+            var data = CrewLobby.Load(json);
+            if (data == null) return true;
+            var module = await Browser.ModuleAsync();
+            if (data.World != null && data.StartedAt != null)
+            {
+                await module.InvokeVoidAsync("saveWorld", json, _previousSolo);
+                _previousSolo = null;
+            }
+            if (!Session.Active || Session.Id != data.Crew) return true;
+            await module.InvokeVoidAsync("checkpoint", "write", json);
+            _saved = data;
+            return true;
         }
-        catch (JSException) { SetNotice("Не удалось сохранить контрольную точку во вкладке.", true); }
+        catch (JSException error)
+        {
+            SetNotice($"Не удалось сохранить прогресс: {error.Message}", true);
+            StateHasChanged();
+            return false;
+        }
+        finally { _saveLock.Release(); }
     }
+
+    [JSInvokable]
+    public Task OnBackground() => SaveAsync();
 
     private void OnCheckpoint() => _ = InvokeAsync(SaveAsync);
 
@@ -90,9 +111,10 @@ public partial class App
         {
             Session.RestoreHost(_saved);
             HostRole = true;
-            Capacity = _saved.Capacity;
+            Capacity = Math.Max(2, _saved.Capacity);
             InvitationMode = _saved.Shared ? "shared" : "personal";
             ShowReset = true;
+            if (Session.Solo) { SetNotice(""); return; }
             if (_saved.Route is { } route)
             {
                 StartRendezvous(route, _saved.Crew, _saved.Captain, _saved);
@@ -102,9 +124,10 @@ public partial class App
         }
         else
         {
+            HostRole = false;
+            ShowReset = true;
             if (_saved.Route is { } route)
             {
-                HostRole = false;
                 StartRendezvous(route, _saved.Crew, _saved.Captain, _saved);
                 return;
             }
@@ -122,6 +145,15 @@ public partial class App
 
     private async Task LeaveAsync()
     {
+        if (Busy) return;
+        Busy = true;
+        try { await LeaveWorldAsync(); }
+        finally { Busy = false; }
+    }
+
+    private async Task LeaveWorldAsync()
+    {
+        if (!await SaveAsync()) return;
         await StopRendezvousAsync();
         await Session.LeaveAsync();
         try
@@ -134,6 +166,7 @@ public partial class App
         _saved = null;
         _returnPrompt = _returnOffer = false;
         await SelectRoleAsync(true);
+        await RefreshWorldsAsync();
     }
 
     private bool _scrollMessages;
@@ -145,7 +178,7 @@ public partial class App
     private bool Busy { get; set; }
     private bool Supported { get; set; } = true;
     private bool Sending { get; set; }
-    private bool ControlsLocked => Busy || !Supported;
+    private bool ControlsLocked => !_ready || Busy || !Supported;
     private string Phase { get; set; } = "idle";
     private bool Connected => Phase == "connected";
     private bool ShowExchange { get; set; }
@@ -187,17 +220,17 @@ public partial class App
                 var module = await Browser.ModuleAsync();
                 Supported = await module.InvokeAsync<bool>("supported");
                 if (!Supported) SetNotice("Нужен современный браузер с WebRTC и HTTPS. Локально используйте localhost.", true);
-                else
-                {
-                    _receiver = DotNetObjectReference.Create(this);
-                    _inputWatcher = await module.InvokeAsync<IJSObjectReference>("watchInput", _receiver);
-                    _locationWatcher = await module.InvokeAsync<IJSObjectReference>("watchLocation", _receiver);
-                    try { _saved = CrewLobby.Load(await module.InvokeAsync<string?>("checkpoint", "read")); }
-                    catch (JSException) { SetNotice("Хранилище вкладки недоступно.", true); }
-                    _maintenance = MaintainAsync(_stop.Token);
-                    if (_saved?.Route != null && new Uri(Navigation.Uri).Fragment.Length == 0) await ResumeAsync();
-                    else await ImportAsync(Navigation.Uri);
-                }
+                _receiver = DotNetObjectReference.Create(this);
+                _inputWatcher = await module.InvokeAsync<IJSObjectReference>("watchInput", _receiver);
+                _locationWatcher = await module.InvokeAsync<IJSObjectReference>("watchLocation", _receiver);
+                try { _saved = CrewLobby.Load(await module.InvokeAsync<string?>("checkpoint", "read")); }
+                catch (JSException) { SetNotice("Хранилище вкладки недоступно.", true); }
+                try { await RefreshWorldsAsync(); }
+                catch (JSException) { SetNotice("Хранилище миров недоступно в этом браузере.", true); }
+                _ready = true;
+                _maintenance = MaintainAsync(_stop.Token);
+                if (Supported && _saved?.Route != null && new Uri(Navigation.Uri).Fragment.Length == 0) await ResumeAsync();
+                else await ImportAsync(Navigation.Uri);
             }
             catch (Exception error) { SetNotice(FormatError(error), true); Supported = false; }
             StateHasChanged();
@@ -404,7 +437,8 @@ public partial class App
                 await StopRendezvousAsync();
                 await SelectRoleAsync(false);
                 var crew = Guid.Parse(signal.SessionId);
-                var saved = _saved is { Host: false } && _saved.Crew == crew && _saved.Route == route ? _saved : null;
+                var prior = await GuestCheckpointAsync(crew);
+                var saved = prior?.Route == route ? prior : null;
                 if (_saved is { Host: true } && _saved.Crew == crew && _saved.Route?.Room == route.Room)
                 {
                     await ResumeAsync();
@@ -425,6 +459,7 @@ public partial class App
             await SelectRoleAsync(false, incoming.ReturnName != 0 && signal.SessionId == Session.Id.ToString());
             SignalInput = location;
             ValidateInput();
+            if (incoming.ReturnName != 0) _saved = await GuestCheckpointAsync(Guid.Parse(signal.SessionId), incoming.ReturnName);
             await RunAsync(() => CreateAnswerAsync(location));
         }
         catch (Exception error) { SetNotice(FormatError(error), true); }

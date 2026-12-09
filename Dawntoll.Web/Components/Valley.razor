@@ -5,6 +5,8 @@
     <div class="panel-title"><h3>Горный перегон</h3><span>@Progress</span></div>
     <div class="game-screen" @ref="_screen">
     <canvas tabindex="0" @ref="_canvas" aria-label="Игровая сцена. Нажмите для управления"></canvas>
+    @if (!Lobby.Solo)
+    {
     <aside class="scoreboard" aria-label="Задержка участников до хоста">
         <h4>Экипаж</h4>
         @foreach (var member in Lobby.Members)
@@ -13,6 +15,7 @@
                 <span class="latency" data-quality="@Quality(member.PingMs)">@(member.PingMs is int ms ? $"{ms} мс" : "Нет замера")</span></div>
         }
     </aside>
+    }
     <button class="screen-toggle secondary" @ref="_toggle" aria-label="Полноэкранный режим"><span class="enter-screen">На весь экран</span><span class="exit-screen">Свернуть</span></button>
     </div>
     <p>Соберите четыре детали в жёлтых ящиках и доставьте к локомотиву. На рассвете исправный поезд покинет долину.</p>

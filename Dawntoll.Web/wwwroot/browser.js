@@ -38,7 +38,7 @@ export function createPeer(receiver, configuration, label) {
 
 export function watchLocation(receiver) {
   const changed = () => receiver.invokeMethodAsync('OnLocationChanged', location.href).catch(() => {});
-  const wake = () => { if (!document.hidden) receiver.invokeMethodAsync('OnWake').catch(() => {}); };
+  const wake = () => { receiver.invokeMethodAsync(document.hidden ? 'OnBackground' : 'OnWake').catch(() => {}); };
   window.addEventListener('hashchange', changed);
   document.addEventListener('visibilitychange', wake);
   return { dispose() {
@@ -84,3 +84,4 @@ export function checkpoint(action, value) {
   if (action === 'write') sessionStorage.setItem(key, value);
   if (action === 'clear') sessionStorage.removeItem(key);
 }
+export { listWorlds, readWorld, saveWorld } from './worlds.js';

@@ -1,0 +1,78 @@
+using Dawntoll.Core;
+using Microsoft.JSInterop;
+
+namespace Dawntoll.Web;
+
+public sealed record WorldEntry(string Key, Guid Crew, int Name, bool Host, bool Solo, DateTimeOffset StartedAt, int[] Players);
+
+public partial class App
+{
+    private WorldEntry[] _worlds = [];
+    private bool _ready;
+    private bool _replaceSolo;
+    private WorldEntry? SoloWorld => _worlds.FirstOrDefault(w => w.Solo);
+
+    private static string StartDate(WorldEntry entry) => entry.StartedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm");
+    private static string Names(IEnumerable<int> players) => string.Join(", ", players.Select(id => Callsign.Get(id).Name));
+
+    private async Task RefreshWorldsAsync()
+    {
+        _worlds = (await (await Browser.ModuleAsync()).InvokeAsync<WorldEntry[]>("listWorlds"))
+            .OrderByDescending(w => w.StartedAt).ToArray();
+    }
+
+    private async Task<CrewCheckpoint?> ReadWorldAsync(WorldEntry entry)
+    {
+        var json = await (await Browser.ModuleAsync()).InvokeAsync<string?>("readWorld", entry.Key);
+        return CrewLobby.Load(json);
+    }
+
+    private async Task OpenWorldAsync(WorldEntry entry)
+    {
+        if (Busy || Session.Active) return;
+        Busy = true;
+        try
+        {
+            _saved = await ReadWorldAsync(entry) ?? throw new ConnectionException("SAVE_INVALID", "Сохранение недоступно или несовместимо.");
+            _replaceSolo = false;
+            await ResumeAsync();
+        }
+        catch (Exception error) { SetNotice(FormatError(error), true); }
+        finally { Busy = false; }
+    }
+
+    private async Task StartSoloAsync()
+    {
+        if (Busy || Session.Active) return;
+        if (SoloWorld != null && !_replaceSolo) { _replaceSolo = true; return; }
+        Busy = true;
+        try
+        {
+            _previousSolo = SoloWorld?.Crew.ToString();
+            _replaceSolo = false;
+            HostRole = true;
+            SetNotice("");
+            await Session.StartSoloAsync();
+            if (!await SaveAsync())
+            {
+                await Session.ResetAsync();
+                await RefreshWorldsAsync();
+                return;
+            }
+            ShowReset = true;
+        }
+        catch (Exception error) { SetNotice(FormatError(error), true); }
+        finally { Busy = false; }
+    }
+
+    private string? _previousSolo;
+
+    private async Task<CrewCheckpoint?> GuestCheckpointAsync(Guid crew, int name = 0)
+    {
+        if (_saved is { Host: false } && _saved.Crew == crew && (name == 0 || _saved.Name == name)) return _saved;
+        var matches = _worlds.Where(w => w.Crew == crew && !w.Host && (name == 0 || w.Name == name)).ToArray();
+        if (matches.Length > 1) throw new ConnectionException("CHOOSE_MEMBER", "Выберите свой позывной в списке сетевых рейсов.");
+        var entry = matches.SingleOrDefault();
+        return entry == null ? null : await ReadWorldAsync(entry);
+    }
+}

@@ -189,3 +189,11 @@ footer p { letter-spacing: 0; font-size: .75rem; margin: 0; }
 .screen-toggle { inset-inline-end: .65rem; background: var(--surface); font-size: .75rem; padding: .35rem .5rem; }
 .exit-screen, .game-screen:fullscreen .enter-screen { display: none; }
 .game-screen:fullscreen .exit-screen { display: inline; }
+
+.solo-menu, .archive li, .world-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; }
+.solo-menu, .archive li { justify-content: space-between; }
+.solo-menu, .archive, .world-actions { margin-block: 1rem; }
+.solo-menu h2, .archive h2 { margin: 0; }
+.solo-menu p, .archive p { color: var(--muted); margin: .4rem 0; }
+.archive ul { list-style: none; margin: 1rem 0 0; padding: 0; }
+.archive li { padding-block: .85rem; border-block-start: 1px solid var(--line); }
