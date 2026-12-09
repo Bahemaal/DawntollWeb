@@ -92,9 +92,9 @@ public sealed class RailwayGame
             var position = Map.Move(player.Position, (Math.Sin(angle) * order.Forward + Math.Cos(angle) * order.Side) * scale, (Math.Cos(angle) * order.Forward - Math.Sin(angle) * order.Side) * scale);
             var verticalSpeed = order.Jump && player.Lift == 0 ? 46 : player.VerticalSpeed - 10;
             var lift = Math.Max(0, player.Lift + verticalSpeed);
-            if (lift > 0 && Map.Shelters.FirstOrDefault(site => site.HasRoof(position)) is { } shelter && lift >= shelter.WallHeight - 180)
+            if (lift > 0 && Map.Shelters.FirstOrDefault(site => site.Bounds.Contains(position))?.Ceiling(position) is int ceiling && lift >= ceiling - 180)
             {
-                lift = shelter.WallHeight - 180;
+                lift = Math.Max(0,ceiling-180);
                 verticalSpeed = 0;
             }
             player = player with { Position = position, Heading = order.Heading, Lift = lift, VerticalSpeed = lift == 0 ? 0 : verticalSpeed };

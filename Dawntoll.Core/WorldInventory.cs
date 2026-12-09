@@ -1,7 +1,7 @@
 namespace Dawntoll.Core;
 
 public enum ItemKind { Part, Wrench, WireBat }
-public enum InteractionKind { None, Take, Throw, Repair, Store, Retrieve }
+public enum InteractionKind { None, Take, Repair, Store, Retrieve }
 
 public readonly record struct Interaction(InteractionKind Kind, Supply? Item = null);
 
@@ -27,7 +27,7 @@ public static class WorldInventory
             return new(InteractionKind.Repair, held);
 
         if (held != null && map.AtRack(player.Position)) return new(InteractionKind.Store, held);
-        if (held != null) return new(InteractionKind.Throw,held);
+        if (held != null) return default;
         Supply? closest = null;
         var best = int.MaxValue;
         foreach (var item in items)
@@ -75,10 +75,10 @@ public static class WorldInventory
             var next = map.Move(item.Position,f.SpeedX,f.SpeedZ);
             var rise = f.Rise-10;
             var elevation = f.Elevation+rise;
-            var roof = map.Shelters.FirstOrDefault(s => s.HasRoof(next));
-            if (roof != null && elevation > roof.FloorHeight+roof.WallHeight-15)
+            var site = map.Shelters.FirstOrDefault(s => s.Bounds.Contains(next));
+            if (site?.Ceiling(next) is int ceiling && elevation > site.FloorHeight+ceiling-15)
             {
-                elevation = roof.FloorHeight+roof.WallHeight-15;
+                elevation = site.FloorHeight+ceiling-15;
                 rise = Math.Min(0,rise);
             }
             var landing = map.WalkingHeight(next);

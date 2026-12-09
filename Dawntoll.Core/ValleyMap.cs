@@ -15,11 +15,26 @@ public sealed class Shelter(ShelterKind kind, GroundPoint center, int halfWidth,
     public bool IsRailcar => Kind is ShelterKind.Coach or ShelterKind.Engine;
     public int FloorHeight => IsRailcar ? 42 : 16;
     public int WallHeight => Kind switch { ShelterKind.Depot => 390, ShelterKind.SignalBox => 345, _ => 275 };
+    public int RoofRise => Kind switch { ShelterKind.Cottage => 95, ShelterKind.Depot => 45, _ => 21 };
     public Footprint Bounds { get; } = new(center.X - halfWidth, center.Z - halfDepth, center.X + halfWidth, center.Z + halfDepth);
     public GroundPoint Door => IsRailcar ? new(Bounds.Right, Center.Z) : new(Center.X, Bounds.Front);
     public ShelterShell Shell { get; } = new(seed ^ center.X ^ (center.Z << 8),new(center.X-halfWidth,center.Z-halfDepth,center.X+halfWidth,center.Z+halfDepth),MakeWalls(kind, center, halfWidth, halfDepth));
     public Footprint[] Walls => Shell.Walls;
     public bool HasRoof(GroundPoint p) => Bounds.Contains(p) && Array.Exists(Shell.Roof,r=>r.Bounds.Contains(p));
+    public float RoofAngle(RoofBay panel) => (panel.Bounds.Left<Center.X ? 1 : -1)*(MathF.Atan2(RoofRise,(Bounds.Right-Bounds.Left)*.5f)+panel.Sag*.35f);
+
+    public int? Ceiling(GroundPoint p)
+    {
+        if (!Bounds.Contains(p)) return null;
+        foreach (var panel in Shell.Roof)
+        {
+            if (!panel.Bounds.Contains(p)) continue;
+            var angle=RoofAngle(panel);
+            var dx=p.X-(panel.Bounds.Left+panel.Bounds.Right)*.5f;
+            return (int)MathF.Floor(WallHeight+RoofRise*.5f-panel.Sag*100+dx*MathF.Tan(angle)-9/MathF.Cos(angle));
+        }
+        return null;
+    }
 
     private static Footprint[] MakeWalls(ShelterKind kind, GroundPoint p, int x, int z)
     {

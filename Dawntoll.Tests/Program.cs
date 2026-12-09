@@ -319,6 +319,45 @@ Check("single-slot interactions, weapon hits and ownership replicate", () =>
     Assert(repair == 1 && WorldInventory.Held(items,1) == null);
 });
 
+Check("throws rise, strike walls, land and resume identically on the host and guest", () =>
+{
+    var game=new RailwayGame([1],49);
+    var depot=game.Map.Shelters.First(s=>s.Kind==ShelterKind.Depot);
+    var side=depot.Walls.First(w=>w.Right-w.Left>w.Front-w.Back);
+    var near=new GroundPoint((side.Left+side.Right)/2,side.Front+55);
+    var player=game.State.Players[0] with { Position=near, Heading=180 };
+    var stock=game.State.Supplies.ToArray();
+    stock[0]=stock[0] with { Available=false,Carrier=player.Id };
+    game=new(game.State with { Players=[player], Supplies=stock });
+    var guest=new RailwayGame(game.State);
+    game.Input(1,new(0,0,180,true,false));
+    Assert(guest.Apply(game.Step()));
+    var launch=game.State.Supplies[0].Flight!;
+    Assert(launch.Rise>0 && launch.Elevation>100 && WorldInventory.Held(game.State.Supplies,1)==null);
+    Assert(guest.Apply(game.Step()) && game.State.Supplies[0].Flight!.Elevation>launch.Elevation);
+    var save=new CrewCheckpoint(SignalCodec.Version,Guid.NewGuid(),true,1,1,false,1,true,[],game.State);
+    var resumed=new RailwayGame(CrewLobby.Load(save.ToJson())!.World!);
+    for (var i=0;i<20;i++)
+    {
+        Assert(guest.Apply(game.Step()));
+        resumed.Step();
+        Assert(game.State.Supplies[0]==guest.State.Supplies[0] && game.State.Supplies[0]==resumed.State.Supplies[0]);
+    }
+    Assert(game.State.Supplies[0] is { Flight:null,Available:true } && game.State.Supplies[0].Position.Z>=side.Front);
+});
+
+Check("rail bends and damaged wall and roof bays reproduce from the world seed", () =>
+{
+    var a=new ValleyMap(11);
+    var b=new ValleyMap(11);
+    var c=new ValleyMap(172);
+    Assert(a.Track.Center(0)==0 && a.Track.Center(9000)!=0 && a.Track.Center(9000)!=c.Track.Center(9000));
+    Assert(a.Shelters.Zip(b.Shelters).All(pair=>pair.First.Shell.Panels.SequenceEqual(pair.Second.Shell.Panels) && pair.First.Shell.Roof.SequenceEqual(pair.Second.Shell.Roof)));
+    Assert(a.Shelters.Any(s=>s.Shell.Panels.Any(p=>p.Sill==0)));
+    Assert(!a.FreightCar.Shell.Panels.SequenceEqual(c.FreightCar.Shell.Panels));
+    Assert(a.Shelters.Any(s=>Math.Abs(s.Center.Z)>6400));
+});
+
 Check("previous backpack saves keep one part in hand and put surplus within reach", () =>
 {
     var frame = new RailwayGame([1],23).State;

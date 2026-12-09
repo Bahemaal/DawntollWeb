@@ -121,14 +121,13 @@ public sealed partial class ValleyRenderer
         var door = new Vector3(site.Door.X*.01f,floor+(height+2.18f)*.5f,site.Door.Z*.01f);
         var lintel = site.IsRailcar ? new Vector3(.065f,(height-2.18f)*.5f,.77f) : new(.77f,(height-2.18f)*.5f,.065f);
         Box(door,lintel,body,material:siding);
-        var rise = site.Kind switch { ShelterKind.Cottage => .95f, ShelterKind.Depot => .45f, _ => .21f };
+        var rise = site.RoofRise*.01f;
         foreach (var panel in site.Shell.Roof)
         {
             var roof=panel.Bounds;
-            var slope=roof.Left<site.Center.X ? 1 : -1;
             var halfWidth=(roof.Right-roof.Left)*.005f;
             var roofCenter=new Vector3((roof.Left+roof.Right)*.005f,floor+height+rise*.5f-panel.Sag,(roof.Back+roof.Front)*.005f);
-            var roll=slope*(MathF.Atan2(rise,width)+panel.Sag*.35f);
+            var roll=site.RoofAngle(panel);
             Box(roofCenter,new(halfWidth/MathF.Cos(roll),.09f,(roof.Front-roof.Back)*.005f),Iron,roll:roll,material:Surface.Metal);
         }
         if (site.Kind == ShelterKind.Cottage && site.HasRoof(site.Center.Offset(width*54,depth*34)))

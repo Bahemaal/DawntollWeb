@@ -11,7 +11,7 @@
     </div>
     @if (Held != null)
     {
-        <div class="equipped"><span>@Name(Held.Kind)</span><kbd>@(Gamepad ? "A" : "ПКМ")</kbd> Бросить</div>
+        <div class="equipped"><span>@Name(Held)</span><kbd>@(Gamepad ? "A" : "ПКМ")</kbd> Бросить</div>
     }
 </div>
 @if (Action.Kind != InteractionKind.None && !Frame.Departed)
@@ -28,15 +28,23 @@
     private Supply? Held => WorldInventory.Held(Frame.Supplies, Player.Id);
     private Interaction Action => WorldInventory.Nearby(Game.Map, Player, Frame.Supplies, Frame.Repaired);
     private int Seconds => Math.Max(0, RailwayGame.SunriseTick - Frame.Tick + 9) / 10;
-    private static string Name(ItemKind kind) => kind switch { ItemKind.Wrench => "Гаечный ключ", ItemKind.WireBat => "Бита с проволокой", _ => "Деталь" };
+    private static string Name(Supply item,bool accusative=false) => item.Kind switch
+    {
+        ItemKind.Wrench => accusative ? "гаечный ключ" : "Гаечный ключ",
+        ItemKind.WireBat => accusative ? "биту с проволокой" : "Бита с проволокой",
+        _ => (item.Id%3,accusative) switch
+        {
+            (1,true) => "катушку", (1,false) => "Катушка",
+            (2,true) => "шестерню", (2,false) => "Шестерня",
+            _ => accusative ? "контактор" : "Контактор"
+        }
+    };
     private string Prompt => Action.Kind switch
     {
         InteractionKind.Repair => "Установить деталь",
-        InteractionKind.Store => $"Оставить {Accusative(Action.Item!.Kind)} на складе",
-        InteractionKind.Retrieve => $"Взять со склада {Accusative(Action.Item!.Kind)}",
-        InteractionKind.Throw => $"Бросить {Accusative(Action.Item!.Kind)}",
-        InteractionKind.Take => $"Подобрать {Accusative(Action.Item!.Kind)}",
+        InteractionKind.Store => $"Оставить {Name(Action.Item!,true)} на складе",
+        InteractionKind.Retrieve => $"Взять со склада {Name(Action.Item!,true)}",
+        InteractionKind.Take => $"Подобрать {Name(Action.Item!,true)}",
         _ => ""
     };
-    private static string Accusative(ItemKind kind) => kind == ItemKind.WireBat ? "биту с проволокой" : Name(kind).ToLowerInvariant();
 }
