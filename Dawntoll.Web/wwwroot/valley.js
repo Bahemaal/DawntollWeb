@@ -187,8 +187,8 @@ function controls(canvas, screen, toggle, receiver) {
   listen(document, 'fullscreenchange', () => toggle.setAttribute('aria-pressed', String(document.fullscreenElement === screen)));
   listen(canvas,'contextmenu',event=>event.preventDefault());
   listen(canvas,'pointerdown',event=>{
-    if (event.button === 0) interact=true;
-    if (event.button === 2) { event.preventDefault(); canvas.focus(); strike=true; }
+    if (event.button === 0) strike=true;
+    if (event.button === 2) { event.preventDefault(); canvas.focus(); interact=true; }
   });
   listen(canvas,'click',()=> { canvas.focus(); canvas.requestPointerLock?.()?.catch(()=>{}); });
   listen(canvas,'keydown',event=>{

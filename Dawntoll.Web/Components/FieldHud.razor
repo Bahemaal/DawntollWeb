@@ -11,12 +11,12 @@
     </div>
     @if (Held != null)
     {
-        <div class="equipped"><span>@Name(Held.Kind)</span><kbd>@(Gamepad ? "Y" : "Q")</kbd> Положить</div>
+        <div class="equipped"><span>@Name(Held.Kind)</span><kbd>@(Gamepad ? "A" : "ПКМ")</kbd> Бросить</div>
     }
 </div>
 @if (Action.Kind != InteractionKind.None && !Frame.Departed)
 {
-    <div class="interaction-prompt"><kbd>@(Gamepad ? "A" : "ЛКМ")</kbd> @Prompt</div>
+    <div class="interaction-prompt"><kbd>@(Action.Kind is InteractionKind.Repair or InteractionKind.Store ? (Gamepad ? "X" : "ЛКМ") : (Gamepad ? "A" : "ПКМ"))</kbd> @Prompt</div>
 }
 @if (Frame.Departed) { <div class="interaction-prompt">Поезд ушёл на рассвете</div> }
 
@@ -34,7 +34,7 @@
         InteractionKind.Repair => "Установить деталь",
         InteractionKind.Store => $"Оставить {Accusative(Action.Item!.Kind)} на складе",
         InteractionKind.Retrieve => $"Взять со склада {Accusative(Action.Item!.Kind)}",
-        InteractionKind.Swap => $"Обменять на {Accusative(Action.Item!.Kind)}",
+        InteractionKind.Throw => $"Бросить {Accusative(Action.Item!.Kind)}",
         InteractionKind.Take => $"Подобрать {Accusative(Action.Item!.Kind)}",
         _ => ""
     };
