@@ -85,7 +85,10 @@ public sealed class RailwayGame
                 players[Array.IndexOf(players, target)] = target.Health == 1 ? target with { Position = new(-140, 170), Health = 3 } : target with { Health = target.Health - 1 };
         }
         State = new(tick, repaired, repaired >= RepairCost && tick >= SunriseTick, players, walkers, supplies);
-        return new(tick, repaired, State.Departed, players.Except(previous.Players).ToArray(), walkers.Except(previous.Walkers).ToArray(), supplies.Except(previous.Supplies).ToArray(), tick % 30 == 0 ? Checks(State) : null);
+        var verify = tick % 30 == 0;
+        return new(tick, repaired, State.Departed, verify ? players : players.Except(previous.Players).ToArray(),
+            verify ? walkers : walkers.Except(previous.Walkers).ToArray(), supplies.Except(previous.Supplies).ToArray(),
+            verify ? Checks(State) : null);
     }
 
     public static int[] Checks(WorldFrame frame) => frame.Supplies.GroupBy(s => s.Id / 4).OrderBy(g => g.Key)

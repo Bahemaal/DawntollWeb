@@ -106,8 +106,23 @@ foreach (var shared in new[] { false, true })
         await RejectAsync("GAME_STARTED", () => host.AcceptAsync(exchanges[0].Answer));
         var saved = CrewLobby.Load(guests[0].Save())!;
         var originalHost = CrewLobby.Load(host.Save())!;
+        var damaged = System.Text.Json.Nodes.JsonNode.Parse(guests[0].Save()!)!;
+        damaged["world"] = "broken";
+        Assert(CrewLobby.Load(damaged.ToJsonString())?.Passes.Single().Secret == saved.Passes.Single().Secret);
+        var wrongMode = CrewLobby.Read(SignalCodec.Decode(exchanges[0].Answer)) with { Shared = !shared };
+        var malformed = SignalCodec.Encode(new("answer", JsonSerializer.Serialize(wrongMode, new JsonSerializerOptions(JsonSerializerDefaults.Web))), host.Id.ToString());
+        try { await host.AcceptAsync(malformed); throw new Exception("Mixed invitation modes accepted"); }
+        catch (ConnectionException failure) { Assert(failure.Code is "SIGNAL_DATA_INVALID" or "SESSION_MISMATCH"); }
         await host.ResetAsync();
         host.RestoreHost(originalHost);
+        peers.Clear();
+        var badInvite = await host.ReturnInviteAsync(saved.Name);
+        var rejecting = peers.Single();
+        await using var impostor = new CrewLobby(Factory);
+        var wrongSecret = saved with { Passes = [new(saved.Name, new string('0',64))] };
+        await host.AcceptAsync(await impostor.JoinAsync(badInvite, wrongSecret));
+        rejecting.Connect(peers.Last());
+        Assert(host.Members.Count() == 1 && !impostor.Started);
         peers.Clear();
         var invitation = await host.ReturnInviteAsync(saved.Name);
         var sender = peers.Single();
@@ -130,7 +145,10 @@ Check("replicas apply ordered deltas and identify damaged supplies", () =>
     var supplies = host.State.Supplies.Reverse().ToArray();
     Assert(sum.SequenceEqual(RailwayGame.Checks(host.State with { Supplies = supplies })));
     supplies[0] = supplies[0] with { Available = false };
-    Assert(!sum.SequenceEqual(RailwayGame.Checks(host.State with { Supplies = supplies })));
+    var damaged = new RailwayGame(host.State with { Supplies = supplies });
+    Assert(!sum.SequenceEqual(RailwayGame.Checks(damaged.State)));
+    damaged.RepairRegions(host.State.Supplies.Where(s => s.Id / 4 == supplies[0].Id / 4).ToArray());
+    Assert(sum.SequenceEqual(RailwayGame.Checks(damaged.State)));
     host.Step();
     Assert(!guest.Apply(host.Step()));
 });

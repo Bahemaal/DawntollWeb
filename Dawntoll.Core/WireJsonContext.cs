@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace Dawntoll.Core;
 
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(SignalEnvelope))]
 [JsonSerializable(typeof(ChatPacket))]
 [JsonSerializable(typeof(CrewSignal))]

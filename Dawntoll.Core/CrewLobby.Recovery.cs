@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Dawntoll.Core;
 
@@ -27,14 +28,36 @@ public sealed partial class CrewLobby
         if (json == null || json.Length > 250000) return null;
         CrewCheckpoint? data;
         try { data = JsonSerializer.Deserialize(json, WireJsonContext.Default.CrewCheckpoint); }
-        catch (JsonException) { return null; }
+        catch (JsonException)
+        {
+            try
+            {
+                if (JsonNode.Parse(json) is not JsonObject node || !node.Remove("world")) return null;
+                data = node.Deserialize(WireJsonContext.Default.CrewCheckpoint);
+                if (data == null || data.Host) return null;
+            }
+            catch (JsonException) { return null; }
+        }
         if (data == null || data.Version != SignalCodec.Version || data.Crew == Guid.Empty || !Callsign.IsValid(data.Name) || !Callsign.IsValid(data.Captain)
             || data.Capacity is < 2 or > 6 || data.Passes == null || data.Passes.Length >= data.Capacity
             || data.Passes.Any(p => p == null || !Callsign.IsValid(p.Name) || p.Secret?.Length != 64)
             || data.Passes.Select(p => p.Name).Distinct().Count() != data.Passes.Length
             || (!data.Host && (data.Passes.Length != 1 || data.Passes[0].Name != data.Name))) return null;
+        if (data.World != null && !ValidCheckpoint(data.World))
+        {
+            if (data.Host) return null;
+            data = data with { World = null };
+        }
         return data;
     }
+
+    private static bool ValidCheckpoint(WorldFrame frame) =>
+        frame.Tick >= 0 && frame.Repaired is >= 0 and <= RailwayGame.RepairCost
+        && frame.Players is { Length: >= 1 and <= 6 } && frame.Players.All(p => p != null && Callsign.IsValid(p.Id))
+        && frame.Players.Select(p => p.Id).Distinct().Count() == frame.Players.Length
+        && frame.Supplies is { Length: 10 } && frame.Supplies.All(s => s != null && s.Id is >= 0 and < 10)
+        && frame.Supplies.Select(s => s.Id).Distinct().Count() == frame.Supplies.Length
+        && frame.Walkers is { Length: 3 } && frame.Walkers.All(w => w != null);
 
     public void RestoreHost(CrewCheckpoint data)
     {

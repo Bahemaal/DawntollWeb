@@ -324,6 +324,9 @@ public partial class App
     }
 
     [JSInvokable]
+    public Task OnWake() => Session.ProbeAsync();
+
+    [JSInvokable]
     public Task OnLocationChanged(string location) => InvokeAsync(async () => { await ImportAsync(location); StateHasChanged(); });
 
     private async Task ImportAsync(string location)

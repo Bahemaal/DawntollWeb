@@ -38,8 +38,13 @@ export function createPeer(receiver, configuration, label) {
 
 export function watchLocation(receiver) {
   const changed = () => receiver.invokeMethodAsync('OnLocationChanged', location.href).catch(() => {});
+  const wake = () => { if (!document.hidden) receiver.invokeMethodAsync('OnWake').catch(() => {}); };
   window.addEventListener('hashchange', changed);
-  return { dispose() { window.removeEventListener('hashchange', changed); } };
+  document.addEventListener('visibilitychange', wake);
+  return { dispose() {
+    window.removeEventListener('hashchange', changed);
+    document.removeEventListener('visibilitychange', wake);
+  }};
 }
 
 export function clearFragment() { history.replaceState(null, '', location.pathname + location.search); }
