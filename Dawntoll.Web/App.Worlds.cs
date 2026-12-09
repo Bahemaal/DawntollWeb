@@ -3,7 +3,15 @@ using Microsoft.JSInterop;
 
 namespace Dawntoll.Web;
 
-public sealed record WorldEntry(string Key, Guid Crew, int Name, bool Host, bool Solo, DateTimeOffset StartedAt, int[] Players);
+public sealed record WorldEntry(string Key, Guid Crew, int Name, bool Host, bool Solo, DateTimeOffset StartedAt, int Tick, int[] Players)
+{
+    public static WorldEntry From(CrewCheckpoint data, WorldFrame frame, DateTimeOffset startedAt)
+    {
+        var solo = data.Capacity == 1;
+        var key = solo ? "solo" : data.Host ? $"{data.Crew}:host" : $"{data.Crew}:guest:{data.Name}";
+        return new(key, data.Crew, data.Name, data.Host, solo, startedAt, frame.Tick, frame.Players.Select(p => p.Id).ToArray());
+    }
+}
 
 public partial class App
 {

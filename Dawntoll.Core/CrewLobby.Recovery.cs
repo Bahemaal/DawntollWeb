@@ -4,7 +4,10 @@ using System.Text.Json.Nodes;
 namespace Dawntoll.Core;
 
 public sealed record ReturnPass(int Name, string Secret);
-public sealed record CrewCheckpoint(string Version, Guid Crew, bool Host, int Name, int Captain, bool Shared, int Capacity, bool Started, ReturnPass[] Passes, WorldFrame? World, SignalRoute? Route = null, DateTimeOffset? StartedAt = null);
+public sealed record CrewCheckpoint(string Version, Guid Crew, bool Host, int Name, int Captain, bool Shared, int Capacity, bool Started, ReturnPass[] Passes, WorldFrame? World, SignalRoute? Route = null, DateTimeOffset? StartedAt = null)
+{
+    public string ToJson() => JsonSerializer.Serialize(this, WireJsonContext.Default.CrewCheckpoint);
+}
 
 public sealed partial class CrewLobby
 {
@@ -15,12 +18,13 @@ public sealed partial class CrewLobby
     public IEnumerable<int> Missing => _host ? _passes.Keys.Where(id => !_members.ContainsKey(id) || _seats.Values.Any(s => s.Name == id && s.Interrupted)).ToArray() : [];
     public event Action? CheckpointChanged;
 
-    public string? Save()
+    public string? Save() => Checkpoint()?.ToJson();
+
+    public CrewCheckpoint? Checkpoint()
     {
         if (!Active || (!_host && _guestPass == null)) return null;
         ReturnPass[] passes = _host ? _passes.Select(p => new ReturnPass(p.Key, p.Value)).ToArray() : [new(LocalName.Id, _guestPass!)];
-        var checkpoint = new CrewCheckpoint(SignalCodec.Version, _crew, _host, LocalName.Id, RemoteName?.Id ?? LocalName.Id, Shared, Capacity, Started, passes, Game?.State, Route, StartedAt);
-        return JsonSerializer.Serialize(checkpoint, WireJsonContext.Default.CrewCheckpoint);
+        return new(SignalCodec.Version, _crew, _host, LocalName.Id, RemoteName?.Id ?? LocalName.Id, Shared, Capacity, Started, passes, Game?.State, Route, StartedAt);
     }
 
     public static CrewCheckpoint? Load(string? json)

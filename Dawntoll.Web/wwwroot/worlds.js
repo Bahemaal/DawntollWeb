@@ -31,28 +31,23 @@ async function read(store, select) {
 export function listWorlds() { return read('catalog', store => store.getAll()); }
 export function readWorld(key) { return read('worlds', store => store.get(key)); }
 
-export async function saveWorld(json, previousSolo) {
-  const data = JSON.parse(json);
-  if (!data.world || !data.startedAt) return;
-  const solo = data.capacity === 1;
-  const key = solo ? 'solo' : data.crew + (data.host ? ':host' : ':guest:' + data.name);
+export async function saveWorld(entry, json, previousSolo) {
   const db = await openArchive();
   await new Promise((resolve, reject) => {
-    const tx = db.transaction(['worlds','catalog'], 'readwrite');
+    const tx = db.transaction(['worlds', 'catalog'], 'readwrite');
     const catalog = tx.objectStore('catalog');
     let conflict;
-    const request = catalog.get(key);
+    const request = catalog.get(entry.key);
     request.onsuccess = () => {
       const old = request.result;
-      if (solo && old && old.crew !== data.crew && old.crew !== previousSolo) {
+      if (entry.solo && old && old.crew !== entry.crew && old.crew !== previousSolo) {
         conflict = new Error('В другой вкладке уже начат новый одиночный рейс.');
         tx.abort();
         return;
       }
-      if (old?.crew === data.crew && old.tick > data.world.tick) return;
-      tx.objectStore('worlds').put(json, key);
-      catalog.put({key, crew:data.crew, name:data.name, host:data.host, solo, startedAt:data.startedAt,
-        tick:data.world.tick, players:data.world.players.map(player=>player.id)});
+      if (old?.crew === entry.crew && old.tick > entry.tick) return;
+      tx.objectStore('worlds').put(json, entry.key);
+      catalog.put(entry);
     };
     tx.oncomplete = resolve;
     tx.onabort = () => reject(conflict ?? tx.error ?? new Error('Сохранение прервано.'));

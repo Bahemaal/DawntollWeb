@@ -252,9 +252,9 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
             if (!seat.Admitted && seat.ReturnName != 0 && packet.Kind == "proof")
                 await CompleteReturnAsync(seat, packet.Text);
             if (!seat.Admitted) return;
-            if (packet.Kind == "regions" && Game != null && packet.Regions is { Length: > 0 and <= 3 } regions)
+            if (Started && packet.Kind == "regions" && Game != null && packet.Regions is { Length: > 0 and <= 3 } regions)
                 await SendPacketAsync(seat, new("repair", Supplies: Game.State.Supplies.Where(s => regions.Contains(s.Id / 4)).ToArray(), Tick: Game.State.Tick));
-            if (packet.Kind == "order" && packet.Order != null && Game != null)
+            if (Started && packet.Kind == "order" && packet.Order != null && Game != null)
             {
                 seat.LastOrderTick = Game.State.Tick;
                 Game.Input(seat.Name, packet.Order);

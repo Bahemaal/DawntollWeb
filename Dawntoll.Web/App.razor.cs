@@ -62,13 +62,13 @@ public partial class App
         try
         {
             if (_disposed) return true;
-            var json = Session.Save();
-            var data = CrewLobby.Load(json);
+            var data = Session.Checkpoint();
             if (data == null) return true;
+            var json = data.ToJson();
             var module = await Browser.ModuleAsync();
-            if (data.World != null && data.StartedAt != null)
+            if (data.World is { } frame && data.StartedAt is { } startedAt)
             {
-                await module.InvokeVoidAsync("saveWorld", json, _previousSolo);
+                await module.InvokeVoidAsync("saveWorld", WorldEntry.From(data, frame, startedAt), json, _previousSolo);
                 _previousSolo = null;
             }
             if (!Session.Active || Session.Id != data.Crew) return true;
@@ -111,10 +111,10 @@ public partial class App
         {
             Session.RestoreHost(_saved);
             HostRole = true;
-            Capacity = Math.Max(2, _saved.Capacity);
-            InvitationMode = _saved.Shared ? "shared" : "personal";
             ShowReset = true;
             if (Session.Solo) { SetNotice(""); return; }
+            Capacity = _saved.Capacity;
+            InvitationMode = _saved.Shared ? "shared" : "personal";
             if (_saved.Route is { } route)
             {
                 StartRendezvous(route, _saved.Crew, _saved.Captain, _saved);
@@ -227,6 +227,11 @@ public partial class App
                 catch (JSException) { SetNotice("Хранилище вкладки недоступно.", true); }
                 try { await RefreshWorldsAsync(); }
                 catch (JSException) { SetNotice("Хранилище миров недоступно в этом браузере.", true); }
+                if (_saved is { Host: true, World: { } world } live)
+                {
+                    var newer = _worlds.FirstOrDefault(w => w.Host && w.Crew == live.Crew && w.Tick > world.Tick);
+                    if (newer != null) _saved = await ReadWorldAsync(newer) ?? live;
+                }
                 _ready = true;
                 _maintenance = MaintainAsync(_stop.Token);
                 if (Supported && _saved?.Route != null && new Uri(Navigation.Uri).Fragment.Length == 0) await ResumeAsync();
