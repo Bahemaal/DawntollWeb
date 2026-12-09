@@ -21,7 +21,7 @@
             @foreach (var zombie in Frame.Walkers.Where(w => w.Health > 0))
             {
                 var mark=Marker(zombie.Position);
-                <circle @key="zombie.Id" class="radar-enemy" cx="@mark.X" cy="@mark.Y" r="@(mark.Edge ? 1.8 : 2.8)" />
+                <circle @key="zombie.Id" class="radar-enemy" cx="@mark.X" cy="@mark.Y" r="@(mark.Edge ? "1.8" : "2.8")" />
             }
             @foreach (var member in Frame.Players.Where(p=>p.Id!=LocalId))
             {
