@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Dawntoll.Core/Dawntoll.Core.csproj" />
+  <Project Path="Dawntoll.Tests/Dawntoll.Tests.csproj" />
+  <Project Path="Dawntoll.Web/Dawntoll.Web.csproj" />
+</Solution>
