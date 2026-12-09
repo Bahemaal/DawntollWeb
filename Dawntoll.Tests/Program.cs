@@ -224,7 +224,10 @@ Check("seeded terrain, structures and walkable entrances agree for host and repl
             Assert(host.Map.Move(outside, site.Center.X - outside.X, site.Center.Z - outside.Z) == site.Center);
             Assert(host.Map.Move(site.Center, outside.X - site.Center.X, outside.Z - site.Center.Z) == outside);
             Assert(host.Map.Move(site.Center, -1400, 0).X > site.Bounds.Left);
-            Assert(host.Map.WalkingHeight(site.Center) == (site.IsRailcar ? 42 : 0));
+            Assert(host.Map.WalkingHeight(site.Center) == site.FloorHeight);
+            Assert(host.Map.WalkingHeight(door) == site.FloorHeight);
+            Assert(site.FloorHeight - host.Map.GroundHeight(site.Center) >= 16);
+            Assert(host.Map.WalkingHeight(outside) == host.Map.GroundHeight(outside));
         }
     }
     Assert(landscapes.Count > 10);

@@ -13,6 +13,7 @@ public sealed class Shelter(ShelterKind kind, GroundPoint center, int halfWidth,
     public ShelterKind Kind { get; } = kind;
     public GroundPoint Center { get; } = center;
     public bool IsRailcar => Kind is ShelterKind.Coach or ShelterKind.Engine;
+    public int FloorHeight => IsRailcar ? 42 : 16;
     public int WallHeight => Kind switch { ShelterKind.Depot => 390, ShelterKind.SignalBox => 345, _ => 275 };
     public Footprint Bounds { get; } = new(center.X - halfWidth, center.Z - halfDepth, center.X + halfWidth, center.Z + halfDepth);
     public GroundPoint Door => IsRailcar ? new(Bounds.Right, Center.Z) : new(Center.X, Bounds.Front);
@@ -134,12 +135,12 @@ public sealed class ValleyMap
 
     public double WalkingHeight(GroundPoint point)
     {
-        foreach (var car in Shelters)
+        foreach (var site in Shelters)
         {
-            if (!car.IsRailcar) continue;
-            if (car.Bounds.Contains(point)) return 42;
-            var dx = point.X - car.Bounds.Right;
-            if (dx is >= 0 and < 95 && Math.Abs(point.Z - car.Center.Z) <= 75) return 42 * (1 - dx / 95d);
+            if (site.Bounds.Contains(point)) return site.FloorHeight;
+            if (!site.IsRailcar) continue;
+            var dx = point.X - site.Bounds.Right;
+            if (dx is >= 0 and < 95 && Math.Abs(point.Z - site.Center.Z) <= 75) return site.FloorHeight * (1 - dx / 95d);
         }
         return GroundHeight(point);
     }

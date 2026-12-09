@@ -41,7 +41,7 @@ public sealed partial class ValleyRenderer
 
     private void Structure(Shelter site)
     {
-        var floor = site.IsRailcar ? .42f : 0f;
+        var floor = site.FloorHeight * .01f;
         var height = site.WallHeight * .01f;
         var body = site.Kind switch
         {
@@ -53,7 +53,7 @@ public sealed partial class ValleyRenderer
         var width = (b.Right-b.Left)*.005f;
         var depth = (b.Front-b.Back)*.005f;
         var center = new Vector3(site.Center.X*.01f, floor, site.Center.Z*.01f);
-        Box(center-new Vector3(0,.08f,0),new(width,.08f,depth),site.IsRailcar ? Timber : new(.43f,.41f,.34f));
+        Floor(site,center,width,depth);
         foreach (var wall in site.Walls)
         {
             var middle = new Vector3((wall.Right+wall.Left)*.005f, floor, (wall.Front+wall.Back)*.005f);
@@ -98,7 +98,7 @@ public sealed partial class ValleyRenderer
         if (!site.IsRailcar) return;
         for (var step=0;step<4;step++)
         {
-            var top = .42f*(step+1)/4;
+            var top = floor*(step+1)/4;
             Box(center+new Vector3(width+.95f-(step+.5f)*.2375f,top*.5f-floor,0),new(.119f,top*.5f,.75f),Timber);
         }
         foreach (var end in new[] {-depth*.65f,depth*.65f})
@@ -112,6 +112,28 @@ public sealed partial class ValleyRenderer
             {
                 Box(front+new Vector3(side*.92f,.72f,.08f),new(.16f,.16f,.105f),Iron);
                 Box(front+new Vector3(side*.92f,.72f,.2f),new(.11f,.11f,.035f),new(1,.83f,.48f));
+            }
+        }
+    }
+
+    private void Floor(Shelter site, Vector3 center, float width, float depth)
+    {
+        var timber = site.Kind == ShelterKind.Depot ? new Vector3(.43f,.35f,.26f) : new(.56f,.44f,.31f);
+        Box(center-Vector3.UnitY*.12f,new(width,.08f,depth),Timber*.65f);
+        var rows = (int)MathF.Ceiling(depth*2/.26f);
+        var pitch = depth*2/rows;
+        var random = new Random(site.Center.X ^ (site.Center.Z << 8));
+        for (var row = 0; row < rows; row++)
+        {
+            var z = (row+.5f)*pitch-depth;
+            var left = -width;
+            while (left < width)
+            {
+                var end = left + 1.85f + random.NextSingle()*1.25f;
+                if (end > width-.6f) end = width;
+                var color = timber * (.91f+.16f*random.NextSingle());
+                Box(center+new Vector3((left+end)*.5f,-.02f,z), new((end-left)*.5f-.003f,.02f,pitch*.5f-.003f),color);
+                left = end;
             }
         }
     }
