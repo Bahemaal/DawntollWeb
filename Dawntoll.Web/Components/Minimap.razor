@@ -1,30 +1,32 @@
 @using System.Text
-<svg class="minimap" viewBox="-64 -64 128 128" role="img" aria-label="Миникарта. Вы в центре, красные метки обозначают зомби">
+<svg class="minimap" viewBox="-64 -64 128 128" role="img" aria-label="Миникарта. Вы в центре, красные точки обозначают врагов, бирюзовые треугольники союзников, охристые ромбы предметы">
     <defs><clipPath id="radar-rim"><circle r="60" /></clipPath></defs>
     <circle class="radar-base" r="62" />
     <g clip-path="url(#radar-rim)">
         <g class="radar-bearing">
             <g transform="scale(.024) translate(@(-Center.X) @Center.Z)">
                 <path class="radar-contours" d="@_contours" />
-                <path class="radar-track" d="M0 -6400 V6400" />
+                <path class="radar-track" d="@_track" />
                 @foreach (var site in Map.Shelters)
                 {
                     var b = site.Bounds;
                     <rect class="@(site.IsRailcar ? "radar-car" : "radar-house")" x="@b.Left" y="@(-b.Front)" width="@(b.Right-b.Left)" height="@(b.Front-b.Back)" />
                 }
-                @foreach (var member in Frame.Players.Where(p => p.Id != LocalId))
-                {
-                    <circle class="radar-friend" cx="@member.Position.X" cy="@(-member.Position.Z)" r="91" />
-                }
             </g>
+            @foreach (var item in Frame.Supplies.Where(s=>s.Available))
+            {
+                var mark=Marker(item.Position);
+                <path class="radar-item" d="M0 -2.6 L2.6 0 L0 2.6 L-2.6 0 Z" transform="translate(@mark.X @mark.Y)" />
+            }
             @foreach (var zombie in Frame.Walkers.Where(w => w.Health > 0))
             {
-                var x = (zombie.Position.X - Center.X) * MapScale;
-                var y = (Center.Z - zombie.Position.Z) * MapScale;
-                var distance = Math.Sqrt(x * x + y * y);
-                var edge = distance > 56;
-                var scale = edge ? 56 / distance : 1;
-                <circle @key="zombie.Id" class="radar-enemy" cx="@((int)Math.Round(x * scale))" cy="@((int)Math.Round(y * scale))" r="@(edge ? 2 : 3)" />
+                var mark=Marker(zombie.Position);
+                <circle @key="zombie.Id" class="radar-enemy" cx="@mark.X" cy="@mark.Y" r="@(mark.Edge ? 1.8 : 2.8)" />
+            }
+            @foreach (var member in Frame.Players.Where(p=>p.Id!=LocalId))
+            {
+                var mark=Marker(member.Position);
+                <path class="radar-friend" d="M0 -3.4 L3 2.6 L-3 2.6 Z" transform="translate(@mark.X @mark.Y) rotate(@member.Heading)" />
             }
             <path class="radar-north" d="M-2 -54 L0 -59 L2 -54 Z" />
         </g>
@@ -42,11 +44,25 @@
     private ValleyMap? _previous;
     private string _contours = "";
 
+    private string _track = "";
+    private (int X,int Y,bool Edge) Marker(GroundPoint p)
+    {
+        var x=(p.X-Center.X)*MapScale;
+        var y=(Center.Z-p.Z)*MapScale;
+        var distance=Math.Sqrt(x*x+y*y);
+        var scale=distance>56 ? 56/distance : 1;
+        return ((int)Math.Round(x*scale),(int)Math.Round(y*scale),distance>56);
+    }
+
     protected override void OnParametersSet()
     {
         if (_previous == Map) return;
         _previous = Map;
         var path = new StringBuilder();
+        for(var z=-ValleyMap.Limit;z<=ValleyMap.Limit;z+=100)
+            path.Append(z==-ValleyMap.Limit ? 'M' : 'L').Append((int)Math.Round(Map.Track.Center(z))).Append(' ').Append(-z);
+        _track=path.ToString();
+        path.Clear();
         const int stride = 2;
         for (var z = 0; z < ValleyMap.Cells; z += stride)
         for (var x = 0; x < ValleyMap.Cells; x += stride)

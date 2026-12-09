@@ -30,7 +30,7 @@ public sealed class ValleyTour
     }
 
     private static Vector2 FlightPath(float phase, float setback) =>
-        new(-setback + 2.8f*MathF.Sin(phase), 31 + 7*MathF.Cos(phase));
+        new(-setback + 2.8f*MathF.Sin(phase), 24 + 6*MathF.Cos(phase));
 
     private float Skyline(Vector2 p)
     {
@@ -39,12 +39,14 @@ public sealed class ValleyTour
         foreach (var site in _game.Map.Shelters)
             if (!site.IsRailcar && site.Bounds.Contains(point,80))
                 return (site.FloorHeight+site.WallHeight)*.01f+1.6f;
-        return ground + (Math.Abs(p.X)>4.6f ? 6 : 0);
+        foreach (var tree in _game.Map.Forest.Trees)
+            if (point.DistanceSquared(tree.Position)<150*150) ground=Math.Max(ground,(float)_game.Map.GroundHeight(tree.Position)*.01f+tree.Height*.01f);
+        return ground;
     }
 
     private float FlightAltitude(float setback)
     {
-        var altitude = 13f;
+        var altitude = 9f;
         var sun = ValleyLight.Direction(0);
         for (var i = 0; i < 16; i++)
         {
@@ -75,7 +77,7 @@ public sealed class ValleyTour
             _game.Step();
             _pending -= .1;
         }
-        var phase = (float)_elapsed*.034f;
+        var phase = (float)_elapsed*.048f;
         var path = FlightPath(phase,_setback);
         var eye = new Vector3(path.X,_altitude+1-MathF.Cos(phase),path.Y);
         var train = Vector3.Normalize(new Vector3(0,1.5f,-4)-eye);

@@ -10,9 +10,7 @@ public sealed partial class ValleyRenderer
     {
         _instances.Clear();
         Box(new(0,-.55f,0), new(190,.5f,190), new(.35f,.4f,.35f));
-        Box(new(0,.01f,0),new(1.42f,.035f,64),new(.40f,.38f,.34f));
-        for (var z = -64; z <= 64; z++) Box(new(0,.075f,z),new(1.14f,.055f,.14f),Timber,material:Surface.Timber);
-        foreach (var x in new[] {-.73f,.73f}) Box(new(x,.16f,0),new(.055f,.05f,64),Iron,material:Surface.Metal);
+        Rails();
         foreach (var site in map.Shelters.Where(s => !s.IsRailcar)) Structure(site);
         foreach (var tree in map.Forest.Trees)
         {
@@ -32,6 +30,27 @@ public sealed partial class ValleyRenderer
             }
         }
         return InstanceBytes();
+    }
+
+    private void Rails()
+    {
+        for (var z=-ValleyMap.Limit;z<ValleyMap.Limit;z+=100)
+        {
+            var a=(float)map.Track.Center(z)*.01f;
+            var b=(float)map.Track.Center(z+100)*.01f;
+            var yaw=MathF.Atan2(b-a,1);
+            var half=MathF.Sqrt(1+(b-a)*(b-a))*.5f;
+            var center=new Vector3((a+b)*.5f,0,z*.01f+.5f);
+            Box(center+Vector3.UnitY*.012f,new(1.44f,.035f,half+.002f),new(.39f,.38f,.34f),yaw);
+            Box(center+Vector3.UnitY*.074f,new(1.16f,.047f,.13f),Timber,yaw,material:Surface.Timber);
+            foreach (var side in new[]{-.73f,.73f})
+            {
+                var rail=center+Rotate(new(side,0,0),yaw);
+                Box(rail+Vector3.UnitY*.14f,new(.09f,.018f,half),new(.40f,.25f,.16f),yaw,material:Surface.Rust);
+                Box(rail+Vector3.UnitY*.20f,new(.026f,.052f,half),new(.42f,.29f,.22f),yaw,material:Surface.Rust);
+                Box(rail+Vector3.UnitY*.269f,new(.047f,.021f,half),new(.64f,.65f,.63f),yaw,material:Surface.Metal);
+            }
+        }
     }
 
     private byte[] RollingStock()
@@ -57,33 +76,62 @@ public sealed partial class ValleyRenderer
         var depth = (b.Front-b.Back)*.005f;
         var center = new Vector3(site.Center.X*.01f, floor, site.Center.Z*.01f);
         Floor(site,center,width,depth);
-        foreach (var wall in site.Walls)
+        foreach (var panel in site.Shell.Panels)
         {
+            var wall = panel.Bounds;
             var middle = new Vector3((wall.Right+wall.Left)*.005f, floor, (wall.Front+wall.Back)*.005f);
             var half = new Vector3((wall.Right-wall.Left)*.005f,0,(wall.Front-wall.Back)*.005f);
             var horizontal = half.X > half.Z;
             var axis = horizontal ? Vector3.UnitX : Vector3.UnitZ;
             var length = Math.Max(half.X,half.Z);
-            var bays = Math.Max(1,(int)MathF.Round(length/1.05f));
-            Box(middle+Vector3.UnitY*.50f,half+Vector3.UnitY*.50f,body,material:site.Kind==ShelterKind.Depot ? Surface.Masonry : siding);
-            Box(middle+Vector3.UnitY*((height+1.93f)*.5f),half+Vector3.UnitY*((height-1.93f)*.5f),body,material:siding);
-            if (site.IsRailcar)
+            var sill = panel.Sill*.01f;
+            if (sill==0)
             {
-                var stripe = half + new Vector3(.012f,.04f,.012f);
-                Box(middle+Vector3.UnitY*.91f,stripe,trim);
+                var outward=Vector3.Dot(middle-center,horizontal ? Vector3.UnitZ : Vector3.UnitX)>0 ? 1f : -1f;
+                var normal=horizontal ? Vector3.UnitZ*outward : Vector3.UnitX*outward;
+                var twist=MathF.Sin(wall.Left*.11f+wall.Back*.17f);
+                var debris=middle-normal*.32f+Vector3.UnitY*.035f;
+                for(var strip=0;strip<3;strip++)
+                {
+                    var halfLength=length*(.55f+.13f*strip);
+                    Box(debris+normal*(strip*.13f)+axis*(twist*.17f*strip),new(halfLength,.024f,.063f),
+                        body*(.7f+strip*.07f),(horizontal ? 0 : MathF.PI*.5f)+twist*(strip+1)*.14f,
+                        roll:twist*.025f,material:site.IsRailcar ? Surface.Rust : Surface.Timber);
+                }
             }
-            for (var i=0;i<=bays;i++)
+            if (sill>0)
+                Box(middle+Vector3.UnitY*(sill*.5f),half+Vector3.UnitY*(sill*.5f),body,material:site.Kind==ShelterKind.Depot ? Surface.Masonry : siding);
+            var crown = panel.Crown*.01f*(height-1.93f);
+            if (crown>0)
             {
-                var post = horizontal ? new Vector3(.075f,.47f,half.Z) : new Vector3(half.X,.47f,.075f);
-                Box(middle+axis*(length*(2f*i/bays-1))+Vector3.UnitY*1.46f,post,trim,material:Surface.Timber);
+                Box(middle+Vector3.UnitY*(height-crown*.5f),half+Vector3.UnitY*(crown*.5f),body,material:siding);
+                var post = horizontal ? new Vector3(.052f,(height-crown-sill)*.5f,half.Z) : new(half.X,(height-crown-sill)*.5f,.052f);
+                Box(middle-axis*(length-.052f)+Vector3.UnitY*(sill+post.Y),post,trim,roll:panel.Wear*.065f,material:Surface.Timber);
+            }
+            if (panel.Wear>.48f && sill>0)
+            {
+                for (var chip=0;chip<3;chip++)
+                {
+                    var splinter=.06f+.08f*MathF.Abs(MathF.Sin(wall.Left+wall.Front+chip));
+                    var shape=horizontal ? new Vector3(length*.12f,splinter,.035f) : new(.035f,splinter,length*.12f);
+                    Box(middle+axis*(chip-1)*length*.55f+Vector3.UnitY*(sill+splinter*.78f),shape,body,taper:.08f,roll:.13f,material:siding);
+                }
             }
         }
         var door = new Vector3(site.Door.X*.01f,floor+(height+2.18f)*.5f,site.Door.Z*.01f);
         var lintel = site.IsRailcar ? new Vector3(.065f,(height-2.18f)*.5f,.77f) : new(.77f,(height-2.18f)*.5f,.065f);
         Box(door,lintel,body,material:siding);
         var rise = site.Kind switch { ShelterKind.Cottage => .95f, ShelterKind.Depot => .45f, _ => .21f };
-        Box(center+Vector3.UnitY*(height+rise*.5f),new(width+.2f,rise*.5f,depth+.2f),Iron,taper:.63f,material:Surface.Metal);
-        if (site.Kind == ShelterKind.Cottage)
+        foreach (var panel in site.Shell.Roof)
+        {
+            var roof=panel.Bounds;
+            var slope=roof.Left<site.Center.X ? 1 : -1;
+            var halfWidth=(roof.Right-roof.Left)*.005f;
+            var roofCenter=new Vector3((roof.Left+roof.Right)*.005f,floor+height+rise*.5f-panel.Sag,(roof.Back+roof.Front)*.005f);
+            var roll=slope*(MathF.Atan2(rise,width)+panel.Sag*.35f);
+            Box(roofCenter,new(halfWidth/MathF.Cos(roll),.09f,(roof.Front-roof.Back)*.005f),Iron,roll:roll,material:Surface.Metal);
+        }
+        if (site.Kind == ShelterKind.Cottage && site.HasRoof(site.Center.Offset(width*54,depth*34)))
             Box(center+new Vector3(width*.54f,height+.85f,depth*.34f),new(.24f,.72f,.27f),Timber,material:Surface.Masonry);
         if (site.Kind == ShelterKind.SignalBox)
         {

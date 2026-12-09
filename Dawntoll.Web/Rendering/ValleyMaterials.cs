@@ -1,6 +1,6 @@
 namespace Dawntoll.Web.Rendering;
 
-internal enum Surface { Plain, Timber, Cladding, Bark, Needles, Cloth, Skin, Metal, Masonry }
+internal enum Surface { Plain, Timber, Cladding, Bark, Needles, Cloth, Skin, Metal, Masonry, Rust }
 
 internal static class ValleyMaterials
 {
@@ -43,6 +43,10 @@ internal static class ValleyMaterials
                 float mottle=soilGrain(uv*11.);
                 base*=mix(vec3(1.),vec3(.86,.76,.72),smoothstep(.04,.37,mottle)*fade);
                 detail=mottle*.29+fleck*.12;
+            } else if(kind=={{(int)Surface.Rust}}) {
+                float oxide=smoothstep(-.23,.27,patchiness+fleck*.55);
+                base=mix(base,vec3(.39,.20,.105),oxide*.85*fade);
+                detail=patchiness*.27+fleck*.38;
             } else if(kind=={{(int)Surface.Masonry}}) {
                 vec2 course=vec2((p.x+p.z)*2.7,p.y*6.);
                 course.x+=.5*mod(floor(course.y),2.);

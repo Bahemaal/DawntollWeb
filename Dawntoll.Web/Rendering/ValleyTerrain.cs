@@ -60,7 +60,7 @@ internal sealed class ValleyTerrain(ValleyMap map, int seed)
         var broad = SurfaceNoise.Sample(seed, p.X * .085f, p.Z * .085f);
         var patch = SurfaceNoise.Sample(~seed, p.X * .31f, p.Z * .31f);
         var meadow = Vector3.Lerp(new(.28f,.42f,.29f), new(.56f,.57f,.36f), broad * .74f + patch * .26f);
-        var shoulder = Math.Clamp((3.5f + patch * 1.6f - Math.Abs(p.X)) * .42f, 0, 1);
+        var shoulder = Math.Clamp((3.5f + patch * 1.6f - (float)Math.Abs(p.X-map.Track.Center(p.Z*100)*.01)) * .42f, 0, 1);
         meadow = Vector3.Lerp(meadow, new(.53f,.47f,.36f), shoulder);
         var stone = Math.Clamp(p.Y * .035f + (1-normal.Y) * 1.8f - .17f + (patch-.5f)*.35f, 0, 1);
         var cliff = Vector3.Lerp(new(.43f,.43f,.39f), new(.61f,.59f,.52f), broad);
@@ -75,7 +75,7 @@ internal sealed class ValleyTerrain(ValleyMap map, int seed)
         for (var i = 0; i < steps; i++)
         {
             var angle = i * MathF.Tau / steps;
-            var radius = random.Next(105,135);
+            var radius = random.Next(157,192);
             var saddle = Math.Clamp((MathF.Abs(MathF.Sin(angle))-.05f)*2.8f,0,1);
             crests[i] = new(radius*MathF.Sin(angle),3+saddle*random.Next(13,38),radius*MathF.Cos(angle));
         }
@@ -102,18 +102,19 @@ internal sealed class ValleyTerrain(ValleyMap map, int seed)
 
     private void GroundCover(Random random)
     {
-        for (var i = 0; i < 1450; i++)
+        for (var i = 0; i < 3000; i++)
         {
-            var center = new GroundPoint(random.Next(-6280,6281), random.Next(-6280,6281));
+            var center = new GroundPoint(random.Next(120-ValleyMap.Limit,ValleyMap.Limit-119), random.Next(120-ValleyMap.Limit,ValleyMap.Limit-119));
             var density = SurfaceNoise.Sample(seed ^ 361, center.X / 810f, center.Z / 810f);
             var stone = random.NextSingle() < .19f;
             for (var j = 0; j < 1 + (int)(density * 6); j++)
             {
                 var point = center.Offset(random.Next(-115,116), random.Next(-115,116));
-                if (Math.Abs(point.X) < 190 || !map.OpenGround(point,125)) continue;
+                var clearance = map.Track.Clearance(point);
+                if (clearance < 190 || !map.OpenGround(point,125)) continue;
                 var basePoint = new Vector3(point.X, (float)map.GroundHeight(point), point.Z) * .01f;
                 if (stone) Pebble(basePoint,random);
-                else if (basePoint.Y < 12 + density*3 && Math.Abs(point.X) > 245) Tuft(basePoint,random);
+                else if (basePoint.Y < 12 + density*3 && clearance > 245) Tuft(basePoint,random);
             }
         }
     }

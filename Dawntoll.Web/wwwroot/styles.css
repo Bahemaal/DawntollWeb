@@ -15,6 +15,7 @@
   --map-player: #fff6cf;
   --map-cone: #fff1bc40;
   --map-enemy: #ff7464;
+  --map-item: #edb95f;
   --map-friend: #97d8d1;
   --latency-fair: #805100;
   --ink: #243831;
@@ -89,13 +90,14 @@ a { color: inherit; text-decoration: none; }
 .build { color: var(--muted); }
 main { padding-inline: var(--gutter); }
 .intro {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: clamp(1.5rem, 3.5vw, 2.8125rem);
   align-items: center;
   padding-block: clamp(2.25rem, 6vw, 5rem);
 }
-.intro-copy { min-inline-size: 0; }
+.intro-copy { min-inline-size: 0; flex: 1 1 21rem; }
+.intro .landscape { flex: 2.2 1 34rem; }
 .eyebrow { font-weight: 600; color: var(--muted); margin: 0 0 1rem; }
 h1 { font-size: clamp(2rem, 3.5vw, 2.9375rem); letter-spacing: -.055em; line-height: 1.16; margin: 0 0 1.5rem; font-weight: 600; overflow-wrap: anywhere; }
 h1 em { font-style: normal; color: var(--accent); }
@@ -227,6 +229,7 @@ footer p { letter-spacing: 0; font-size: .75rem; margin: 0; }
 .radar-north, .radar-player { fill: var(--map-player); }
 .radar-cone { fill: var(--map-cone); }
 .radar-enemy { fill: var(--map-enemy); }
+.radar-item { fill: var(--map-item); stroke: var(--map-ground); stroke-width: .6px; }
 .radar-friend { fill: var(--map-friend); }
 
 .solo-menu, .archive li, .world-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; }
