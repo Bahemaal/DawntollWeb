@@ -26,7 +26,7 @@ public sealed class Rendezvous(CrewLobby lobby, SignalRoute route, Guid crew, in
                 {
                     if (route.HostKey == null && lobby.GuestOnline)
                     {
-                        _saved = CrewLobby.Load(lobby.Save()) ?? _saved;
+                        _saved ??= CrewLobby.Load(lobby.Save());
                         delay = 1;
                         await Task.Delay(750, token);
                         continue;

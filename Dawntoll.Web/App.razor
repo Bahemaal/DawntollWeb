@@ -13,7 +13,7 @@
       <div class="workspace">
         <section class="connection panel" aria-labelledby="connection-title">
           <div class="panel-title"><h3 id="connection-title">Соединение</h3><span class="capacity">@Session.LocalName.Name</span></div>
-          <p id="instructions" class="instructions">@(HostRole ? "Для входа гостем откройте ссылку от хоста." : $"Подключаемся к {Session.RemoteName?.Dative}.")</p>
+          <p id="instructions" class="instructions">@(HostRole ? "Для входа гостем откройте ссылку от хоста." : $"Подключаемся к {(Session.RemoteName ?? _serverCaptain)?.Dative}.")</p>
           @if (HostRole && !Session.Active && _rendezvous == null)
           {
             <label>Мест, включая хоста <select @bind="Capacity">@foreach (var n in Enumerable.Range(2, 5)) { <option value="@n">@n</option> }</select></label>

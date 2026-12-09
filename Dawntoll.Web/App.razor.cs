@@ -18,10 +18,12 @@ public partial class App
     private string InvitationMode { get; set; } = "personal";
     private string ServerAddress { get; set; } = "";
     private Rendezvous? _rendezvous;
+    private Callsign? _serverCaptain;
     private bool SecurePage => new Uri(Navigation.Uri).Scheme == "https";
 
     private void StartRendezvous(SignalRoute route, Guid crew, int captain, CrewCheckpoint? saved)
     {
+        _serverCaptain = Callsign.Get(captain);
         _rendezvous = new(Session, route, crew, captain, text => _ = InvokeAsync(() =>
         {
             if (_disposed) return;
@@ -40,6 +42,7 @@ public partial class App
         if (_rendezvous == null) return;
         var current = _rendezvous;
         _rendezvous = null;
+        _serverCaptain = null;
         await current.DisposeAsync();
     }
 
@@ -121,7 +124,12 @@ public partial class App
     {
         await StopRendezvousAsync();
         await Session.LeaveAsync();
-        try { await (await Browser.ModuleAsync()).InvokeVoidAsync("checkpoint", "clear"); }
+        try
+        {
+            var module = await Browser.ModuleAsync();
+            await module.InvokeVoidAsync("checkpoint", "clear");
+            await module.InvokeVoidAsync("clearFragment");
+        }
         catch (JSException) { AddDiagnostic("CHECKPOINT_UNAVAILABLE"); }
         _saved = null;
         _returnPrompt = _returnOffer = false;
@@ -379,12 +387,12 @@ public partial class App
         if (Busy) { _pendingLocation = location; return; }
         if (!Uri.TryCreate(location, UriKind.Absolute, out var address)) { SetNotice("Введите полную ссылку для возврата.", true); return; }
         if (address.Fragment.Length == 0) return;
-        await (await Browser.ModuleAsync()).InvokeVoidAsync("clearFragment");
         try
         {
             var signal = SignalCodec.Decode(location);
             if (signal.Type == "answer")
             {
+                await (await Browser.ModuleAsync()).InvokeVoidAsync("clearFragment");
                 if (HostRole && Session.CanAccept) { SignalInput = location; ValidateInput(); SetNotice("Получен ответ гостя. Нажмите «Подключить гостя»."); }
                 else SetNotice("Это ответ гостя (#answer=). Вставьте его в исходную вкладку хоста. Новая вкладка не восстанавливает сессию.", true);
                 return;
@@ -406,6 +414,7 @@ public partial class App
                 return;
             }
             if (_rendezvous != null) throw new ConnectionException("SIGNAL_MODE", "Этот экипаж использует сервер подключения.");
+            await (await Browser.ModuleAsync()).InvokeVoidAsync("clearFragment");
             var incoming = CrewLobby.Read(signal);
             if (Session.Active && HostRole) { SetNotice("Это приглашение хоста. Здесь нужен ответ гостя (#answer=).", true); return; }
             if (_returnPrompt && (incoming.ReturnName == 0 || _saved?.Crew.ToString() != signal.SessionId))
