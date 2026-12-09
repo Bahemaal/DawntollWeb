@@ -1,0 +1,205 @@
+using System.Numerics;
+using Dawntoll.Core;
+using Microsoft.JSInterop;
+
+namespace Dawntoll.Web.Rendering;
+
+public sealed partial class ValleyRenderer
+{
+    private sealed class Stride(Vector3 root,float phase)
+    {
+        public Vector3 Previous = root;
+        public float Phase = phase;
+        public float Weight;
+        public Vector3 Direction = Vector3.UnitZ;
+    }
+
+    private readonly Dictionary<int,Stride> _strides = [];
+    private double _poseTime;
+    private int _costumeSeed;
+    private static readonly Vector3[] Jackets = [new(.29f,.34f,.23f),new(.39f,.24f,.20f),new(.24f,.31f,.37f),new(.49f,.42f,.26f),new(.25f,.28f,.29f)];
+
+    public static float[] BodyMesh()
+    {
+        const int rings=7, sides=12;
+        var mesh=new List<float>(sides*(rings-1)*42);
+        void Vertex(int ring,int side)
+        {
+            var latitude=MathF.PI*(ring/(float)rings-.5f);
+            var longitude=MathF.Tau*side/sides;
+            var c=Math.Max(0,MathF.Cos(latitude));
+            var y=MathF.Sin(latitude);
+            var r=MathF.Pow(c,.74f);
+            var normal=Vector3.Normalize(new Vector3(MathF.Pow(c,1.26f)*MathF.Sin(longitude),
+                MathF.CopySign(MathF.Pow(Math.Abs(y),1.26f),y),MathF.Pow(c,1.26f)*MathF.Cos(longitude)));
+            mesh.AddRange([r*MathF.Sin(longitude),MathF.CopySign(MathF.Pow(Math.Abs(y),.74f),y),r*MathF.Cos(longitude),1,normal.X,normal.Y,normal.Z]);
+        }
+        for(var r=0;r<rings;r++)
+        for(var s=0;s<sides;s++)
+        {
+            if(r>0) { Vertex(r,s); Vertex(r,s+1); Vertex(r+1,s); }
+            if(r<rings-1) { Vertex(r,s+1); Vertex(r+1,s+1); Vertex(r+1,s); }
+        }
+        return mesh.ToArray();
+    }
+
+    private void Animate(IJSInProcessObjectReference gpu,RenderInterval interval,double now)
+    {
+        var dt=(float)Math.Clamp((now-_poseTime)*.001,0,.12);
+        _poseTime=now;
+        _costumeSeed=interval.End.Seed;
+        _instances.Clear();
+        foreach(var w in interval.End.Walkers)
+        {
+            if(w.Health==0) continue;
+            var old=Array.Find(interval.Start.Walkers,x=>x.Id==w.Id) ?? w;
+            Figure(~w.Id,Position(old.Position),Position(w.Position),old.Heading,w.Heading,interval.Blend,dt,false);
+        }
+        void Player(PlayerState p)
+        {
+            var old=Array.Find(interval.Start.Players,x=>x.Id==p.Id) ?? p;
+            Figure(p.Id,PlayerPosition(old),PlayerPosition(p),old.Heading,p.Heading,interval.Blend,dt,p.Lift>0,
+                WorldInventory.Held(interval.End.Supplies,p.Id)!=null);
+        }
+        foreach(var p in interval.End.Players) if(p.Id!=localId) Player(p);
+        var others=InstanceBytes();
+        _instances.Clear();
+        if(Array.Find(interval.End.Players,p=>p.Id==localId) is { } self) Player(self);
+        gpu.InvokeVoid("poses",others,InstanceBytes());
+    }
+
+    private void Figure(int key,Vector3 from,Vector3 to,int before,int after,float blend,float dt,bool airborne,bool carrying=false)
+    {
+        var infected=key<0;
+        var variant=unchecked((uint)(_costumeSeed*31+key*137));
+        var style=(int)(variant%5);
+        var root=Vector3.Lerp(from,to,blend);
+        var yaw=before*MathF.PI/180+MathF.IEEERemainder((after-before)*MathF.PI/180,MathF.Tau)*blend;
+        if(!_strides.TryGetValue(key,out var gait)) _strides[key]=gait=new(root,variant%13*.073f);
+        var advance=root-gait.Previous;
+        advance.Y=0;
+        var distance=advance.Length();
+        gait.Previous=root;
+        var moving=distance>.0001f && distance<2 && !airborne;
+        var cycle=infected ? 1.03f+style*.055f : 1.8f;
+        if(moving)
+        {
+            gait.Phase=(gait.Phase+distance/cycle)%1;
+            gait.Direction=advance/distance;
+        }
+        gait.Weight=float.Lerp(gait.Weight,moving ? 1f : 0f,1-MathF.Exp(-dt*12));
+        var weight=gait.Weight;
+        var wave=MathF.Sin(gait.Phase*MathF.Tau);
+        var badSide=(variant&8)==0 ? -1 : 1;
+        var limp=infected ? Math.Max(0,wave*badSide)*weight : 0;
+        var height=infected ? .89f+(variant%13)*.018f : 1;
+        var hips=new Vector3(wave*weight*.045f,.84f-Math.Abs(wave)*weight*.036f-limp*.068f,0);
+        var shoulder=hips+new Vector3(infected ? badSide*.061f : 0,.52f,infected ? .185f : .012f);
+        var head=shoulder+new Vector3(infected ? badSide*.035f : 0,infected ? .214f : .24f,infected ? .135f : .018f);
+        var coat=infected ? Jackets[style] : new Vector3(.26f,.39f,.48f);
+        var pants=Vector3.Lerp(Iron,coat,.24f);
+        var skin=infected ? Vector3.Lerp(new(.42f,.44f,.38f),new(.61f,.54f,.49f),(variant%7)/6f) : new(.72f,.55f,.42f);
+        var leather=new Vector3(.20f,.17f,.14f);
+        var frameWidth=infected ? .177f+style*.018f : .24f;
+        void Form(Vector3 p,Vector3 size,Vector3 color,Surface material,float pitch=0,float roll=0,float taper=1)
+            => Box(root+Rotate(p*height,yaw),size*height,color,yaw,taper,roll:roll,pitch:pitch,material:material);
+        void Bone(Vector3 a,Vector3 b,float width,float depth,Vector3 color,Surface material,float taper=1)
+        {
+            var axis=b-a;
+            var length=axis.Length();
+            if(length<.001f) return;
+            Form((a+b)*.5f,new(width,length*.57f,depth),color,material,
+                MathF.Atan2(axis.Z,axis.Y),-MathF.Asin(Math.Clamp(axis.X/length,-1,1)),taper);
+        }
+        Form(hips,new(.176f,.15f,.127f),pants,Surface.Cloth);
+        Bone(hips-new Vector3(0,.02f,0),shoulder,frameWidth*.90f,.133f,coat,Surface.Cloth,1.13f);
+        Form(shoulder-new Vector3(0,.044f,.017f),new(frameWidth*1.12f,.09f,.126f),coat,Surface.Cloth,.19f,badSide*.08f);
+        Form(hips+new Vector3(.012f,.064f,.028f),new(.183f,.10f,.13f),coat*.86f,Surface.Cloth,.17f,-.08f);
+        Form(hips+new Vector3(0,.09f,.005f),new(.18f,.035f,.138f),leather,Surface.Cloth);
+        Bone(shoulder,head,.065f,.069f,skin,Surface.Skin);
+        Form(head,new(.116f,.152f,.111f),skin,Surface.Skin,infected ? .19f : .03f,infected ? badSide*.10f : 0);
+        Form(head+new Vector3(.008f,-.096f,.044f),new(.083f,.073f,.072f),skin*.88f,Surface.Skin,.16f,badSide*.08f);
+        Form(head+new Vector3(.004f,-.070f,.113f),new(.047f,infected ? .016f : .006f,.009f),skin*.29f,Surface.Skin,roll:badSide*.11f);
+        Form(head+new Vector3(0,-.003f,.113f),new(.023f,.046f,.031f),skin*.92f,Surface.Skin);
+        if(!infected || style is 0 or 3)
+            Form(head+new Vector3(0,.096f,-.01f),new(.122f,.082f,.113f),coat*.66f,Surface.Cloth);
+        else if(style!=2)
+            Form(head+new Vector3(0,.08f,-.037f),new(.113f,.087f,.099f),leather,Surface.Cloth);
+        if(style is 1 or 3)
+            Form(shoulder-new Vector3(0,.11f,.015f),new(frameWidth*1.04f,.19f,.15f),coat*.68f,Surface.Cloth,.19f);
+        if(infected)
+        {
+            var bib=hips+new Vector3(.006f,.27f,.207f);
+            if(style==0 || style==4)
+            {
+                var tail=hips-new Vector3(0,.15f,.061f);
+                Form(tail,new(frameWidth,.194f,.134f),coat*.82f,Surface.Cloth,.19f,badSide*.12f,.85f);
+                Form(hips+new Vector3(-.119f,-.095f,.075f),new(.074f,.154f,.056f),coat,Surface.Cloth,.14f,.13f);
+                Form(hips+new Vector3(.11f,-.041f,.097f),new(.078f,.12f,.05f),coat*.94f,Surface.Cloth,.08f,-.13f);
+                if(style==4)
+                    Form(head+new Vector3(0,.04f,-.062f),new(.147f,.177f,.109f),coat*.75f,Surface.Cloth,.30f,badSide*.07f);
+                else
+                    Form(shoulder+new Vector3(0,.075f,.058f),new(.129f,.06f,.112f),new(.34f,.23f,.18f),Surface.Cloth,.22f);
+            }
+            else if(style==2)
+            {
+                Form(bib,new(.124f,.13f,.017f),pants*.77f,Surface.Cloth,.29f);
+                foreach(var side in new[]{-1,1})
+                    Bone(bib+new Vector3(side*.088f,.10f,.012f),shoulder+new Vector3(side*.13f,.015f,.075f),.027f,.017f,pants,Surface.Cloth);
+            }
+            else
+            {
+                Bone(bib-new Vector3(0,.18f,.064f),shoulder+new Vector3(-.018f,-.04f,.099f),.017f,.012f,coat*.54f,Surface.Cloth);
+                Form(bib+new Vector3(.103f,.071f,-.011f),new(.056f,.049f,.018f),coat*.77f,Surface.Cloth,.28f,.10f);
+                if(style==3)
+                {
+                    var canvas=new Vector3(.54f,.41f,.23f);
+                    foreach(var side in new[]{-1,1})
+                        Bone(hips+new Vector3(side*.119f,.10f,.108f),shoulder+new Vector3(side*.148f,-.05f,.093f),.05f,.032f,canvas,Surface.Cloth);
+                }
+            }
+            Form(head+new Vector3(badSide*.077f,-.035f,.090f),new(.033f,.042f,.012f),skin*new Vector3(.66f,.49f,.50f),Surface.Skin,.1f,.27f);
+        }
+        var travel=Rotate(gait.Direction,-yaw);
+        foreach(var side in new[]{-1,1})
+        {
+            var phase=(gait.Phase+(side>0 ? .5f : 0))%1;
+            const float contact=.58f;
+            var swing=Math.Clamp((phase-contact)/(1-contact),0,1);
+            var stride=phase<contact ? contact*.5f-phase : contact*(SurfaceNoise.Fade(swing)-.5f);
+            var drag=infected && side==badSide;
+            var ankle=new Vector3(side*.108f,.084f,0)+travel*(stride*cycle*weight*(drag ? .72f : 1));
+            var worldFoot=root+Rotate(ankle*height,yaw);
+            var floor=(float)map.WalkingHeight(new((int)(worldFoot.X*100),(int)(worldFoot.Z*100)))*.01f;
+            ankle.Y+=airborne ? .12f : Math.Clamp((floor-root.Y)/height,-.23f,.23f);
+            ankle.Y+=MathF.Sin(swing*MathF.PI)*weight*(drag ? .043f : .16f);
+            var hip=hips+new Vector3(side*.103f,0,0);
+            var axis=Vector3.Normalize(ankle-hip);
+            var forward=Vector3.Normalize(Vector3.UnitZ-axis*axis.Z);
+            var bend=MathF.Sqrt(Math.Max(.001f,.42f*.42f-Vector3.DistanceSquared(ankle,hip)*.25f));
+            var knee=(ankle+hip)*.5f+forward*bend;
+            Bone(hip,knee,.093f,.105f,pants,Surface.Cloth,.85f);
+            Bone(knee,ankle,.067f,.077f,pants*.87f,Surface.Cloth,.75f);
+            Form(ankle+new Vector3(0,-.030f,.061f),new(.078f,.054f,.151f),leather,Surface.Cloth);
+            var lift=wave*side*weight;
+            var arm=shoulder+new Vector3(side*frameWidth,-.018f,0);
+            var elbow=arm+new Vector3(side*.047f,infected ? -.17f+lift*.046f : -.25f,infected ? .17f : lift*.13f);
+            var wrist=elbow+new Vector3(-side*.033f,infected ? (side==badSide ? -.07f : .075f)+lift*.06f : -.18f,infected ? .238f : .09f+lift*.095f);
+            if(carrying && side>0)
+            {
+                elbow=arm+new Vector3(.055f,-.265f,.091f);
+                wrist=new(.28f,.99f,.38f);
+            }
+            Bone(arm,elbow,.083f,.085f,coat,Surface.Cloth);
+            Bone(elbow,wrist,.055f,.057f,infected && (side==badSide || style==2) ? skin : coat,infected && side==badSide ? Surface.Skin : Surface.Cloth);
+            Form(wrist,new(.052f,.040f,.073f),skin,Surface.Skin);
+            if(infected)
+                for(var digit=0;digit<3;digit++)
+                    Bone(wrist+new Vector3((digit-1)*.025f,0,.035f),wrist+new Vector3((digit-1)*.034f,-.032f,.104f-digit*.008f),.012f,.012f,skin,Surface.Skin);
+            Form(head+new Vector3(side*.049f,.022f,.097f),new(.033f,.021f,.014f),skin*.59f,Surface.Skin);
+            Form(head+new Vector3(side*.049f,.020f,.111f),new(.014f,.007f,.005f),infected ? new(.48f,.49f,.43f) : Iron,Surface.Skin);
+            Form(head+new Vector3(side*.052f,.041f,.105f),new(.037f,.014f,.014f),skin*.80f,Surface.Skin,roll:side*.19f);
+            Form(head+new Vector3(side*.11f,.004f,-.002f),new(.023f,.04f,.021f),skin,Surface.Skin);
+        }
+    }
+}

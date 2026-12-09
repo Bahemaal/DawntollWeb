@@ -21,11 +21,12 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         return vertices.ToArray();
     }
 
-    private readonly List<float> _instances = new(4096);
+    private readonly record struct Instance(Vector3 Origin,Vector3 Travel,Vector3 Scale,Vector3 Pigment,Vector4 Shape,Vector2 Finish);
+    private readonly List<Instance> _instances = new(4096);
     private WorldFrame? _frame;
     private WorldFrame? _start;
     private readonly ValleyPlayback _playback = new();
-    private ItemKind? _held;
+    private int? _held;
     private double _departureTime;
     private float _departure;
     private double _clock;
@@ -38,9 +39,9 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
     public int Heading => ((int)Math.Round(_yaw * 180 / Math.PI) % 360 + 360) % 360;
 
     private void Box(Vector3 center, Vector3 size, Vector3 color, float angle=0, float taper=1, Vector3 travel=default, float roll=0,
-        Surface material=Surface.Plain, float turn=0)
+        Surface material=Surface.Plain, float turn=0, float pitch=0)
     {
-        _instances.AddRange([center.X,center.Y,center.Z,travel.X,travel.Y,travel.Z,size.X,size.Y,size.Z,color.X,color.Y,color.Z,angle,taper,0,roll,(float)material,turn]);
+        _instances.Add(new(center,travel,size,color,new(angle,taper,pitch,roll),new((float)material,turn)));
     }
 
     private Vector3 Position(GroundPoint p) => new(p.X*.01f,(float)map.WalkingHeight(p)*.01f,p.Z*.01f);
@@ -48,38 +49,16 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
     private static Vector3 Rotate(Vector3 offset,float angle) =>
         new(offset.X*MathF.Cos(angle)+offset.Z*MathF.Sin(angle),offset.Y,offset.Z*MathF.Cos(angle)-offset.X*MathF.Sin(angle));
 
-    private void Actor(Vector3 current, Vector3 origin, float heading, float before, Vector3 coat, Vector3 skin, bool infected)
-    {
-        var delta = current - origin;
-        var turn = MathF.IEEERemainder(heading-before,MathF.Tau);
-        void Piece(Vector3 offset,Vector3 size,Vector3 color,Surface surface)
-        {
-            var start = Rotate(offset,before);
-            Box(origin+start,size,color,before,travel:delta+Rotate(offset,heading)-start,material:surface,turn:turn);
-        }
-        Piece(new(0,.82f,0),new(.28f,.42f,.18f),coat,Surface.Cloth);
-        Piece(new(0,1.46f,0),new(.2f,.21f,.19f),skin,Surface.Skin);
-        Piece(new(0,1.43f,.2f),new(.10f,.06f,.047f),skin*.8f,Surface.Skin);
-        Piece(new(0,1.62f,-.016f),new(.204f,.06f,.18f),skin*.38f,Surface.Cloth);
-        foreach (var side in new[] { -1,1 })
-        {
-            Piece(new(side*.14f,.22f,0),new(.1f,.22f,.12f),Iron,Surface.Cloth);
-            Piece(new(side*.29f,.98f,.10f),new(.085f,.105f,.20f),coat,Surface.Cloth);
-            Piece(new(side*.29f,.95f,.35f),new(.066f,.071f,.105f),skin,Surface.Skin);
-            Piece(new(side*.09f,1.50f,.193f),new(.047f,.023f,.013f),skin*.32f,Surface.Skin);
-        }
-        if (infected)
-            Piece(new(-.14f,.98f,.182f),new(.079f,.088f,.008f),new(.27f,.16f,.12f),Surface.Cloth);
-    }
-
     private byte[] Scene(WorldFrame frame, WorldFrame start)
     {
         _instances.Clear();
         foreach(var s in frame.Supplies.Where(s=>s.Available && !s.Stowed))
         {
-            var point=Position(s.Position);
+            var previous=start.Supplies.FirstOrDefault(p=>p.Id==s.Id) ?? s;
+            var point=ItemPosition(s);
+            var origin=previous.Available ? ItemPosition(previous) : point;
             var height = s.Kind == ItemKind.Part ? .10f : .14f;
-            Item(s.Kind,point+Vector3.UnitY*height,s.Id*.62f,s.Kind == ItemKind.Part ? 0 : 1.49f,1.35f);
+            Item(s.Kind,origin+Vector3.UnitY*height,s.Id*.62f,s.Kind == ItemKind.Part ? 0 : 1.49f,1.35f,point-origin,variant:s.Id);
         }
         foreach(var player in frame.Players)
         {
@@ -89,29 +68,24 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
                 _eye=PlayerPosition(previous)+new Vector3(0,1.65f,0);
                 _travel=PlayerPosition(player)-PlayerPosition(previous);
             }
-            else Body(player,previous,frame.Supplies);
-        }
-        foreach(var walker in frame.Walkers.Where(w=>w.Health>0))
-        {
-            var previous=start.Walkers.FirstOrDefault(w=>w.Id==walker.Id) ?? walker;
-            Actor(Position(walker.Position),Position(previous.Position),walker.Heading*MathF.PI/180,previous.Heading*MathF.PI/180,
-                new(.37f,.2f,.16f),new(.51f,.56f,.32f),true);
+            else Carried(player,previous,frame.Supplies);
         }
         return InstanceBytes();
     }
 
+    private Vector3 ItemPosition(Supply item) => item.Flight is { } flight ? new(item.Position.X*.01f,flight.Elevation*.01f,item.Position.Z*.01f) : Position(item.Position);
+
     private Vector3 PlayerPosition(PlayerState player) => Position(player.Position)+Vector3.UnitY*(player.Lift*.01f);
 
-    private void Body(PlayerState player, PlayerState previous, Supply[] items)
+    private void Carried(PlayerState player, PlayerState previous, Supply[] items)
     {
         var yaw = player.Heading*MathF.PI/180;
         var before = previous.Heading*MathF.PI/180;
-        Actor(PlayerPosition(player),PlayerPosition(previous),yaw,before,new(.27f,.43f,.62f),new(.8f,.62f,.44f),false);
         if (WorldInventory.Held(items,player.Id) is { } held)
         {
             var hand = new Vector3(.28f,.99f,.38f);
             var from = PlayerPosition(previous)+Rotate(hand,before);
-            Item(held.Kind,from,before,-.20f,1,PlayerPosition(player)+Rotate(hand,yaw)-from,MathF.IEEERemainder(yaw-before,MathF.Tau));
+            Item(held.Kind,from,before,-.20f,1,PlayerPosition(player)+Rotate(hand,yaw)-from,MathF.IEEERemainder(yaw-before,MathF.Tau),held.Id);
         }
     }
 
@@ -130,17 +104,18 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
             var actors = Scene(frame,interval.Start);
             _instances.Clear();
             if (frame.Players.FirstOrDefault(p=>p.Id==localId) is { } local)
-                Body(local,interval.Start.Players.FirstOrDefault(p=>p.Id==localId) ?? local,frame.Supplies);
+                Carried(local,interval.Start.Players.FirstOrDefault(p=>p.Id==localId) ?? local,frame.Supplies);
             var body = InstanceBytes();
             _instances.Clear();
             foreach (var item in frame.Supplies.Where(s => s.Stowed))
-                Item(item.Kind,Position(item.Position)+Vector3.UnitY*.93f,0,item.Kind==ItemKind.Part?0:.18f,.77f);
+                Item(item.Kind,Position(item.Position)+Vector3.UnitY*.93f,0,item.Kind==ItemKind.Part?0:.18f,.77f,variant:item.Id);
             gpu.InvokeVoid("upload",actors,body,InstanceBytes());
-            var held = localId == 0 ? null : WorldInventory.Held(frame.Supplies,localId)?.Kind;
-            if (held != _held) { gpu.InvokeVoid("equip",HeldModel(held)); _held=held; }
+            var held = localId == 0 ? null : WorldInventory.Held(frame.Supplies,localId);
+            if (held?.Id != _held) { gpu.InvokeVoid("equip",HeldModel(held)); _held=held?.Id; }
             _frame=frame;
             _start=interval.Start;
         }
+        Animate(gpu,interval,now);
         return interval;
     }
 

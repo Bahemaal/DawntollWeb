@@ -1,6 +1,6 @@
 import { createShadowTarget } from './shadows.js';
 
-function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, vertices, skyVertex, skyFragment, shadowVertex, shadowFragment) {
+function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, vertices, skyVertex, skyFragment, shadowVertex, shadowFragment, bodyVertices) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, preserveDrawingBuffer: preview });
   if (!gl) throw Error('Для сцены требуется WebGL 2.');
   function compile(vertex, fragment) {
@@ -34,8 +34,11 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
   };
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.STATIC_DRAW);
+  const bodyMesh = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,bodyMesh);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(bodyVertices),gl.STATIC_DRAW);
   const instanceStride = 18;
-  function batch(ground) {
+  function batch(ground, rounded=false) {
     const vao = gl.createVertexArray();
     const data = gl.createBuffer();
     gl.bindVertexArray(vao);
@@ -43,16 +46,20 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       gl.bindBuffer(gl.ARRAY_BUFFER, data);
       attr(0,3,9,0); attr(7,3,9,3); attr(5,3,9,6);
     } else {
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      attr(0,3,4,0); attr(1,1,4,3);
+      gl.bindBuffer(gl.ARRAY_BUFFER, rounded ? bodyMesh : buffer);
+      const stride=rounded ? 7 : 4;
+      attr(0,3,stride,0);
+      attr(1,1,stride,3);
+      if (rounded) attr(9,3,stride,4);
       gl.bindBuffer(gl.ARRAY_BUFFER, data);
       for (let i=0; i<5; i++) attr(i+2, i===4 ? 4 : 3, instanceStride, i*3, 1);
       attr(8,2,instanceStride,16,1);
     }
     gl.bindVertexArray(null);
-    return { vao, data, count: 0 };
+    return { vao, data, count: 0, vertices: rounded ? bodyVertices.length/7 : vertices.length/4 };
   }
   const terrain = batch(true), scenery = batch(false), train = batch(false), actors = batch(false);
+  const figures=batch(false,true), self=batch(false,true);
   const groundIndices = gl.createBuffer();
   const localBody = batch(false), heldItem = batch(false), freight = batch(false);
   function upload(target, bytes, stride, usage) {
@@ -72,7 +79,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
   const hand = gl.getUniformLocation(program, 'hand');
   function instances(layer) {
     gl.bindVertexArray(layer.vao);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, vertices.length/4, layer.count);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, layer.vertices, layer.count);
   }
   function world(projection, aspect, blend, dawn, departure, includeLocal) {
     gl.uniform4f(projection,aspect,blend,dawn,0);
@@ -85,9 +92,12 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
     gl.vertexAttrib2f(8,0,0);
     gl.drawElements(gl.TRIANGLES,terrain.count,gl.UNSIGNED_INT,0);
     gl.vertexAttrib3f(7,0,0,0);
+    gl.vertexAttrib3f(9,0,0,0);
     instances(scenery);
     instances(actors);
-    if (includeLocal) instances(localBody);
+    instances(figures);
+    if (includeLocal) { instances(localBody); instances(self); }
+    gl.vertexAttrib3f(9,0,0,0);
     gl.uniform4f(projection,aspect,blend,dawn,departure);
     instances(train);
     instances(freight);
@@ -110,6 +120,10 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       upload(localBody, body, instanceStride, gl.DYNAMIC_DRAW);
       upload(freight, cargo, instanceStride, gl.DYNAMIC_DRAW);
     },
+    poses(others, local) {
+      upload(figures,others,instanceStride,gl.DYNAMIC_DRAW);
+      upload(self,local,instanceStride,gl.DYNAMIC_DRAW);
+    },
     equip(bytes) { upload(heldItem, bytes, instanceStride, gl.DYNAMIC_DRAW); },
     draw(x,y,z,dx,dz,cp,sp,blend,dawn,time,seed,turn,departure,sunX,sunY,sunZ,swing,shadowX,shadowY,radius) {
       if (screen && turn !== previousTurn) {
@@ -122,7 +136,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       shadows.begin();
       gl.useProgram(depthProgram);
       gl.uniform3f(depthSun,sunX,sunY,sunZ);
-      gl.uniform3f(shadowWindow,0,0,94);
+      gl.uniform3f(shadowWindow,0,0,160);
       world(depthLens,width/height,blend,dawn,departure,true);
       shadows.end();
       nearShadows.begin();
@@ -156,11 +170,12 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       }
     },
     dispose() {
-      for (const layer of [terrain,scenery,train,actors,localBody,heldItem,freight]) {
+      for (const layer of [terrain,scenery,train,actors,localBody,heldItem,freight,figures,self]) {
         gl.deleteVertexArray(layer.vao);
         gl.deleteBuffer(layer.data);
       }
       gl.deleteBuffer(buffer);
+      gl.deleteBuffer(bodyMesh);
       gl.deleteBuffer(groundIndices);
       gl.deleteProgram(program);
       gl.deleteProgram(skyProgram);
@@ -187,10 +202,12 @@ function controls(canvas, screen, toggle, receiver) {
   listen(document, 'fullscreenchange', () => toggle.setAttribute('aria-pressed', String(document.fullscreenElement === screen)));
   listen(canvas,'contextmenu',event=>event.preventDefault());
   listen(canvas,'pointerdown',event=>{
+    if (event.button !== 0 && event.button !== 2) return;
     if (event.button === 0) strike=true;
-    if (event.button === 2) { event.preventDefault(); canvas.focus(); interact=true; }
+    else { event.preventDefault(); interact=true; }
+    canvas.focus();
+    if (document.pointerLockElement !== canvas) canvas.requestPointerLock?.()?.catch(()=>{});
   });
-  listen(canvas,'click',()=> { canvas.focus(); canvas.requestPointerLock?.()?.catch(()=>{}); });
   listen(canvas,'keydown',event=>{
     if (['Tab','Escape'].includes(event.code)) return;
     if (['Space','KeyW','KeyA','KeyS','KeyD','KeyE'].includes(event.code)) event.preventDefault();

@@ -15,9 +15,7 @@ public static class ValleyLight
         layout(location=8) in vec2 finish;
         uniform vec4 lens;
         uniform vec3 sunlight;
-        vec3 position() {
-            vec3 p=vertex*scale;
-            p.xz*=mix(1.,shape.y,vertex.y*.5+.5);
+        vec3 rotateModel(vec3 p) {
             float c=cos(shape.w), s=sin(shape.w);
             p.xy=vec2(p.x*c-p.y*s,p.x*s+p.y*c);
             c=cos(shape.z); s=sin(shape.z);
@@ -25,7 +23,12 @@ public static class ValleyLight
             float yaw=shape.x+finish.y*lens.y;
             c=cos(yaw); s=sin(yaw);
             p.xz=vec2(p.x*c+p.z*s,-p.x*s+p.z*c);
-            return origin+travel*lens.y+p+vec3(0,0,lens.w);
+            return p;
+        }
+        vec3 position() {
+            vec3 p=vertex*scale;
+            p.xz*=mix(1.,shape.y,vertex.y*.5+.5);
+            return origin+travel*lens.y+rotateModel(p)+vec3(0,0,lens.w);
         }
         vec3 lightClip(vec3 p,vec3 window) {
             vec3 right=normalize(vec3(sunlight.z,0,-sunlight.x));
@@ -41,6 +44,8 @@ public static class ValleyLight
         layout(location=1) in float light;
         layout(location=5) in vec3 pigment;
         layout(location=7) in vec3 surfaceNormal;
+        layout(location=9) in vec3 roundNormal;
+        out vec3 organicNormal;
         uniform vec3 camera;
         uniform vec4 rotation;
         uniform vec2 hand;
@@ -70,6 +75,7 @@ public static class ValleyLight
             gl_Position=vec4(dot(p,r)*1.6/lens.x,dot(p,u)*1.6,depth*1.00045-.15,depth);
             material=pigment*mix(.92,1.,light);
             terrainNormal=surfaceNormal;
+            organicNormal=dot(roundNormal,roundNormal)>.1 ? normalize(rotateModel(roundNormal/max(scale,vec3(.001)))) : vec3(0);
             surface=int(finish.x);
             modelPoint=vertex*scale;
             if(surface==1 || surface==2) {
@@ -77,8 +83,8 @@ public static class ValleyLight
                 else if(scale.z>scale.x) modelPoint=modelPoint.zyx;
             }
             modelPoint+=fract(dot(scale,vec3(3.13,7.71,2.41)))*7.;
-            shadowCoord=lightClip(world,vec3(0,0,94))*.5+.5;
-            nearCoord=((shadowCoord.xy-.5)*188.-nearWindow.xy)/(2.*nearWindow.z)+.5;
+            shadowCoord=lightClip(world,vec3(0,0,160))*.5+.5;
+            nearCoord=((shadowCoord.xy-.5)*320.-nearWindow.xy)/(2.*nearWindow.z)+.5;
             distanceToEye=depth;
         }
         """;
@@ -92,6 +98,7 @@ public static class ValleyLight
         in vec3 modelPoint;
         flat in int surface;
         in vec3 terrainNormal;
+        in vec3 organicNormal;
         in vec3 shadowCoord;
         in vec2 nearCoord;
         in float distanceToEye;
@@ -139,7 +146,7 @@ public static class ValleyLight
             vec2 border=min(nearCoord,1.-nearCoord);
             float edge=min(border.x,border.y);
             if(edge>=.06) return filteredShadow(nearMap,nearCoord,slope*nearWindow.z);
-            float farLight=filteredShadow(shadowMap,shadowCoord.xy,slope*94.);
+            float farLight=filteredShadow(shadowMap,shadowCoord.xy,slope*160.);
             if(edge<=0.) return farLight;
             return mix(farLight,filteredShadow(nearMap,nearCoord,slope*nearWindow.z),smoothstep(0.,.06,edge));
         }
@@ -147,7 +154,7 @@ public static class ValleyLight
             vec3 face=cross(dFdx(world),dFdy(world));
             if(dot(face,camera-world)<0.) face=-face;
             bool ground=dot(terrainNormal,terrainNormal)>.01;
-            vec3 n=normalize(ground ? terrainNormal : face);
+            vec3 n=normalize(ground ? terrainNormal : dot(organicNormal,organicNormal)>.01 ? organicNormal : face);
             vec3 albedo=weathered(material,modelPoint,surface,distanceToEye);
             vec2 footprint=fwidth(world.xz);
             if(ground && distanceToEye<32.) {
@@ -168,7 +175,8 @@ public static class ValleyLight
             vec3 halfway=normalize(view+sunlight);
             float silver=1.-smoothstep(.035,.18,max(material.r,max(material.g,material.b))-min(material.r,min(material.g,material.b)));
             float highlight=pow(max(dot(n,halfway),0.),mix(24.,85.,silver));
-            linear+=sun*highlight*mix(.09,.52,silver)*direct;
+            float sheen=surface==5 ? .008 : surface==6 ? .022 : surface==7 ? mix(.12,.52,silver) : .035;
+            linear+=sun*highlight*sheen*direct;
             float rim=pow(1.-max(dot(view,n),0.),4.)*skyFill;
             linear+=rim*vec3(.022,.020,.030);
             vec3 color=pow(linear,vec3(.52));

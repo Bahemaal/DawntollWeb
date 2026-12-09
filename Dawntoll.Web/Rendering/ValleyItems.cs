@@ -5,7 +5,7 @@ namespace Dawntoll.Web.Rendering;
 
 public sealed partial class ValleyRenderer
 {
-    private void Item(ItemKind kind, Vector3 at, float yaw, float roll, float size, Vector3 travel = default, float turn=0)
+    private void Item(ItemKind kind, Vector3 at, float yaw, float roll, float size, Vector3 travel = default, float turn=0, int variant=0)
     {
         var steel = new Vector3(.65f,.73f,.75f);
         var grip = new Vector3(.20f,.17f,.17f);
@@ -44,6 +44,24 @@ public sealed partial class ValleyRenderer
                 break;
             case ItemKind.Part:
                 var brass = new Vector3(.83f,.52f,.22f);
+                if (variant%3==1)
+                {
+                    Piece(0,.13f,0,.105f,.125f,.075f,Iron);
+                    for (var i=0;i<6;i++) Piece(0,.034f+i*.038f,0,.125f,.013f,.094f,brass);
+                    foreach(var x in new[]{-.065f,.065f}) Piece(x,.29f,0,.02f,.045f,.021f,steel);
+                    break;
+                }
+                if (variant%3==2)
+                {
+                    Piece(0,.12f,0,.12f,.12f,.055f,Iron,.77f);
+                    for(var i=0;i<8;i++)
+                    {
+                        var angle=i*MathF.Tau/8;
+                        Piece(.14f*MathF.Sin(angle),.12f+.14f*MathF.Cos(angle),0,.033f,.04f,.05f,steel,-angle);
+                    }
+                    Piece(0,.12f,-.062f,.044f,.044f,.02f,brass);
+                    break;
+                }
                 Piece(0,.09f,0,.15f,.12f,.09f,brass);
                 Piece(0,.09f,-.095f,.077f,.071f,.011f,Iron);
                 for (var i=-1;i<=1;i++)
@@ -52,10 +70,10 @@ public sealed partial class ValleyRenderer
         }
     }
 
-    private byte[] HeldModel(ItemKind? kind)
+    private byte[] HeldModel(Supply? item)
     {
         _instances.Clear();
-        if (kind != null) Item(kind.Value,Vector3.Zero,-.25f,-.24f,1);
+        if (item != null) Item(item.Kind,Vector3.Zero,-.25f,-.24f,1,variant:item.Id);
         return InstanceBytes();
     }
 }
