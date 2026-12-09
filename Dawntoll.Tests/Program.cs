@@ -110,6 +110,51 @@ checks.Add(("replaced sessions reject stale events and duplicate packets", async
     await RejectAsync("CHANNEL_NOT_OPEN", () => session.SendAsync("after close"));
 }));
 
+Check("replicas apply ordered deltas and identify damaged supplies", () =>
+{
+    var host = new RailwayGame([1, 2], 17);
+    var guest = new RailwayGame(host.State);
+    host.Input(1, new(100, 0, 90, false, false));
+    for (var i = 0; i < 30; i++) Assert(guest.Apply(host.Step()));
+    Assert(guest.State.Players.SequenceEqual(host.State.Players));
+    var sum = RailwayGame.Checks(host.State);
+    var supplies = host.State.Supplies.Reverse().ToArray();
+    Assert(sum.SequenceEqual(RailwayGame.Checks(host.State with { Supplies = supplies })));
+    supplies[0] = supplies[0] with { Available = false };
+    Assert(!sum.SequenceEqual(RailwayGame.Checks(host.State with { Supplies = supplies })));
+    host.Step();
+    Assert(!guest.Apply(host.Step()));
+});
+
+Check("a lone crew member collects parts, repairs the train and leaves at sunrise", () =>
+{
+    var game = new RailwayGame([1], 42);
+    void Walk(GroundPoint point)
+    {
+        for (var i = 0; i < 180; i++)
+        {
+            var position = game.State.Players[0].Position;
+            if (point.DistanceSquared(position) < 4000) return;
+            var degrees = (int)Math.Round(Math.Atan2(point.X - position.X, point.Z - position.Z) * 180 / Math.PI);
+            game.Input(1, new(100, 0, (degrees + 360) % 360, false, true));
+            game.Step();
+        }
+        throw new Exception("Destination unreachable");
+    }
+    foreach (var supply in game.State.Supplies.Take(RailwayGame.RepairCost))
+    {
+        Walk(supply.Position);
+        game.Input(1, new(0, 0, 0, true, true));
+        game.Step();
+    }
+    Walk(RailwayGame.Train);
+    game.Input(1, new(0, 0, 0, true, false));
+    game.Step();
+    Assert(game.State.Repaired == RailwayGame.RepairCost && !game.State.Departed);
+    while (game.State.Tick < RailwayGame.SunriseTick) game.Step();
+    Assert(game.State.Departed);
+});
+
 var failures = 0;
 foreach (var check in checks)
 {
