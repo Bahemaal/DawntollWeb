@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Dawntoll.Core;
 
-public sealed record CrewMember(int Name, bool Gamepad);
+public sealed record CrewMember(int Name, bool Gamepad, int? PingMs = null);
 public sealed record SeatDescription(Guid Seat, string Sdp);
 public sealed record CrewSignal(bool Shared, int Capacity, Guid Attempt, SeatDescription[] Seats, int ReturnName = 0);
 public sealed record CrewPacket(string Kind, int Name = 0, bool Gamepad = false, CrewMember[]? Members = null, string? Text = null, string? Id = null, WorldFrame? Frame = null, WorldDelta? Delta = null, PlayerOrder? Order = null, int[]? Regions = null, Supply[]? Supplies = null, int Tick = 0);
@@ -52,7 +52,7 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
         _host = true;
         Capacity = capacity;
         Shared = shared;
-        _members.Add(LocalName.Id, new(LocalName.Id, _gamepad));
+        _members.Add(LocalName.Id, new(LocalName.Id, _gamepad, 0));
         Changed?.Invoke();
     }
 
@@ -198,9 +198,18 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
             await SendPacketAsync(seat, new("pong", Id: packet.Id));
             return;
         }
-        if (seat.Admitted && packet.Kind == "pong" && packet.Id == seat.Ping)
+        if (seat.Admitted && packet.Kind == "pong" && seat.Ping != null && packet.Id == seat.Ping)
         {
             seat.Ping = null;
+            if (_host && _members.TryGetValue(seat.Name, out var member))
+            {
+                var elapsed = (int)Math.Clamp(Environment.TickCount64 - seat.SentAt, 0, int.MaxValue);
+                if (member.PingMs != elapsed)
+                {
+                    _members[seat.Name] = member with { PingMs = elapsed };
+                    await PublishRosterAsync();
+                }
+            }
             if (seat.Interrupted)
             {
                 seat.Interrupted = false;
@@ -228,7 +237,7 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
                 Game.Input(seat.Name, packet.Order);
             }
             if (packet.Kind == "snapshot" && Game != null) await SendPacketAsync(seat, new("world", Frame: Game.State));
-            if (packet.Kind == "input") { _members[seat.Name] = new(seat.Name, packet.Gamepad); await PublishRosterAsync(); }
+            if (packet.Kind == "input") { _members[seat.Name] = _members[seat.Name] with { Gamepad = packet.Gamepad }; await PublishRosterAsync(); }
             if (packet.Kind == "chat" && ChatProtocol.IsValid(packet.Text)) await PublishChatAsync(seat.Name, packet.Text!);
             return;
         }
@@ -297,7 +306,7 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
     public async Task ReportInputAsync(bool gamepad)
     {
         _gamepad = gamepad;
-        if (_host) { _members[LocalName.Id] = new(LocalName.Id, gamepad); await PublishRosterAsync(); }
+        if (_host) { _members[LocalName.Id] = new(LocalName.Id, gamepad, 0); await PublishRosterAsync(); }
         else if (_uplink?.Transport.IsOpen == true) await SendPacketAsync(_uplink, new("input", Gamepad: gamepad));
     }
     public Task SendAsync(string text)
@@ -333,13 +342,20 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
             var seat = pair.Value;
             if (!seat.Admitted) continue;
             var now = Environment.TickCount64;
-            if (seat.Ping != null && now - seat.SentAt > 9000 && !seat.Interrupted)
+            if (seat.Ping != null && now - seat.SentAt <= 9000) continue;
+            if (seat.Ping != null && !seat.Interrupted)
             {
                 seat.Interrupted = true;
+                if (_host && _members.TryGetValue(seat.Name, out var member))
+                {
+                    _members[seat.Name] = member with { PingMs = null };
+                    await PublishRosterAsync();
+                }
                 Failed?.Invoke(new("PEER_UNRESPONSIVE", $"Нет ответа от {Callsign.Get(_host ? seat.Name : RemoteName!.Id).Name}. Ждём восстановления."));
                 if (!_host) StateChanged?.Invoke("disconnected");
             }
-            if (seat.Ping == null) { seat.Ping = Guid.NewGuid().ToString("N"); seat.SentAt = now; }
+            seat.Ping = Guid.NewGuid().ToString("N");
+            seat.SentAt = now;
             if (seat.Transport.IsOpen)
             {
                 try { await SendPacketAsync(seat, new("ping", Id: seat.Ping)); }

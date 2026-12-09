@@ -93,6 +93,10 @@ foreach (var shared in new[] { false, true })
         }
         Assert(host.Members.Count() == 6 && guests.All(g => g.Members.Count() == 6));
         await RejectAsync("ANSWER_ALREADY_ACCEPTED", () => host.AcceptAsync(exchanges[0].Answer));
+        await host.ProbeAsync();
+        Assert(host.Members.Single(m => m.Name == host.LocalName.Id).PingMs == 0);
+        Assert(host.Members.All(m => m.PingMs >= 0));
+        Assert(guests.All(g => g.Members.SequenceEqual(host.Members)));
         await guests[1].ReportInputAsync(true);
         Assert(guests.All(g => g.Members.Single(m => m.Name == guests[1].LocalName.Id).Gamepad));
         var messages = new List<ChatMessage>();
