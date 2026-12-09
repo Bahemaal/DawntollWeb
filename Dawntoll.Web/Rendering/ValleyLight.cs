@@ -72,13 +72,13 @@ public static class ValleyLight
     public const string Fragment = """
         #version 300 es
         precision highp float;
-        precision highp sampler2DShadow;
+        precision highp sampler2D;
         in vec3 world;
         in vec3 material;
         in vec3 terrainNormal;
         in vec3 shadowCoord;
         in float distanceToEye;
-        uniform sampler2DShadow shadowMap;
+        uniform sampler2D shadowMap;
         uniform vec3 camera;
         uniform vec3 sunlight;
         uniform vec4 lens;
@@ -94,14 +94,26 @@ public static class ValleyLight
             return mix(mix(grain(cell),grain(cell+vec2(1,0)),t.x),
                        mix(grain(cell+vec2(0,1)),grain(cell+1.),t.x),t.y)-.5;
         }
-        float visibility(float facing) {
+        float visibility(vec3 face) {
             if(any(lessThan(shadowCoord,vec3(0))) || any(greaterThan(shadowCoord,vec3(1)))) return 1.;
-            vec2 texel=1./vec2(textureSize(shadowMap,0));
-            float bias=.00016+.00052*(1.-facing);
-            float sum=0.;
-            for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++)
-                sum+=texture(shadowMap,vec3(shadowCoord.xy+vec2(x,y)*texel,shadowCoord.z-bias));
-            return sum/9.;
+            vec3 right=normalize(vec3(sunlight.z,0,-sunlight.x));
+            vec3 up=cross(sunlight,right);
+            float incidence=dot(face,sunlight);
+            vec2 slope=vec2(dot(face,right),dot(face,up))*(94./200.);
+            slope/=abs(incidence)>.025 ? incidence : (incidence<0. ? -.025 : .025);
+            ivec2 size=textureSize(shadowMap,0);
+            vec2 center=shadowCoord.xy*vec2(size);
+            ivec2 nearest=ivec2(floor(center));
+            float sum=0., total=0.;
+            for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) {
+                ivec2 cell=clamp(nearest+ivec2(x,y),ivec2(0),size-1);
+                vec2 delta=vec2(cell)+.5-center;
+                vec2 weight=max(vec2(0.),1.5-abs(delta));
+                float depth=shadowCoord.z+dot(slope,delta/vec2(size))-.00012;
+                sum+=weight.x*weight.y*step(depth,texelFetch(shadowMap,cell,0).r);
+                total+=weight.x*weight.y;
+            }
+            return sum/total;
         }
         void main() {
             vec3 face=cross(dFdx(world),dFdy(world));
@@ -118,7 +130,7 @@ public static class ValleyLight
                 albedo*=1.+detail*(1.-smoothstep(12.,32.,distanceToEye));
             }
             float facing=max(dot(n,sunlight),0.);
-            float visible=visibility(facing);
+            float visible=visibility(normalize(face));
             float sun=facing*visible;
             float skyFill=.5+.5*n.y;
             vec3 ambient=mix(vec3(.39,.32,.38),vec3(.64,.65,.82),skyFill);
