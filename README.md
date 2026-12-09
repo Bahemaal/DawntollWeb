@@ -23,8 +23,8 @@
 ## Структура
 
 - `Dawntoll.Core`: сессии, протокол сообщений, кодек ссылок и проверки.
-- `Dawntoll.Web`: Razor-интерфейс, обработка WebRTC-состояний, таймеры и диагностика на C#.
-- `Dawntoll.Web/wwwroot/browser.js`: JS interop к WebRTC, QR, буферу обмена и событиям браузера.
+- `Dawntoll.Web`: Razor-интерфейс, WebRTC-состояния, таймеры, диагностика и QR-коды на C#.
+- `Dawntoll.Web/wwwroot/browser.js`: JS interop к WebRTC, буферу обмена и событиям браузера.
 - `Dawntoll.Tests`: исполняемые проверки C#-ядра.
 
 ## Сборка

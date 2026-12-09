@@ -1,10 +1,14 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Dawntoll.Core;
 using Microsoft.JSInterop;
 
 namespace Dawntoll.Web.Browser;
 
-public sealed record PeerSnapshot(string Connection = "new", string Ice = "new", string Gathering = "new", string Signaling = "stable", string Channel = "absent", string[]? Candidates = null);
+public sealed record PeerSnapshot(string Connection = "new", string Ice = "new", string Gathering = "new", string Signaling = "stable", string Channel = "absent", string LocalSdp = "")
+{
+    public string[] Candidates => Regex.Matches(LocalSdp, @" typ (host|srflx|prflx|relay)\b").Select(match => match.Groups[1].Value).Distinct().ToArray();
+}
 
 public sealed class BrowserPeerTransport(BrowserBridge bridge) : IPeerTransport
 {
@@ -23,14 +27,15 @@ public sealed class BrowserPeerTransport(BrowserBridge bridge) : IPeerTransport
     public event Action<string>? MessageReceived;
     public event Action<ConnectionFailure>? Failed;
     public event Action<string>? Diagnostic;
-    public bool IsOpen => !_disposed && !_failed && _snapshot.Channel == "open";
+    public bool IsOpen => !_disposed && !_failed && _opened;
 
     private async Task<IJSObjectReference> PeerAsync()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_peer != null) return _peer;
         _receiver = DotNetObjectReference.Create(this);
-        _peer = await (await bridge.ModuleAsync()).InvokeAsync<IJSObjectReference>("createPeer", _receiver);
+        var configuration = new { iceServers = new[] { new { urls = "stun:stun.l.google.com:19302" }, new { urls = "stun:stun.cloudflare.com:3478" } } };
+        _peer = await (await bridge.ModuleAsync()).InvokeAsync<IJSObjectReference>("createPeer", _receiver, configuration, "dawntoll.control.v1");
         return _peer;
     }
 
@@ -86,6 +91,7 @@ public sealed class BrowserPeerTransport(BrowserBridge bridge) : IPeerTransport
             if (_snapshot.Gathering == "complete") _gathered.TrySetResult();
             await _gathered.Task.WaitAsync(TimeSpan.FromSeconds(30));
             ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_failed) throw new ConnectionException("TRANSPORT_FAILED", "Транспорт завершился с ошибкой во время создания ссылки. Создайте новое приглашение.");
             var result = await peer.InvokeAsync<SessionDescription>("description");
             if (!result.Sdp.Contains("a=candidate:", StringComparison.Ordinal)) throw new ConnectionException("ICE_NO_CANDIDATES", "Браузер не предоставил ни одного сетевого адреса. Проверьте ограничения WebRTC.");
             Report("addresses-ready");

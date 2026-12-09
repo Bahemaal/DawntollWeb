@@ -12,11 +12,9 @@ public partial class App
     [Inject] private NavigationManager Navigation { get; set; } = null!;
     private IJSObjectReference? _locationWatcher;
     private DotNetObjectReference<App>? _receiver;
-    private bool _renderQr;
     private bool _scrollMessages;
     private bool _disposed;
     private string? _pendingLocation;
-    private int _outputVersion;
     private readonly Queue<string> _diagnostics = [];
 
     private bool HostRole { get; set; } = true;
@@ -40,10 +38,7 @@ public partial class App
     private bool NoticeError { get; set; }
     private string MessageText { get; set; } = "";
     private List<ChatMessage> Messages { get; } = [];
-    private bool QrReady { get; set; }
-    private string QrStatus { get; set; } = "";
     private ElementReference OutputElement;
-    private ElementReference QrElement;
     private ElementReference MessagesElement;
     private string DiagnosticText => _diagnostics.Count == 0 ? "События соединения появятся здесь. Адреса и содержимое ссылок не записываются." : string.Join('\n', _diagnostics);
     private string StatusLabel => Phase switch
@@ -77,20 +72,7 @@ public partial class App
             }
             catch (Exception error) { SetNotice(FormatError(error), true); Supported = false; }
             StateHasChanged();
-        }
-        if (_renderQr && ShowOutput)
-        {
-            _renderQr = false;
-            var version = _outputVersion;
-            try
-            {
-                await (await Browser.ModuleAsync()).InvokeVoidAsync("renderQr", QrElement, SignalOutput);
-                if (version != _outputVersion) return;
-                QrReady = true;
-                QrStatus = "Откройте камерой телефона";
-            }
-            catch (JSException) { if (version == _outputVersion) QrStatus = "QR недоступен. Скопируйте ссылку."; }
-            StateHasChanged();
+            return;
         }
         if (_scrollMessages)
         {
@@ -154,7 +136,6 @@ public partial class App
     {
         await Session.ResetAsync();
         HostRole = host;
-        _outputVersion++;
         AnswerAccepted = false;
         ShowCreate = host;
         ShowExchange = !host;
@@ -185,10 +166,6 @@ public partial class App
     {
         SignalOutput = SignalCodec.Link(token, Navigation.Uri);
         ShowOutput = ShowReset = true;
-        _outputVersion++;
-        QrReady = false;
-        QrStatus = "Подготавливаем QR...";
-        _renderQr = true;
     }
 
     private Task HostAsync() => RunAsync(async () =>

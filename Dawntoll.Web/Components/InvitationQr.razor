@@ -1,0 +1,45 @@
+@using System.Text
+@using QRCoder
+
+@if (_path != null)
+{
+    <svg id="qr" class="qr-code" viewBox="0 0 @_size @_size" shape-rendering="crispEdges" role="img" aria-label="QR-код ссылки"><rect width="100%" height="100%" /><path d="@_path" /></svg>
+    <span id="qr-status">Откройте камерой телефона</span>
+}
+else
+{
+    <span id="qr-status">QR недоступен. Скопируйте ссылку.</span>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Value { get; set; } = "";
+    private string? _previous;
+    private string? _path;
+    private int _size;
+
+    protected override void OnParametersSet()
+    {
+        if (_previous == Value) return;
+        _previous = Value;
+        try
+        {
+            using var generator = new QRCodeGenerator();
+            using var data = generator.CreateQrCode(Value, QRCodeGenerator.ECCLevel.L);
+            _size = data.ModuleMatrix.Count;
+            var path = new StringBuilder();
+            for (var y = 0; y < _size; y++)
+            {
+                for (var x = 0; x < _size; x++)
+                {
+                    if (!data.ModuleMatrix[y][x]) continue;
+                    var start = x;
+                    while (x + 1 < _size && data.ModuleMatrix[y][x + 1]) x++;
+                    var length = x - start + 1;
+                    path.Append($"M{start} {y}h{length}v1h-{length}z");
+                }
+            }
+            _path = path.ToString();
+        }
+        catch (QRCoder.Exceptions.DataTooLongException) { _path = null; }
+    }
+}

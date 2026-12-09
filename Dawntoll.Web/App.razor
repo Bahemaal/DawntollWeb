@@ -31,7 +31,7 @@
           {
             <div id="outgoing" class="outgoing">
               <div><p id="output-label" class="eyebrow">@(HostRole ? "ВАШЕ ПРИГЛАШЕНИЕ" : "ВАШ ОТВЕТ ХОСТУ")</p><p id="output-hint">@(HostRole ? "Передайте гостю ссылку или QR-код." : "Хост должен вставить этот ответ у себя.")</p><textarea id="signal-output" @ref="OutputElement" readonly rows="2" aria-label="Ссылка для обмена" spellcheck="false" value="@SignalOutput"></textarea><button id="copy" class="secondary" @onclick="CopyAsync">@(HostRole ? "Скопировать приглашение" : "Скопировать ответ")</button></div>
-              <div class="qr-wrap"><canvas id="qr" @ref="QrElement" hidden="@(!QrReady)" aria-label="QR-код ссылки"></canvas><span id="qr-status">@QrStatus</span></div>
+              <div class="qr-wrap"><InvitationQr Value="@SignalOutput" /></div>
             </div>
           }
           <p id="notice" class="notice @(NoticeError ? "error" : "")" role="status" aria-live="polite">@Notice</p>

@@ -124,7 +124,9 @@ textarea[readonly] { min-block-size: 5rem; overflow-wrap: anywhere; }
 .outgoing .eyebrow { margin-block-end: .5rem; font-size: .6875rem; }
 .outgoing p:not(.eyebrow) { font-size: .875rem; line-height: 1.6; color: var(--muted); }
 .qr-wrap { flex: 1 1 13.75rem; min-inline-size: 0; text-align: center; }
-.qr-wrap canvas { display: block; inline-size: min(100%, 16rem); block-size: auto; margin-inline: auto; }
+.qr-code { display: block; inline-size: min(100%, 16rem); block-size: auto; margin-inline: auto; }
+.qr-code rect { fill: var(--white); }
+.qr-code path { fill: var(--ink); }
 .qr-wrap span { display: block; color: var(--muted); font-size: .75rem; margin-block-start: .5rem; }
 .notice { font-size: .875rem; line-height: 1.6; color: var(--muted); overflow-wrap: anywhere; }
 .notice:empty { display: none; }
