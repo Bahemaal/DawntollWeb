@@ -73,3 +73,9 @@ export function watchInput(receiver) {
   }};
 }
 
+export function checkpoint(action, value) {
+  const key = 'dawntoll:' + new URL('.', document.baseURI).pathname + ':crew';
+  if (action === 'read') return sessionStorage.getItem(key);
+  if (action === 'write') sessionStorage.setItem(key, value);
+  if (action === 'clear') sessionStorage.removeItem(key);
+}

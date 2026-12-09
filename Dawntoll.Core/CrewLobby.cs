@@ -4,7 +4,7 @@ namespace Dawntoll.Core;
 
 public sealed record CrewMember(int Name, bool Gamepad);
 public sealed record SeatDescription(Guid Seat, string Sdp);
-public sealed record CrewSignal(bool Shared, int Capacity, Guid Attempt, SeatDescription[] Seats);
+public sealed record CrewSignal(bool Shared, int Capacity, Guid Attempt, SeatDescription[] Seats, int ReturnName = 0);
 public sealed record CrewPacket(string Kind, int Name = 0, bool Gamepad = false, CrewMember[]? Members = null, string? Text = null, string? Id = null, WorldFrame? Frame = null, WorldDelta? Delta = null, PlayerOrder? Order = null);
 
 public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IAsyncDisposable
@@ -13,8 +13,12 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
     {
         public IPeerTransport Transport { get; } = transport;
         public Guid Attempt { get; set; }
+        public int ReturnName { get; set; }
         public int Name { get; set; }
         public bool Admitted { get; set; }
+        public string? Ping { get; set; }
+        public long SentAt { get; set; }
+        public bool Interrupted { get; set; }
     }
 
     private readonly Dictionary<Guid, Seat> _seats = [];
@@ -31,8 +35,8 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
     public bool Shared { get; private set; }
     public int Capacity { get; private set; }
     public bool Started { get; private set; }
-    public bool CanInvite => _host && !Started && _seats.Count < Capacity - 1;
-    public bool CanAccept => _host && !Started && _seats.Values.Any(s => s.Attempt == Guid.Empty);
+    public bool CanInvite => _host && !Started && _passes.Count + _seats.Values.Count(s => !s.Admitted && s.ReturnName == 0) < Capacity - 1;
+    public bool CanAccept => _host && _seats.Values.Any(s => s.Attempt == Guid.Empty && (!Started || s.ReturnName != 0));
     public event Action<string>? StateChanged;
     public event Action<ChatMessage>? MessageReceived;
     public event Action<ConnectionFailure>? Failed;
@@ -94,7 +98,8 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
         CrewSignal? signal;
         try { signal = JsonSerializer.Deserialize(envelope.Sdp, WireJsonContext.Default.CrewSignal); }
         catch (JsonException) { signal = null; }
-        if (signal == null || signal.Capacity is < 2 or > 6 || signal.Seats == null || signal.Seats.Length != (signal.Shared ? signal.Capacity - 1 : 1)
+        if (signal == null || signal.Capacity is < 2 or > 6 || signal.Seats == null || signal.Seats.Length != (signal.Shared && signal.ReturnName == 0 ? signal.Capacity - 1 : 1)
+            || (signal.ReturnName != 0 && !Callsign.IsValid(signal.ReturnName))
             || signal.Seats.Any(s => s == null || s.Seat == Guid.Empty || string.IsNullOrEmpty(s.Sdp))
             || signal.Seats.Select(s => s.Seat).Distinct().Count() != signal.Seats.Length
             || (signal.Attempt == Guid.Empty) != (envelope.Type == "offer"))
@@ -102,12 +107,19 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
         return signal;
     }
 
-    public async Task<string> JoinAsync(string input)
+    public async Task<string> JoinAsync(string input, CrewCheckpoint? saved = null)
     {
         var envelope = SignalCodec.Decode(input, "offer");
         var offer = Read(envelope);
         await ResetAsync();
         _crew = Guid.Parse(envelope.SessionId);
+        if (offer.ReturnName != 0)
+        {
+            if (saved == null || saved.Host || saved.Crew != _crew || saved.Name != offer.ReturnName)
+                throw Error("RETURN_MISMATCH", "Для этого места нужны данные прежней гостевой вкладки.");
+            _returning = saved;
+            LocalName = Callsign.Get(saved.Name);
+        }
         RemoteName = Callsign.Get(envelope.CallsignId);
         Shared = offer.Shared;
         Capacity = offer.Capacity;
@@ -126,13 +138,13 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
         var answer = Read(envelope);
         if (!_host || envelope.SessionId != _crew.ToString() || answer.Shared != Shared || answer.Capacity != Capacity)
             throw Error("SESSION_MISMATCH", "Ответ другого экипажа или режима приглашений.");
-        if (Started) throw Error("GAME_STARTED", "Игра уже началась.");
+        if (Started && answer.ReturnName == 0) throw Error("GAME_STARTED", "Игра уже началась.");
         if (_seats.Values.Any(s => s.Attempt == answer.Attempt)) throw Error("ANSWER_ALREADY_ACCEPTED", "Этот ответ уже принят.");
-        var target = answer.Seats.FirstOrDefault(s => _seats.TryGetValue(s.Seat, out var seat) && seat.Attempt == Guid.Empty);
+        var target = answer.Seats.FirstOrDefault(s => _seats.TryGetValue(s.Seat, out var seat) && seat.Attempt == Guid.Empty && seat.ReturnName == answer.ReturnName);
         if (target == null) throw Error("SEAT_UNAVAILABLE", "Все места этого приглашения заняты или закрыты.");
         var selected = _seats[target.Seat];
-        var occupied = _seats.Values.Select(s => s.Name).Append(LocalName.Id).ToHashSet();
-        selected.Name = occupied.Contains(envelope.CallsignId) ? Callsign.Choose(occupied).Id : envelope.CallsignId;
+        var occupied = _seats.Values.Select(s => s.Name).Append(LocalName.Id).Concat(_passes.Keys).ToHashSet();
+        selected.Name = selected.ReturnName != 0 ? selected.ReturnName : occupied.Contains(envelope.CallsignId) ? Callsign.Choose(occupied).Id : envelope.CallsignId;
         selected.Attempt = answer.Attempt;
         try { await selected.Transport.AcceptAsync(new("answer", target.Sdp)); }
         catch { await RemoveAsync(target.Seat); throw; }
@@ -141,10 +153,19 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
 
     private async Task AdmitAsync(Seat seat)
     {
-        if (Started || seat.Attempt == Guid.Empty) return;
+        if (seat.Attempt == Guid.Empty) return;
+        if (seat.ReturnName != 0) { await SendPacketAsync(seat, new("prove")); return; }
+        if (Started) return;
+        _passes[seat.Name] = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+        await WelcomeAsync(seat);
+    }
+
+    private async Task WelcomeAsync(Seat seat)
+    {
         seat.Admitted = true;
         _members[seat.Name] = new(seat.Name, false);
-        await SendPacketAsync(seat, new("welcome", seat.Name));
+        await SendPacketAsync(seat, new("welcome", seat.Name, Text: _passes[seat.Name]));
+        CheckpointChanged?.Invoke();
         await PublishRosterAsync();
         await PublishChatAsync(0, $"{Callsign.Get(seat.Name).Name} в экипаже");
         StateChanged?.Invoke("connected");
@@ -157,8 +178,25 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
         try { packet = JsonSerializer.Deserialize(data, WireJsonContext.Default.CrewPacket); }
         catch (JsonException) { return; }
         if (packet == null) return;
+        if (seat.Admitted && packet.Kind == "ping")
+        {
+            await SendPacketAsync(seat, new("pong", Id: packet.Id));
+            return;
+        }
+        if (seat.Admitted && packet.Kind == "pong" && packet.Id == seat.Ping)
+        {
+            seat.Ping = null;
+            if (seat.Interrupted)
+            {
+                seat.Interrupted = false;
+                StateChanged?.Invoke("connected");
+            }
+            return;
+        }
         if (_host)
         {
+            if (!seat.Admitted && seat.ReturnName != 0 && packet.Kind == "proof")
+                await CompleteReturnAsync(seat, packet.Text);
             if (!seat.Admitted) return;
             if (packet.Kind == "order" && packet.Order != null) Game?.Input(seat.Name, packet.Order);
             if (packet.Kind == "snapshot" && Game != null) await SendPacketAsync(seat, new("world", Frame: Game.State));
@@ -166,9 +204,13 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
             if (packet.Kind == "chat" && ValidText(packet.Text)) await PublishChatAsync(seat.Name, packet.Text!);
             return;
         }
+        if (packet.Kind == "prove" && _returning != null) await SendPacketAsync(seat, new("proof", Text: _returning.Passes[0].Secret));
+        if (packet.Kind == "denied") Failed?.Invoke(new("RETURN_DENIED", "Хост отклонил данные возврата."));
         if (packet.Kind == "welcome" && _uplink == null && Callsign.IsValid(packet.Name))
         {
+            _guestPass = packet.Text;
             LocalName = Callsign.Get(packet.Name);
+            CheckpointChanged?.Invoke();
             _uplink = seat;
             seat.Admitted = true;
             foreach (var id in _seats.Where(p => p.Value != seat).Select(p => p.Key).ToArray()) await RemoveAsync(id);
@@ -187,6 +229,7 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
         {
             Game = new(packet.Frame);
             Started = true;
+            CheckpointChanged?.Invoke();
             Changed?.Invoke();
         }
         if (packet.Kind == "delta" && packet.Delta != null && Game != null)
@@ -239,8 +282,31 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
         Started = true;
         foreach (var id in _seats.Where(pair => !pair.Value.Admitted).Select(pair => pair.Key).ToArray()) await RemoveAsync(id);
         Game = new(_members.Keys, Random.Shared.Next());
+        CheckpointChanged?.Invoke();
         await BroadcastAsync(new("world", Frame: Game.State));
         Changed?.Invoke();
+    }
+
+    public async Task ProbeAsync()
+    {
+        foreach (var pair in _seats.ToArray())
+        {
+            var seat = pair.Value;
+            if (!seat.Admitted) continue;
+            var now = Environment.TickCount64;
+            if (seat.Ping != null && now - seat.SentAt > 9000 && !seat.Interrupted)
+            {
+                seat.Interrupted = true;
+                Failed?.Invoke(new("PEER_UNRESPONSIVE", $"Нет ответа от {Callsign.Get(_host ? seat.Name : RemoteName!.Id).Name}. Ждём восстановления."));
+                if (!_host) StateChanged?.Invoke("disconnected");
+            }
+            if (seat.Ping == null) { seat.Ping = Guid.NewGuid().ToString("N"); seat.SentAt = now; }
+            if (seat.Transport.IsOpen)
+            {
+                try { await SendPacketAsync(seat, new("ping", Id: seat.Ping)); }
+                catch (ConnectionException failure) { Diagnostic?.Invoke(failure.Code); }
+            }
+        }
     }
 
     private async Task LostAsync(Guid id, Seat seat, ConnectionFailure failure)
@@ -258,6 +324,9 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
     }
     public async Task ResetAsync()
     {
+        _guestPass = null;
+        _returning = null;
+        _passes.Clear();
         _crew = Guid.Empty;
         _uplink = null;
         _members.Clear();

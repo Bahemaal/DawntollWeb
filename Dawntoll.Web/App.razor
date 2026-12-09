@@ -21,7 +21,21 @@
             @if (Shared) { <p>В некоторых домашних и мобильных сетях общая ссылка может не сработать. Для разных сетей надёжнее персональные ссылки.</p> }
           }
           @if (HostRole && (ShowCreate || (Session.CanInvite && !Shared))) { <button id="create" class="primary wide" disabled="@ControlsLocked" @onclick="HostAsync">@(Session.Active ? "Пригласить ещё гостя" : "Создать экипаж")</button> }
-          @if (ShowExchange && !Session.Started)
+          @if (_saved != null && !Session.Active && !_returnPrompt)
+          {
+            <button class="secondary" id="resume" @onclick="ResumeAsync">@(_saved.Host ? "Восстановить экипаж" : $"Попробовать вернуться в экипаж к {Callsign.Get(_saved.Captain).Dative} как {Callsign.Get(_saved.Name).Name}")</button>
+          }
+          @if (_returnPrompt)
+          {
+            <label for="return-link">Приглашение для возврата</label>
+            <textarea id="return-link" @bind="SignalInput" @bind:event="oninput"></textarea>
+            <button class="secondary" @onclick="() => ImportAsync(SignalInput)">Вернуться</button>
+          }
+          @foreach (var name in Session.Missing)
+          {
+            <button class="secondary" @onclick="() => InviteBackAsync(name)">Пригласить обратно: @Callsign.Get(name).Name</button>
+          }
+          @if (ShowExchange && (!Session.Started || _returnOffer))
           {
             <form id="exchange" @onsubmit="ApplyAsync" @onsubmit:preventDefault>
               <label id="input-label" for="signal-input">@(HostRole ? "Ответ гостя" : "Приглашение хоста")</label>
@@ -30,7 +44,7 @@
               <button id="apply" class="primary wide" type="submit" disabled="@(ControlsLocked || !SignalValid )">@(HostRole ? "Подключить гостя" : "Создать ответ")</button>
             </form>
           }
-          @if (ShowOutput && !Session.Started)
+          @if (ShowOutput && (!Session.Started || _returnOffer))
           {
             <div id="outgoing" class="outgoing">
               <div><p id="output-label" class="eyebrow">@(HostRole ? "ВАШЕ ПРИГЛАШЕНИЕ" : "ВАШ ОТВЕТ ХОСТУ")</p><p id="output-hint">@(HostRole ? "Передайте гостю ссылку или QR-код." : "Хост должен вставить этот ответ у себя.")</p><textarea id="signal-output" @ref="OutputElement" readonly rows="2" aria-label="Ссылка для обмена" spellcheck="false" value="@SignalOutput"></textarea><button id="copy" class="secondary" @onclick="CopyAsync">@(HostRole ? "Скопировать приглашение" : "Скопировать ответ")</button></div>
@@ -40,7 +54,7 @@
           @if (HostRole && Session.Active && !Session.Started) { <button id="start-game" class="secondary" @onclick="Session.StartAsync">Начать игру</button> }
           @if (Session.Started) { <p>Игра началась</p> }
           <p id="notice" class="notice @(NoticeError ? "error" : "")" role="status" aria-live="polite">@Notice</p>
-          @if (ShowReset) { <button id="reset" class="text-button" disabled="@ControlsLocked" @onclick="() => SelectRoleAsync(HostRole)">Сбросить соединение</button> }
+          @if (ShowReset) { <button id="reset" class="text-button" disabled="@ControlsLocked" @onclick="LeaveAsync">Выйти из экипажа</button> }
           <details><summary>Диагностика соединения</summary><pre id="diagnostics">@DiagnosticText</pre></details>
           <details><summary>Как это работает</summary><p>Хост отправляет приглашение. Гость открывает его и автоматически получает ответ. Хост вставляет ответ в исходную вкладку - открывается прямой зашифрованный канал.</p><p>Нужен современный браузер и HTTPS. Публичный STUN помогает найти сетевой адрес. При строгом NAT, VPN или блокировке UDP связь может не установиться. Ретранслятора TURN нет.</p><p>Приглашение помечено #invite=, ответ - #answer=. Передавайте ссылки только своему попутчику. После перезагрузки нужен новый обмен.</p></details>
         </section>

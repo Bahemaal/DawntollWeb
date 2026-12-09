@@ -17,6 +17,76 @@ public partial class App
     private string InvitationMode { get; set; } = "personal";
     private bool Shared => InvitationMode == "shared";
     private DotNetObjectReference<App>? _receiver;
+    private CrewCheckpoint? _saved;
+    private bool _returnPrompt;
+    private bool _returnOffer;
+    private readonly CancellationTokenSource _stop = new();
+    private Task? _maintenance;
+
+    private async Task SaveAsync()
+    {
+        if (_disposed) return;
+        try
+        {
+            var json = Session.Save();
+            if (json == null) return;
+            await (await Browser.ModuleAsync()).InvokeVoidAsync("checkpoint", "write", json);
+            _saved = CrewLobby.Load(json);
+        }
+        catch (JSException) { SetNotice("Не удалось сохранить контрольную точку во вкладке.", true); }
+    }
+
+    private void OnCheckpoint() => _ = InvokeAsync(SaveAsync);
+
+    private async Task MaintainAsync(CancellationToken cancellation)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(3));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellation))
+            {
+                await Session.ProbeAsync();
+                if (Session.Started) await SaveAsync();
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private async Task ResumeAsync()
+    {
+        if (_saved == null) return;
+        if (_saved.Host)
+        {
+            Session.RestoreHost(_saved);
+            HostRole = true;
+            Capacity = _saved.Capacity;
+            InvitationMode = _saved.Shared ? "shared" : "personal";
+            ShowCreate = false;
+            ShowReset = true;
+            SetNotice("Экипаж восстановлен. Передайте прежним участникам приглашения для возврата.");
+        }
+        else
+        {
+            _returnPrompt = true;
+            SetNotice("Получите у хоста приглашение для возврата. Вставьте его в этой вкладке.");
+        }
+    }
+
+    private Task InviteBackAsync(int name) => RunAsync(async () =>
+    {
+        ShowLink(await Session.ReturnInviteAsync(name));
+        _returnOffer = ShowExchange = true;
+        SetNotice($"Отправьте приглашение для возврата игроку {Callsign.Get(name).Name}.");
+    });
+
+    private async Task LeaveAsync()
+    {
+        await (await Browser.ModuleAsync()).InvokeVoidAsync("checkpoint", "clear");
+        _saved = null;
+        _returnPrompt = _returnOffer = false;
+        await SelectRoleAsync(true);
+    }
+
     private bool _scrollMessages;
     private bool _disposed;
     private string? _pendingLocation;
@@ -54,6 +124,7 @@ public partial class App
     {
         Session.StateChanged += OnState;
         Session.Changed += OnCrewChanged;
+        Session.CheckpointChanged += OnCheckpoint;
         Session.MessageReceived += OnMessage;
         Session.Failed += OnFailure;
         Session.Diagnostic += OnDiagnostic;
@@ -73,6 +144,9 @@ public partial class App
                     _receiver = DotNetObjectReference.Create(this);
                     _inputWatcher = await module.InvokeAsync<IJSObjectReference>("watchInput", _receiver);
                     _locationWatcher = await module.InvokeAsync<IJSObjectReference>("watchLocation", _receiver);
+                    try { _saved = CrewLobby.Load(await module.InvokeAsync<string?>("checkpoint", "read")); }
+                    catch (JSException) { SetNotice("Хранилище вкладки недоступно.", true); }
+                    _maintenance = MaintainAsync(_stop.Token);
                     await ImportAsync(Navigation.Uri);
                 }
             }
@@ -116,7 +190,7 @@ public partial class App
     {
         if (_disposed) return;
         Phase = state;
-        if (Connected) _ = ReportInputAsync();
+
         if (Connected) { ShowExchange = HostRole && Session.CanAccept; ShowOutput = HostRole && Session.Shared && Session.CanAccept; SetNotice("Попутчик на связи. Проверьте канал сообщением."); }
         if (state == "disconnected") SetNotice("Связь прервана. Ожидаем восстановления канала.");
         if (state == "closed") SetNotice("Браузер закрыл соединение. Для нового соединения сбросьте сессию.");
@@ -193,7 +267,11 @@ public partial class App
 
     private Task HostAsync() => RunAsync(async () =>
     {
-        if (!Session.Active) Session.Create(Capacity, Shared);
+        if (!Session.Active)
+        {
+            Session.Create(Capacity, Shared);
+            await SaveAsync();
+        }
         ShowLink(await Session.InviteAsync());
         ShowCreate = false;
         ShowExchange = true;
@@ -202,7 +280,8 @@ public partial class App
 
     private async Task CreateAnswerAsync(string input)
     {
-        ShowLink(await Session.JoinAsync(input));
+        ShowLink(await Session.JoinAsync(input, _saved));
+        _returnPrompt = false;
         ShowExchange = false;
         SetNotice("Ответ готов. Отправьте его хосту и оставьте эту вкладку открытой.");
     }
@@ -264,6 +343,10 @@ public partial class App
     public async ValueTask DisposeAsync()
     {
         _disposed = true;
+        _stop.Cancel();
+        if (_maintenance != null) await _maintenance;
+        _stop.Dispose();
+        Session.CheckpointChanged -= OnCheckpoint;
         Session.StateChanged -= OnState;
         Session.Changed -= OnCrewChanged;
         if (_inputWatcher != null)
