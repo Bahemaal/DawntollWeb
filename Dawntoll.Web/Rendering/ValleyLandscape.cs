@@ -6,19 +6,19 @@ namespace Dawntoll.Web.Rendering;
 
 public sealed partial class ValleyRenderer
 {
-    private byte[] Terrain()
+    private byte[] Terrain(Random random)
     {
         var terrain = new List<float>(ValleyMap.Cells * ValleyMap.Cells * 42);
         Vector3 Corner(int x, int z) => new((x * ValleyMap.Cell - ValleyMap.Limit) * .01f,
             map.Corner(x, z) * .01f, (z * ValleyMap.Cell - ValleyMap.Limit) * .01f);
-        void Triangle(Vector3 a, Vector3 b, Vector3 c, int x, int z)
+        void Triangle(Vector3 a, Vector3 b, Vector3 c, int x, int z, Vector3? tint = null)
         {
             var normal = Vector3.Normalize(Vector3.Cross(c - a, b - a));
             var height = (a.Y + b.Y + c.Y) / 3;
             var shade = .81f + .19f * Vector3.Dot(normal, Vector3.Normalize(new Vector3(-.5f, .8f, -.3f)));
             var grass = Vector3.Lerp(new(.33f,.43f,.31f), new(.54f,.56f,.36f), .5f + .5f * MathF.Sin(x * .48f + z * .15f));
             var rock = Vector3.Lerp(grass, new(.48f,.49f,.45f), Math.Clamp(height / 16 + (1 - normal.Y) * 1.9f, 0, 1));
-            var color = Vector3.Lerp(rock, new(.86f,.86f,.78f), Math.Clamp((height - 15) / 6, 0, 1));
+            var color = tint ?? Vector3.Lerp(rock, new(.86f,.86f,.78f), Math.Clamp((height - 15) / 6, 0, 1));
             foreach (var vertex in new[] {a,b,c})
                 terrain.AddRange([vertex.X,vertex.Y,vertex.Z,shade,color.X,color.Y,color.Z]);
         }
@@ -32,21 +32,41 @@ public sealed partial class ValleyRenderer
             Triangle(a,b,c,x,z);
             Triangle(b,d,c,x,z);
         }
+        const int steps = 48;
+        var crests = new Vector3[steps];
+        for (var i = 0; i < steps; i++)
+        {
+            var angle = i * MathF.Tau / steps;
+            var radius = random.Next(105,135);
+            var saddle = Math.Clamp((MathF.Abs(MathF.Sin(angle))-.05f)*2.8f,0,1);
+            crests[i] = new Vector3(radius*MathF.Sin(angle),3+saddle*random.Next(13,38),radius*MathF.Cos(angle));
+        }
+        for (var layer=0;layer<2;layer++)
+        {
+            Vector3 Ridge(int i)
+            {
+                var point = crests[i%steps];
+                var before = crests[(i+steps-1)%steps];
+                return new(point.X*(1+layer*.4f),point.Y*.7f+before.Y*.3f+layer*5,point.Z*(1+layer*.4f));
+            }
+            var tint = layer==0 ? new Vector3(.43f,.43f,.51f) : new(.56f,.48f,.54f);
+            for (var i=0;i<steps;i++)
+            {
+                var a=Ridge(i);
+                var b=Ridge(i+1);
+                var lowA=new Vector3(a.X*.84f,-1,a.Z*.84f);
+                var lowB=new Vector3(b.X*.84f,-1,b.Z*.84f);
+                Triangle(lowA,a,b,i,0,tint);
+                Triangle(lowA,b,lowB,i,0,tint);
+            }
+        }
         return MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(terrain)).ToArray();
     }
 
-    private byte[] Scenery(int seed)
+    private byte[] Scenery(Random random)
     {
         _instances.Clear();
-        var random = new Random(seed ^ 0x7d13);
         Box(new(0,-.55f,0), new(190,.5f,190), new(.35f,.4f,.35f));
-        for (var i = 0; i < 48; i++)
-        {
-            var angle = i * MathF.Tau / 48;
-            var radius = random.Next(105,135);
-            var height = random.Next(13,38);
-            Box(new(radius*MathF.Sin(angle),height*.5f,radius*MathF.Cos(angle)),new(18,height*.5f,16),new(.43f,.47f,.49f),angle,.05f);
-        }
         Box(new(0,.01f,0),new(1.42f,.035f,64),new(.40f,.38f,.34f));
         for (var z = -64; z <= 64; z++) Box(new(0,.075f,z),new(1.14f,.055f,.14f),Timber);
         foreach (var x in new[] {-.73f,.73f}) Box(new(x,.16f,0),new(.055f,.05f,64),Iron);
