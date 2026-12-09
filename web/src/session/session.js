@@ -1,6 +1,7 @@
 import { PeerTransport } from '../network/peer-transport.js';
 import { encodeSignal, decodeSignal } from '../network/signaling.js';
 import { createMessage, parseMessage } from './chat-protocol.js';
+import { ConnectionError } from '../network/connection-error.js';
 
 export class Session extends EventTarget {
   #createTransport;
@@ -21,6 +22,9 @@ export class Session extends EventTarget {
     this.#id = id;
     const transport = this.#createTransport();
     this.#transport = transport;
+    for (const type of ['failure', 'diagnostic']) transport.addEventListener(type, event => {
+      if (transport === this.#transport) this.#emit(type, event.detail);
+    });
     transport.addEventListener('state', event => {
       if (transport !== this.#transport) return;
       if (event.detail === 'connected' && !transport.isOpen) return;
@@ -53,14 +57,15 @@ export class Session extends EventTarget {
     return token;
   }
   async join(input) {
-    const signal = await decodeSignal(input);
-    if (signal.type !== 'offer') throw new Error('Гостю нужно приглашение хоста, а не ответ.');
+    const signal = await decodeSignal(input, 'offer');
     this.#start('guest', signal.sessionId);
     return encodeSignal(await this.#transport.answer({ type: signal.type, sdp: signal.sdp }), this.#id);
   }
   async accept(input) {
-    const signal = await decodeSignal(input);
-    if (this.#role !== 'host' || this.#accepted || signal.type !== 'answer' || signal.sessionId !== this.#id) throw new Error('Нужен ответ гостя для текущего приглашения.');
+    const signal = await decodeSignal(input, 'answer');
+    if (this.#role !== 'host' || !this.#transport) throw new ConnectionError('SESSION_NOT_HOST', 'Ответ нужно вставить в исходную вкладку хоста с открытым приглашением.');
+    if (this.#accepted) throw new ConnectionError('ANSWER_ALREADY_ACCEPTED', 'Ответ уже принят. Для другого гостя сбросьте сессию и создайте новое приглашение.');
+    if (signal.sessionId !== this.#id) throw new ConnectionError('SESSION_MISMATCH', 'Этот ответ относится к другому приглашению. Попросите гостя открыть текущее приглашение и создать новый ответ.');
     await this.#transport.accept({ type: signal.type, sdp: signal.sdp });
     this.#accepted = true;
     if (!this.#ready) this.#emit('state', 'connecting');
