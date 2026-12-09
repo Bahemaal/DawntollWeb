@@ -19,6 +19,15 @@ public sealed partial class ValleyRenderer
         }
         switch (kind)
         {
+            case ItemKind.WallSection:
+                var bounds = map.Repairs[variant-WorldInventory.RackItemCount].Bounds;
+                var half = Math.Max(bounds.Right-bounds.Left,bounds.Front-bounds.Back)*.005f;
+                var board = WallRepair.Height/600f;
+                for (var i=0;i<3;i++)
+                    Piece(0,(2*i+1)*board,0,half,board-.002f,.041f,Timber*(.84f+.08f*i),material:Surface.Timber);
+                foreach (var side in new[]{-1,1})
+                    Piece(side*half*.72f,3*board,.05f,.036f,3*board,.009f,Timber,material:Surface.Timber);
+                break;
             case ItemKind.Wrench:
                 Piece(0,.15f,0,.028f,.23f,.017f,steel);
                 Piece(0,.045f,0,.034f,.115f,.023f,grip);

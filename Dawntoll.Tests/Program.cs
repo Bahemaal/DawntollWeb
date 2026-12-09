@@ -361,6 +361,64 @@ Check("rail bends and damaged wall and roof bays reproduce from the world seed",
     Assert(a.Shelters.Any(s=>s.Shell.Panels.Any(p=>p.Sill==0)));
     Assert(!a.FreightCar.Shell.Panels.SequenceEqual(c.FreightCar.Shell.Panels));
     Assert(a.Shelters.Any(s=>Math.Abs(s.Center.Z)>6400));
+    foreach (var site in a.Shelters.Where(s=>!s.IsRailcar))
+    {
+        Assert(site.Walls.Length*2 < site.Shell.Panels.Length);
+        foreach (var panel in site.Shell.Panels)
+        foreach (var other in site.Shell.Panels.Where(p=>p!=panel))
+            Assert(!panel.Bounds.Overlaps(other.Bounds));
+        foreach (var roof in site.Shell.Roof)
+        {
+            Assert(site.RoofUnderside(roof,roof.Bounds.Left)>=site.WallHeight && site.RoofUnderside(roof,roof.Bounds.Right)>=site.WallHeight);
+            Assert(site.Shell.Panels.Any(p=>p.Crown>0 && p.Bounds.Overlaps(roof.Bounds)));
+        }
+    }
+});
+
+Check("old saves keep casualties, inventory and time while adding surviving wall sections", () =>
+{
+    var game = new RailwayGame([1],17);
+    var old = game.State with { Tick=782, Walkers=game.State.Walkers.Take(14).ToArray(),
+        Supplies=game.State.Supplies.Take(WorldInventory.RackItemCount).ToArray() };
+    old.Walkers[0]=old.Walkers[0] with { Health=0 };
+    old.Supplies[10]=old.Supplies[10] with { Available=false,Carrier=1 };
+    var save = new CrewCheckpoint("0.1.5",Guid.NewGuid(),true,1,1,false,1,true,[],old);
+    var migrated = CrewLobby.Load(save.ToJson())!;
+    var frame = migrated.World!;
+    Assert(frame.Tick==782 && frame.Walkers.Length==32 && frame.Walkers.Take(14).SequenceEqual(old.Walkers));
+    Assert(frame.Supplies.Take(12).SequenceEqual(old.Supplies) && frame.Supplies.Count(s=>s.Kind==ItemKind.WallSection)==10);
+    Assert(CrewLobby.Load(migrated.ToJson())!.World!.Supplies.SequenceEqual(frame.Supplies));
+});
+
+Check("only a wrench installs local salvage once and replicas restore the same solid wall", () =>
+{
+    var game = new RailwayGame([1],23);
+    var repair = game.Map.Repairs[0];
+    var player = game.State.Players[0] with { Position=repair.Fallen };
+    var items = game.State.Supplies.ToArray();
+    var count = 0;
+    Assert(!WorldInventory.ApplyHeld(game.Map,player,items,ref count));
+    WorldInventory.Handle(game.Map,player,items);
+    Assert(WorldInventory.Held(items,1)?.Id==repair.Id);
+    WorldInventory.Handle(game.Map,player,items);
+    Assert(items[repair.Id].Flight!=null);
+    items[repair.Id] = items[repair.Id] with { Position=repair.Fallen, Flight=null };
+    items[10] = items[10] with { Available=false, Carrier=1 };
+    Assert(WorldInventory.Nearby(game.Map,player,items,0).Kind==InteractionKind.Rebuild);
+    game = new(game.State with { Players=[player],Supplies=items });
+    var guest = new RailwayGame(game.State);
+    game.Input(1,new(0,0,0,false,true));
+    Assert(guest.Apply(game.Step()));
+    Assert(game.State.Supplies[repair.Id] is { FittedAt:1,Available:false } && game.State.Repaired==0);
+    var resumed = new RailwayGame(game.State);
+    foreach (var world in new[]{game,guest,resumed})
+    {
+        Assert(!world.Map.CanStand(repair.Socket,0));
+        Assert(world.Map.Repairs.Count(r=>r.Site.Walls.Contains(r.Bounds))==1);
+        Assert(WorldInventory.Nearby(world.Map,player,world.State.Supplies,0).Kind!=InteractionKind.Rebuild);
+    }
+    for (var i=0;i<WallRepair.Duration;i++) Assert(guest.Apply(game.Step()));
+    Assert(game.State.Supplies.SequenceEqual(guest.State.Supplies));
 });
 
 Check("previous backpack saves keep one part in hand and put surplus within reach", () =>
@@ -372,7 +430,7 @@ Check("previous backpack saves keep one part in hand and put surplus within reac
     var previous = new CrewCheckpoint("0.1.3", Guid.NewGuid(), true, 1, 1, false, 1, true, [],
         frame with { Repaired = 1, Supplies = parts, Players = [player] });
     var restored = CrewLobby.Load(previous.ToJson())!.World!;
-    Assert(restored.Seed == 23 && restored.Repaired == 1 && restored.Supplies.Length == 12);
+    Assert(restored.Seed == 23 && restored.Repaired == 1 && restored.Supplies.Length == WorldInventory.ItemCount);
     Assert(restored.Supplies.Count(s => s.Carrier == 1) == 1 && restored.Players[0].LegacyCargo == 0);
     Assert(restored.Supplies.Count(s => s.Available && s.Kind == ItemKind.Part && s.Position == player.Position) == 2);
     Assert(restored.Supplies.Count(s => !s.Available && s.Carrier == 0) == 1);
@@ -408,7 +466,7 @@ Check("all twelve items fit in the shared railcar rack and can be retrieved afte
     var one = new PlayerState(1,initial.Map.Rack);
     var items = initial.State.Supplies.ToArray();
     var repair = 0;
-    for (var i=0;i<items.Length;i++)
+    for (var i=0;i<WorldInventory.RackItemCount;i++)
     {
         var pickup = one with { Position = items[i].Position };
         WorldInventory.Handle(initial.Map,pickup,items);
@@ -420,7 +478,7 @@ Check("all twelve items fit in the shared railcar rack and can be retrieved afte
     var checkpoint = new CrewCheckpoint(SignalCodec.Version,Guid.NewGuid(),true,1,1,false,2,true,
         [new(2,new string('x',64))],snapshot);
     var reloaded = CrewLobby.Load(checkpoint.ToJson())!.World!;
-    Assert(reloaded.Supplies.Count(s => s.Stowed) == WorldInventory.ItemCount);
+    Assert(reloaded.Supplies.Count(s => s.Stowed) == WorldInventory.RackItemCount);
     var host = new RailwayGame(reloaded with { Players = [one,new(2,initial.Map.RackSlot(11))] });
     var guest = new RailwayGame(host.State);
     host.Input(2,new(0,0,0,true,false));

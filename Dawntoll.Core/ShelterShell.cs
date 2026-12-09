@@ -9,12 +9,12 @@ public sealed class ShelterShell
     public Footprint[] Walls { get; }
     public RoofBay[] Roof { get; }
 
-    public ShelterShell(int seed,Footprint bounds,IEnumerable<Footprint> sides)
+    public ShelterShell(int seed,Footprint bounds,IEnumerable<Footprint> sides,bool railcar)
     {
         var random = new Random(seed);
         var scarX = random.Next(bounds.Left,bounds.Right);
         var scarZ = random.Next(bounds.Back,bounds.Front);
-        var radius = random.Next(200,510);
+        var radius = Math.Max(bounds.Right-bounds.Left,bounds.Front-bounds.Back);
         float Wear(int x,int z)
         {
             var distance = Math.Sqrt((x-scarX)*(x-scarX)+(z-scarZ)*(z-scarZ));
@@ -38,7 +38,9 @@ public sealed class ShelterShell
                 panels.Add(new(panel,sill,crown,wear));
             }
         }
-        Panels = panels.ToArray();
+        var surviving = railcar ? .68 : .24 + random.NextDouble()*.22;
+        var lost = panels.OrderBy(p=>p.Wear).Skip(Math.Max(2,(int)(panels.Count*surviving))).Select(p=>p.Bounds).ToHashSet();
+        Panels = panels.Select(p=>lost.Contains(p.Bounds) ? p with { Sill=0,Crown=0 } : p).ToArray();
         Walls = Panels.Where(p=>p.Sill>0).Select(p=>p.Bounds).ToArray();
         var roof = new List<RoofBay>();
         var rows = Math.Max(2,(bounds.Front-bounds.Back)/79);
@@ -54,8 +56,9 @@ public sealed class ShelterShell
             if (wear>.89f) continue;
             var loss=(int)(Math.Max(0,wear-.43f)*(right-left));
             if (half==0) left+=loss; else right-=loss;
-            roof.Add(new(new(left,back,right,front),wear*wear*.34f));
+            roof.Add(new(new(left,back-(i==0 ? 18 : 0),right,front+(i==rows-1 ? 18 : 0)),wear*wear*.34f));
         }
-        Roof=roof.ToArray();
+        Roof=roof.Where(r=>Panels.Any(p=>p.Crown>0 && p.Bounds.Overlaps(r.Bounds)))
+            .OrderBy(r=>r.Sag).Take(Math.Max(1,(int)(rows*2*surviving))).ToArray();
     }
 }

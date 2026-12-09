@@ -11,7 +11,7 @@ public readonly record struct GroundPoint(int X, int Z)
 public sealed record PlayerState(int Id, GroundPoint Position, int Heading = 0, [property: JsonPropertyName("cargo"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int LegacyCargo = 0, int Health = 3, int LastHitTick = 0, int LastSwingTick = 0, int Lift = 0, int VerticalSpeed = 0);
 public sealed record Walker(int Id, GroundPoint Position, int Health, int Heading = 0);
 public sealed record ItemFlight(int Elevation, int SpeedX, int SpeedZ, int Rise);
-public sealed record Supply(int Id, GroundPoint Position, bool Available, ItemKind Kind = ItemKind.Part, int Carrier = 0, bool Stowed = false, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItemFlight? Flight = null);
+public sealed record Supply(int Id, GroundPoint Position, bool Available, ItemKind Kind = ItemKind.Part, int Carrier = 0, bool Stowed = false, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItemFlight? Flight = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int FittedAt = 0);
 public sealed record PlayerOrder(int Forward, int Side, int Heading, bool Use, bool Attack, bool Sprint = false, bool Drop = false, bool Jump = false);
 public sealed record WorldFrame(int Tick, int Repaired, bool Departed, PlayerState[] Players, Walker[] Walkers, Supply[] Supplies, int Seed = 0);
 public sealed record WorldDelta(int Tick, int Repaired, bool Departed, PlayerState[] Players, Walker[] Walkers, Supply[] Supplies, int[]? Checks);
@@ -53,6 +53,7 @@ public sealed class RailwayGame
             Walkers = frame.Walkers.Select(w => w with { Position = Map.ClearTrunk(w.Position) }).ToArray(),
             Supplies = frame.Supplies.Select(s => s.Available && !s.Stowed ? s with { Position = Map.ClearTrunk(s.Position) } : s).ToArray()
         };
+        SyncRepairs(State.Supplies);
     }
 
     public void Input(int id, PlayerOrder order)
@@ -92,7 +93,7 @@ public sealed class RailwayGame
             }
             player = player with { Position = position, Heading = order.Heading, Lift = lift, VerticalSpeed = lift == 0 ? 0 : verticalSpeed };
             if (order.Use || order.Drop) WorldInventory.Handle(Map,player,supplies,order.Drop);
-            else if (order.Attack && !WorldInventory.ApplyHeld(Map,player,supplies,ref repaired))
+            else if (order.Attack && !WorldInventory.ApplyHeld(Map,player,supplies,ref repaired,tick,players,walkers))
                 player = WorldInventory.Swing(Map,player,supplies,walkers,tick);
             if (order.Use || order.Drop || order.Attack || order.Jump)
                 _orders[player.Id] = order with { Use = false, Drop = false, Attack = false, Jump = false };
@@ -138,16 +139,29 @@ public sealed class RailwayGame
     }
 
     public static int[] Checks(WorldFrame frame) => frame.Supplies.GroupBy(s => s.Id / 4).OrderBy(g => g.Key)
-        .Select(group => group.Sum(s => (1 + s.Id) * ((s.Available ? 1 : 0) + 3 * s.Position.X + 7 * s.Position.Z + 13 * s.Carrier + 17 * (int)s.Kind + (s.Stowed ? 23 : 0) + (s.Flight is { } f ? 29*f.Elevation+31*f.SpeedX+37*f.SpeedZ+41*f.Rise : 0)))).ToArray();
+        .Select(group => unchecked((int)group.Sum(s => (1L + s.Id) * ((s.Available ? 1 : 0) + 3 * s.Position.X + 7 * s.Position.Z + 13 * s.Carrier + 17 * (int)s.Kind + (s.Stowed ? 23 : 0) + 43L*s.FittedAt + (s.Flight is { } f ? 29*f.Elevation+31*f.SpeedX+37*f.SpeedZ+41*f.Rise : 0))))).ToArray();
 
-    public void RepairRegions(Supply[] supplies) =>
+    private void SyncRepairs(Supply[] supplies)
+    {
+        foreach (var item in supplies.Where(s=>s.Kind==ItemKind.WallSection))
+        {
+            var repair = Map.Repairs[item.Id-WorldInventory.RackItemCount];
+            repair.Site.SetRepair(repair.Bounds,item.FittedAt>0);
+        }
+    }
+
+    public void RepairRegions(Supply[] supplies)
+    {
         State = State with { Supplies = Merge(State.Supplies, supplies, s => s.Id) };
+        SyncRepairs(supplies);
+    }
 
     public bool Apply(WorldDelta delta)
     {
         if (delta.Tick != State.Tick + 1) return false;
         State = new(delta.Tick, delta.Repaired, delta.Departed, Merge(State.Players, delta.Players, p => p.Id),
             Merge(State.Walkers, delta.Walkers, w => w.Id), Merge(State.Supplies, delta.Supplies, s => s.Id), State.Seed);
+        SyncRepairs(delta.Supplies);
         return delta.Checks == null || Checks(State).SequenceEqual(delta.Checks);
     }
 

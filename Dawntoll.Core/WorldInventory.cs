@@ -1,20 +1,22 @@
 namespace Dawntoll.Core;
 
-public enum ItemKind { Part, Wrench, WireBat }
-public enum InteractionKind { None, Take, Repair, Store, Retrieve }
+public enum ItemKind { Part, Wrench, WireBat, WallSection }
+public enum InteractionKind { None, Take, Repair, Store, Retrieve, Rebuild }
 
 public readonly record struct Interaction(InteractionKind Kind, Supply? Item = null);
 
 public static class WorldInventory
 {
     public const int PartCount = 10;
-    public const int ItemCount = PartCount + 2;
+    public const int RackItemCount = PartCount + 2;
+    public const int ItemCount = RackItemCount + 10;
 
     public static Supply[] Stock(ValleyMap map, IEnumerable<Supply> parts)
     {
         var depot = map.Shelters.First(s => s.Kind == ShelterKind.Depot);
         return [..parts, new(10, new(260, 730), true, ItemKind.Wrench),
-            new(11, depot.Center, true, ItemKind.WireBat)];
+            new(11, depot.Center, true, ItemKind.WireBat),
+            ..map.Repairs.Select(r=>new Supply(r.Id,r.Fallen,true,ItemKind.WallSection))];
     }
 
     public static Supply? Held(Supply[] items, int player) =>
@@ -26,7 +28,15 @@ public static class WorldInventory
         if (held?.Kind == ItemKind.Part && repaired < RailwayGame.RepairCost && Reachable(map, player.Position, RailwayGame.Train, 200))
             return new(InteractionKind.Repair, held);
 
-        if (held != null && map.AtRack(player.Position)) return new(InteractionKind.Store, held);
+        if (held?.Kind == ItemKind.Wrench)
+        {
+            var section = items.Where(s=>s.Kind==ItemKind.WallSection && s.Available && s.Flight==null &&
+                    map.Repairs[s.Id-RackItemCount].Socket.DistanceSquared(s.Position)<=500*500 &&
+                    Reachable(map,player.Position,s.Position,200))
+                .MinBy(s=>player.Position.DistanceSquared(s.Position));
+            if (section != null) return new(InteractionKind.Rebuild,section);
+        }
+        if (held != null && held.Kind != ItemKind.WallSection && map.AtRack(player.Position)) return new(InteractionKind.Store, held);
         if (held != null) return default;
         Supply? closest = null;
         var best = int.MaxValue;
@@ -56,9 +66,18 @@ public static class WorldInventory
             items[Array.IndexOf(items,taken)] = taken with { Available=false, Carrier=player.Id, Stowed=false };
     }
 
-    public static bool ApplyHeld(ValleyMap map, PlayerState player, Supply[] items, ref int repaired)
+    public static bool ApplyHeld(ValleyMap map, PlayerState player, Supply[] items, ref int repaired, int tick=1, PlayerState[]? players=null, Walker[]? walkers=null)
     {
         var action = Nearby(map,player,items,repaired);
+        if (action is { Kind:InteractionKind.Rebuild, Item:{} section })
+        {
+            var repair = map.Repairs[section.Id-RackItemCount];
+            if (repair.Bounds.Contains(player.Position,22) || players?.Any(p=>repair.Bounds.Contains(p.Position,22))==true ||
+                walkers?.Any(w=>w.Health>0 && repair.Bounds.Contains(w.Position,22))==true) return false;
+            items[Array.IndexOf(items,section)] = section with { Available=false,FittedAt=tick };
+            repair.Site.SetRepair(repair.Bounds,true);
+            return true;
+        }
         if (action.Kind is not (InteractionKind.Repair or InteractionKind.Store) || action.Item is not { } held) return false;
         var store = action.Kind == InteractionKind.Store;
         items[Array.IndexOf(items,held)] = held with { Position=store ? map.RackSlot(held.Id) : player.Position, Stowed=store, Available=store, Carrier=0 };

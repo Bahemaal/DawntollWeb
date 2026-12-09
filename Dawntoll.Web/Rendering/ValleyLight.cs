@@ -6,7 +6,7 @@ public static class ValleyLight
 {
     public static Vector3 Direction(float dawn) => Vector3.Normalize(new(.07f + .16f*dawn, .085f + .37f*dawn, -1));
 
-    private const string Geometry = """
+    private static readonly string Geometry = $$"""
         layout(location=0) in vec3 vertex;
         layout(location=2) in vec3 origin;
         layout(location=3) in vec3 travel;
@@ -16,6 +16,7 @@ public static class ValleyLight
         uniform vec4 lens;
         uniform vec3 sunlight;
         vec3 rotateModel(vec3 p) {
+            if(int(finish.x)=={{(int)Surface.Roofing}}) return vec3(p.x,p.y+p.x*shape.w,p.z);
             float c=cos(shape.w), s=sin(shape.w);
             p.xy=vec2(p.x*c-p.y*s,p.x*s+p.y*c);
             c=cos(shape.z); s=sin(shape.z);
@@ -37,10 +38,10 @@ public static class ValleyLight
         }
         """;
 
-    public const string ShadowVertex = "#version 300 es\n" + Geometry + "\nuniform vec3 shadowWindow;\nvoid main(){gl_Position=vec4(lightClip(position(),shadowWindow),1.);}";
+    public static readonly string ShadowVertex = "#version 300 es\n" + Geometry + "\nuniform vec3 shadowWindow;\nvoid main(){gl_Position=vec4(lightClip(position(),shadowWindow),1.);}";
     public const string ShadowFragment = "#version 300 es\nprecision highp float;\nvoid main(){}";
 
-    public const string Vertex = "#version 300 es\n" + Geometry + "\n" + """
+    public static readonly string Vertex = "#version 300 es\n" + Geometry + "\n" + """
         layout(location=1) in float light;
         layout(location=5) in vec3 pigment;
         layout(location=7) in vec3 surfaceNormal;

@@ -52,6 +52,8 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
     private byte[] Scene(WorldFrame frame, WorldFrame start)
     {
         _instances.Clear();
+        foreach (var item in frame.Supplies.Where(s=>s.FittedAt>0))
+            Rebuilding(item,start.Tick,frame.Tick);
         foreach(var s in frame.Supplies.Where(s=>s.Available && !s.Stowed))
         {
             var previous=start.Supplies.FirstOrDefault(p=>p.Id==s.Id) ?? s;

@@ -1,6 +1,6 @@
 namespace Dawntoll.Web.Rendering;
 
-internal enum Surface { Plain, Timber, Cladding, Bark, Needles, Cloth, Skin, Metal, Masonry, Rust }
+internal enum Surface { Plain, Timber, Cladding, Bark, Needles, Cloth, Skin, Metal, Masonry, Rust, Roofing }
 
 internal static class ValleyMaterials
 {

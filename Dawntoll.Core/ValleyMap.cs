@@ -4,6 +4,7 @@ public enum ShelterKind { Coach, Engine, Cottage, Depot, SignalBox }
 
 public readonly record struct Footprint(int Left, int Back, int Right, int Front)
 {
+    public bool Overlaps(Footprint other) => Left < other.Right && Right > other.Left && Back < other.Front && Front > other.Back;
     public bool Contains(GroundPoint point, int margin = 0) =>
         point.X >= Left - margin && point.X <= Right + margin && point.Z >= Back - margin && point.Z <= Front + margin;
 }
@@ -18,10 +19,20 @@ public sealed class Shelter(ShelterKind kind, GroundPoint center, int halfWidth,
     public int RoofRise => Kind switch { ShelterKind.Cottage => 95, ShelterKind.Depot => 45, _ => 21 };
     public Footprint Bounds { get; } = new(center.X - halfWidth, center.Z - halfDepth, center.X + halfWidth, center.Z + halfDepth);
     public GroundPoint Door => IsRailcar ? new(Bounds.Right, Center.Z) : new(Center.X, Bounds.Front);
-    public ShelterShell Shell { get; } = new(seed ^ center.X ^ (center.Z << 8),new(center.X-halfWidth,center.Z-halfDepth,center.X+halfWidth,center.Z+halfDepth),MakeWalls(kind, center, halfWidth, halfDepth));
-    public Footprint[] Walls => Shell.Walls;
+    public ShelterShell Shell { get; } = new(seed ^ center.X ^ (center.Z << 8),new(center.X-halfWidth,center.Z-halfDepth,center.X+halfWidth,center.Z+halfDepth),MakeWalls(kind, center, halfWidth, halfDepth),kind is ShelterKind.Coach or ShelterKind.Engine);
+    private Footprint[]? _rebuilt;
+    public Footprint[] Walls => _rebuilt ?? Shell.Walls;
+    internal void SetRepair(Footprint panel, bool fitted)
+    {
+        if (fitted && _rebuilt == null) _rebuilt = [..Shell.Walls,panel];
+        else if (!fitted) _rebuilt = null;
+    }
     public bool HasRoof(GroundPoint p) => Bounds.Contains(p) && Array.Exists(Shell.Roof,r=>r.Bounds.Contains(p));
-    public float RoofAngle(RoofBay panel) => (panel.Bounds.Left<Center.X ? 1 : -1)*(MathF.Atan2(RoofRise,(Bounds.Right-Bounds.Left)*.5f)+panel.Sag*.35f);
+    public float RoofUnderside(RoofBay panel, float x)
+    {
+        var span = (Bounds.Right-Bounds.Left)*.5f + 18;
+        return WallHeight + (1 - Math.Abs(x-Center.X)/span) * Math.Max(4,RoofRise-panel.Sag*100);
+    }
 
     public int? Ceiling(GroundPoint p)
     {
@@ -29,9 +40,7 @@ public sealed class Shelter(ShelterKind kind, GroundPoint center, int halfWidth,
         foreach (var panel in Shell.Roof)
         {
             if (!panel.Bounds.Contains(p)) continue;
-            var angle=RoofAngle(panel);
-            var dx=p.X-(panel.Bounds.Left+panel.Bounds.Right)*.5f;
-            return (int)MathF.Floor(WallHeight+RoofRise*.5f-panel.Sag*100+dx*MathF.Tan(angle)-9/MathF.Cos(angle));
+            return (int)MathF.Floor(RoofUnderside(panel,p.X));
         }
         return null;
     }
@@ -47,19 +56,19 @@ public sealed class Shelter(ShelterKind kind, GroundPoint center, int halfWidth,
         var walls = new List<Footprint>
         {
             new(left, back, left + wall, front),
-            new(left, back, right, back + wall)
+            new(left + wall, back, right - wall, back + wall)
         };
         if (kind is ShelterKind.Coach or ShelterKind.Engine)
         {
-            walls.Add(new(left, front - wall, right, front));
+            walls.Add(new(left + wall, front - wall, right - wall, front));
             walls.Add(new(right - wall, back, right, p.Z - halfDoor));
             walls.Add(new(right - wall, p.Z + halfDoor, right, front));
         }
         else
         {
             walls.Add(new(right - wall, back, right, front));
-            walls.Add(new(left, front - wall, p.X - halfDoor, front));
-            walls.Add(new(p.X + halfDoor, front - wall, right, front));
+            walls.Add(new(left + wall, front - wall, p.X - halfDoor, front));
+            walls.Add(new(p.X + halfDoor, front - wall, right - wall, front));
         }
         return walls.ToArray();
     }
@@ -74,6 +83,7 @@ public sealed class ValleyMap
     public Shelter[] Shelters { get; }
     public ValleyForest Forest { get; }
     public RailLine Track { get; }
+    public WallRepair[] Repairs { get; }
 
     public Shelter FreightCar => Shelters[2];
     public GroundPoint Rack => FreightCar.Center.Offset(-77,0);
@@ -105,6 +115,7 @@ public sealed class ValleyMap
             sites.Add(new(kinds[i%3],new((i%2==0?-1:1)*outskirts.Next(3200,5800),(i<2?-1:1)*outskirts.Next(6600,8700)),
                 outskirts.Next(300,480),outskirts.Next(260,380),seed));
         Shelters = sites.ToArray();
+        Repairs = Shelters.Where(s=>!s.IsRailcar).Select((s,i)=>new WallRepair(s,WorldInventory.RackItemCount+i)).ToArray();
         var peaks = Enumerable.Range(0, 14).Select(i =>
         {
             var angle = (i + random.NextDouble() * .65) * Math.Tau / 14;
@@ -182,7 +193,7 @@ public sealed class ValleyMap
             if (site.Bounds.Contains(point)) return site.FloorHeight;
             var dx = point.X - site.Bounds.Right;
             if (site.IsRailcar && dx is > 0 and <= 95 && Math.Abs(point.Z - site.Center.Z) <= 75)
-                return site.FloorHeight * (4 - (int)Math.Ceiling(dx * 4 / 95d) + 1) / 4d;
+                return site.FloorHeight * (5 - Math.Ceiling(dx * 4 / 95d)) / 4;
         }
         return Math.Max(GroundHeight(point), Track.SupportHeight(point));
     }

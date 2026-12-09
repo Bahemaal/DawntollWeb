@@ -42,7 +42,7 @@ public sealed partial class CrewLobby
             }
             catch (JsonException) { return null; }
         }
-        if (data == null || (data.Version != SignalCodec.Version && data.Version is not ("0.1.2" or "0.1.3" or "0.1.4")) || data.Crew == Guid.Empty || !Callsign.IsValid(data.Name) || !Callsign.IsValid(data.Captain)
+        if (data == null || (data.Version != SignalCodec.Version && data.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.1.5")) || data.Crew == Guid.Empty || !Callsign.IsValid(data.Name) || !Callsign.IsValid(data.Captain)
             || data.Capacity is < 1 or > 6 || data.Passes == null || data.Passes.Length >= data.Capacity
             || data.Passes.Any(p => p == null || !Callsign.IsValid(p.Name) || p.Secret?.Length != 64)
             || data.Passes.Select(p => p.Name).Distinct().Count() != data.Passes.Length
@@ -74,6 +74,14 @@ public sealed partial class CrewLobby
         }
         if (data.World is { Supplies.Length: WorldInventory.PartCount } old)
             data = data with { Version = SignalCodec.Version, World = WorldInventory.Migrate(old) };
+        if (data.World is { Supplies.Length: WorldInventory.RackItemCount } prior)
+        {
+            var fresh = new RailwayGame([],prior.Seed).State;
+            data = data with { World = prior with {
+                Supplies = [..prior.Supplies,..fresh.Supplies.Where(s=>s.Kind==ItemKind.WallSection)],
+                Walkers = [..prior.Walkers,..fresh.Walkers.Where(w=>prior.Walkers.All(old=>old.Id!=w.Id))]
+            } };
+        }
         return data with { Version=SignalCodec.Version };
     }
 
@@ -88,9 +96,11 @@ public sealed partial class CrewLobby
         frame.Tick >= 0 && frame.Repaired is >= 0 and <= RailwayGame.RepairCost
         && frame.Players is { Length: >= 1 and <= 6 } && frame.Players.All(p => p != null && Callsign.IsValid(p.Id))
         && frame.Players.Select(p => p.Id).Distinct().Count() == frame.Players.Length
-        && frame.Supplies != null && (frame.Supplies.Length == WorldInventory.ItemCount || legacy && frame.Supplies.Length == WorldInventory.PartCount)
+        && frame.Supplies != null && (frame.Supplies.Length == WorldInventory.ItemCount || legacy && frame.Supplies.Length is WorldInventory.PartCount or WorldInventory.RackItemCount)
         && frame.Supplies.All(s => s != null && s.Id >= 0 && s.Id < frame.Supplies.Length
-            && Enum.IsDefined(s.Kind) && (!s.Stowed || s.Available && s.Carrier == 0) && (s.Carrier == 0 || !s.Available && frame.Players.Any(p => p.Id == s.Carrier)))
+            && Enum.IsDefined(s.Kind) && (s.Id>=WorldInventory.RackItemCount)==(s.Kind==ItemKind.WallSection)
+            && (s.FittedAt==0 || s.Kind==ItemKind.WallSection && s.FittedAt>0 && s.FittedAt<=frame.Tick && !s.Available && s.Carrier==0 && s.Flight==null)
+            && (!s.Stowed || s.Kind!=ItemKind.WallSection && s.Available && s.Carrier == 0) && (s.Carrier == 0 || !s.Available && frame.Players.Any(p => p.Id == s.Carrier)))
         && frame.Supplies.Where(s => s.Carrier != 0).GroupBy(s => s.Carrier).All(group => group.Count() == 1)
         && frame.Supplies.Select(s => s.Id).Distinct().Count() == frame.Supplies.Length
         && frame.Walkers is { Length: > 0 and <= RailwayGame.WalkerCount } && frame.Walkers.All(w => w != null && w.Id is >= 0 and < RailwayGame.WalkerCount)

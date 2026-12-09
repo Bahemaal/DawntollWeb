@@ -27,7 +27,8 @@ public sealed partial class ValleyRenderer
             }
         }
         var start = _instances.Count;
-        Item(item.Kind,new(point.X*.01f,0,point.Z*.01f),yaw,0,item.Stowed ? .77f : 1.35f,variant:item.Id,pitch:pitch);
+        var scale = item.Stowed ? .77f : item.Kind==ItemKind.WallSection ? 1 : 1.35f;
+        Item(item.Kind,new(point.X*.01f,0,point.Z*.01f),yaw,0,scale,variant:item.Id,pitch:pitch);
         var pieces = _instances.GetRange(start,_instances.Count-start).ToArray();
         _instances.RemoveRange(start,pieces.Length);
         var support = float.NegativeInfinity;
@@ -57,5 +58,36 @@ public sealed partial class ValleyRenderer
         var to = ItemPose(item);
         for (var i = 0; i < to.Length; i++)
             _instances.Add(to[i] with { Origin = from[i].Origin, Travel = to[i].Origin - from[i].Origin });
+    }
+
+    private void Rebuilding(Supply item,int fromTick,int toTick)
+    {
+        var repair = map.Repairs[item.Id-WorldInventory.RackItemCount];
+        var socket = new Vector3(repair.Socket.X*.01f,repair.Site.FloorHeight*.01f,repair.Socket.Z*.01f);
+        var yaw = repair.Across ? 0 : MathF.PI*.5f;
+        if (fromTick-item.FittedAt >= WallRepair.Duration)
+        {
+            Item(item.Kind,socket,yaw,0,1,variant:item.Id);
+            return;
+        }
+        var loose = ItemPose(item with { Available=true,FittedAt=0 });
+        var first = _instances.Count;
+        Item(item.Kind,socket,yaw,0,1,variant:item.Id);
+        float Phase(int tick)
+        {
+            var t = Math.Clamp((tick-item.FittedAt)/(float)WallRepair.Duration,0,1);
+            return t*t*(3-2*t);
+        }
+        var a = Phase(fromTick);
+        var b = Phase(toTick);
+        for (var i=0;i<loose.Length;i++)
+        {
+            var landed = _instances[first+i];
+            var angle = MathF.IEEERemainder(yaw-loose[i].Shape.X,MathF.Tau);
+            Vector3 At(float t) => Vector3.Lerp(loose[i].Origin,landed.Origin,t)+Vector3.UnitY*(4*t*(1-t)*1.2f);
+            _instances[first+i] = landed with { Origin=At(a),Travel=At(b)-At(a),
+                Shape=landed.Shape with { X=loose[i].Shape.X+angle*a,Z=loose[i].Shape.Z*(1-b) },
+                Finish=landed.Finish with { Y=angle*(b-a) } };
+        }
     }
 }

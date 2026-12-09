@@ -16,7 +16,7 @@
 </div>
 @if (Action.Kind != InteractionKind.None && !Frame.Departed)
 {
-    <div class="interaction-prompt"><kbd>@(Action.Kind is InteractionKind.Repair or InteractionKind.Store ? (Gamepad ? "X" : "ЛКМ") : (Gamepad ? "A" : "ПКМ"))</kbd> @Prompt</div>
+    <div class="interaction-prompt"><kbd>@(Action.Kind is InteractionKind.Repair or InteractionKind.Store or InteractionKind.Rebuild ? (Gamepad ? "X" : "ЛКМ") : (Gamepad ? "A" : "ПКМ"))</kbd> @Prompt</div>
 }
 @if (Frame.Departed) { <div class="interaction-prompt">Поезд ушёл на рассвете</div> }
 
@@ -32,6 +32,7 @@
     {
         ItemKind.Wrench => accusative ? "гаечный ключ" : "Гаечный ключ",
         ItemKind.WireBat => accusative ? "биту с проволокой" : "Бита с проволокой",
+        ItemKind.WallSection => accusative ? "обломок стены" : "Обломок стены",
         _ => (item.Id%3,accusative) switch
         {
             (1,true) => "катушку", (1,false) => "Катушка",
@@ -42,6 +43,7 @@
     private string Prompt => Action.Kind switch
     {
         InteractionKind.Repair => "Установить деталь",
+        InteractionKind.Rebuild => "Восстановить стену ключом",
         InteractionKind.Store => $"Оставить {Name(Action.Item!,true)} на складе",
         InteractionKind.Retrieve => $"Взять со склада {Name(Action.Item!,true)}",
         InteractionKind.Take => $"Подобрать {Name(Action.Item!,true)}",
