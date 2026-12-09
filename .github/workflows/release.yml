@@ -14,11 +14,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-dotnet@v4
         with:
-          node-version: '22'
-      - run: npm test
-      - run: npm run build
+          dotnet-version: '10.0.x'
+      - run: dotnet run --project Dawntoll.Tests -c Release
+      - run: dotnet publish Dawntoll.Web -c Release -o artifacts/publish
+      - name: Prepare static website
+        run: |
+          mkdir dist
+          cp -R artifacts/publish/wwwroot/. dist/
+          cp LICENSE dist/LICENSE
+          touch dist/.nojekyll
       - name: Package website
         run: |
           cd dist

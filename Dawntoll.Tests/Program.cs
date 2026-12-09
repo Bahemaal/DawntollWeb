@@ -28,6 +28,14 @@ Check("typed links round trip across project domains", () =>
     Assert(!link.Contains("ignored"));
 });
 
+Check("legacy JavaScript deflate links remain readable", () =>
+{
+    var legacy = "JchNCoMwEAbQu3zrDCStvwMeoHfIJk0mQRCVxAoi3r2Ib_lO7GCjUKSUcZk_AQxtXu-qblrqevelygehLmpDz97pAxS2YxUwlhglQ6GEFYx90Dbb2Q2jF_rF7BJPkpw_7sX1Bw";
+    var signal = SignalCodec.Decode(legacy, "offer");
+    Assert(signal.SessionId == "01234567-89ab-4cde-8f01-23456789abcd");
+    Assert(signal.Sdp == "v=0\r\na=ice-ufrag:legacy\r\n");
+});
+
 Check("wrong types, changed labels and corrupt links are distinct", () =>
 {
     var id = Guid.NewGuid().ToString();

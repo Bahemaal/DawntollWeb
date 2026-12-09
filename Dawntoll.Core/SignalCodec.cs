@@ -10,12 +10,11 @@ public sealed record SignalEnvelope(int V, string SessionId, string Type, string
 public static class SignalCodec
 {
     public const int MaximumSize = 24000;
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public static string Encode(SessionDescription description, string sessionId)
     {
         var envelope = new SignalEnvelope(1, sessionId, description.Type, description.Sdp);
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(envelope, Json);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(envelope, WireJsonContext.Default.SignalEnvelope);
         using var output = new MemoryStream();
         using (var compression = new DeflateStream(output, CompressionLevel.SmallestSize, true))
             compression.Write(bytes);
@@ -57,7 +56,7 @@ public static class SignalCodec
                 if (output.Length + count > MaximumSize) throw new InvalidDataException();
                 output.Write(buffer, 0, count);
             }
-            signal = JsonSerializer.Deserialize<SignalEnvelope>(output.ToArray(), Json) ?? throw new JsonException();
+            signal = JsonSerializer.Deserialize(output.ToArray(), WireJsonContext.Default.SignalEnvelope) ?? throw new JsonException();
         }
         catch (Exception error) when (error is FormatException or InvalidDataException or JsonException or IOException)
         {
