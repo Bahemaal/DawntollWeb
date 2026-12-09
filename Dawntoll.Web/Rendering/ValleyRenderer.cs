@@ -1,11 +1,10 @@
 using System.Numerics;
-using System.Runtime.InteropServices;
 using Dawntoll.Core;
 using Microsoft.JSInterop;
 
 namespace Dawntoll.Web.Rendering;
 
-public sealed class ValleyRenderer(int localId, int heading)
+public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap map)
 {
     public const string VertexShader = """
         #version 300 es
@@ -28,7 +27,7 @@ public sealed class ValleyRenderer(int localId, int heading)
             float z = dot(p.xz,rotation.xy);
             float depth = z*rotation.z + p.y*rotation.w;
             gl_Position = vec4(dot(p.xz,vec2(rotation.y,-rotation.x))*1.6/lens.x,
-                (p.y*rotation.z-z*rotation.w)*1.6, depth*1.001-.15, depth);
+                (p.y*rotation.z-z*rotation.w)*1.6, depth*1.00045-.15, depth);
             paint=mix(pigment*light*(.74+.26*lens.z),vec3(.85,.72,.61),clamp(depth/130.,0.,.75));
         }
         """;
@@ -74,7 +73,7 @@ public sealed class ValleyRenderer(int localId, int heading)
         _instances.AddRange([center.X,center.Y,center.Z,travel.X,travel.Y,travel.Z,size.X,size.Y,size.Z,color.X,color.Y,color.Z,angle,taper]);
     }
 
-    private static Vector3 Position(GroundPoint p) => new(p.X*.01f,0,p.Z*.01f);
+    private Vector3 Position(GroundPoint p) => new(p.X*.01f,(float)map.WalkingHeight(p)*.01f,p.Z*.01f);
 
     private void Actor(GroundPoint current, GroundPoint previous, float heading, Vector3 coat, Vector3 skin)
     {
@@ -82,37 +81,21 @@ public sealed class ValleyRenderer(int localId, int heading)
         var delta = Position(current) - origin;
         Box(origin+new Vector3(0,.82f,0),new(.28f,.42f,.18f),coat,heading,travel:delta);
         Box(origin+new Vector3(0,1.46f,0),new(.2f,.21f,.19f),skin,heading,travel:delta);
-        foreach (var foot in new[] { -.14f,.14f })
-            Box(origin+new Vector3(foot,.22f,0),new(.1f,.22f,.12f),Iron,heading,travel:delta);
+        var right = new Vector3(MathF.Cos(heading),0,-MathF.Sin(heading));
+        var forward = new Vector3(MathF.Sin(heading),0,MathF.Cos(heading));
+        Box(origin+Vector3.UnitY*1.43f+forward*.2f,new(.12f,.07f,.065f),skin*.8f,heading,travel:delta);
+        foreach (var side in new[] { -1,1 })
+        {
+            Box(origin+right*(side*.14f)+Vector3.UnitY*.22f,new(.1f,.22f,.12f),Iron,heading,travel:delta);
+            Box(origin+right*(side*.29f)+Vector3.UnitY*.98f+forward*.17f,new(.085f,.105f,.28f),coat,heading,travel:delta);
+        }
     }
 
     private byte[] Scene(WorldFrame frame)
     {
         _instances.Clear();
-        Box(new(0,-.3f,0),new(95,.3f,95),new(.45f,.5f,.35f));
-        for (var i=0;i<36;i++)
-        {
-            var a=i*MathF.Tau/36;
-            var height=7+4*MathF.Sin(i*12.3f);
-            var ridge=new Vector3(45*MathF.Sin(a),height*.5f,45*MathF.Cos(a));
-            Box(ridge,new(8,height*.5f,8),new(.41f,.43f,.42f),a,.04f);
-            Box(ridge+new Vector3(0,height*.4f,0),new(1.7f,height*.1f,1.7f),new(.88f,.84f,.74f),a,.05f);
-        }
-        for(var z=-32;z<33;z++) Box(new(0,.04f,z),new(1.1f,.04f,.13f),Timber);
-        foreach(var x in new[] {-.65f,.65f}) Box(new(x,.13f,0),new(.06f,.06f,34),Iron);
-        var departure=_departure;
-        var dawn=Math.Clamp((float)frame.Tick/RailwayGame.SunriseTick,0,1);
-        Box(new(-14,-4+12*dawn,-70),new(3,3,2),new(1,.77f,.41f),taper:.9f);
-        foreach(var z in new[] {0,-5,-10})
-        {
-            Box(new(0,1.14f,z+departure),new(.96f,.78f,2.1f),Iron);
-            Box(new(0,1.72f,z+departure),new(.98f,.15f,1.9f),new(.79f,.51f,.28f));
-            foreach(var end in new[] {-1.65f,1.65f})
-                Box(new(0,.32f,z+departure+end),new(.84f,.23f,.25f),new(.1f,.12f,.12f));
-        }
-        Box(new(5,1.3f,6),new(1.9f,1.3f,1.5f),Timber);
-        Box(new(5,3.05f,6),new(2.2f,.45f,1.78f),Iron,taper:.55f);
-        Box(new(5,.91f,4.49f),new(.45f,.91f,.02f),Iron);
+        var departure = _departure;
+        foreach (var car in map.Shelters.Where(s => s.IsRailcar)) Structure(car,departure);
         foreach(var s in frame.Supplies.Where(s=>s.Available))
         {
             var point=Position(s.Position);
@@ -132,13 +115,14 @@ public sealed class ValleyRenderer(int localId, int heading)
         foreach(var walker in frame.Walkers.Where(w=>w.Health>0))
         {
             var previous=_frame?.Walkers.FirstOrDefault(w=>w.Id==walker.Id)?.Position ?? walker.Position;
-            Actor(walker.Position,previous,0,new(.37f,.2f,.16f),new(.51f,.56f,.32f));
+            Actor(walker.Position,previous,walker.Heading*MathF.PI/180,new(.37f,.2f,.16f),new(.51f,.56f,.32f));
         }
-        return MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(_instances)).ToArray();
+        return InstanceBytes();
     }
 
     public void Render(IJSInProcessObjectReference gpu, WorldFrame frame, double now, float mouseX, float mouseY, float stickX, float stickY)
     {
+        if (_frame == null) gpu.InvokeVoid("landscape", Terrain(), Scenery(frame.Seed));
         var seconds=(float)Math.Clamp((now-_clock)/1000,0,.05);
         _clock=now;
         _yaw+=mouseX*.003f+stickX*seconds*2.7f;
@@ -158,6 +142,6 @@ public sealed class ValleyRenderer(int localId, int heading)
         var eye=_eye+_travel*blend;
         var dawn=Math.Min(1,(float)frame.Tick/RailwayGame.SunriseTick);
         gpu.InvokeVoid("draw",eye.X,eye.Y,eye.Z,MathF.Sin(_yaw),MathF.Cos(_yaw),MathF.Cos(_pitch),MathF.Sin(_pitch),blend,dawn,
-            .38f+dawn*.58f,.4f+dawn*.36f,.51f+dawn*.11f);
+            (frame.Tick+blend)*.1f, (frame.Seed % 8191)*.031f, -_yaw);
     }
 }

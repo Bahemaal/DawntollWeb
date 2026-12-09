@@ -38,7 +38,7 @@ public sealed class RailwayGame
             return new Supply(i, point, true);
         }).ToArray();
         var walkers = supplies.Where(s => s.Id % 3 == 2).Select(s => new Walker(s.Id, s.Position.Offset(130, 130), 2)).ToArray();
-        State = new(0, 0, false, players.Select((id, i) => new PlayerState(id, new(-150 + i * 60, 380), Heading: 180)).ToArray(), walkers, supplies, seed);
+        State = new(0, 0, false, players.Select((id, i) => new PlayerState(id, new(350 + i * 60, 940), Heading: 180)).ToArray(), walkers, supplies, seed);
     }
 
     public RailwayGame(WorldFrame frame)
@@ -93,7 +93,7 @@ public sealed class RailwayGame
             {
                 if (tick - target.LastHitTick >= 20)
                     players[Array.IndexOf(players, target)] = target.Health == 1
-                        ? target with { Position = new(-150, 380), Health = 3, LastHitTick = tick }
+                        ? target with { Position = new(350, 940), Health = 3, LastHitTick = tick }
                         : target with { Health = target.Health - 1, LastHitTick = tick };
                 continue;
             }

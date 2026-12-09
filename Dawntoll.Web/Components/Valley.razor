@@ -5,6 +5,19 @@
     <div class="panel-title"><h3>Горный перегон</h3><span>@Progress</span></div>
     <div class="game-screen" @ref="_screen">
     <canvas tabindex="0" @ref="_canvas" aria-label="Игровая сцена. Нажмите для управления"></canvas>
+    @if (Lobby.Game is { } game && game.State.Players.FirstOrDefault(p => p.Id == Lobby.LocalName.Id) is { } local)
+    {
+        <div class="health-hud" aria-label="Здоровье @local.Health из 3">
+            <span>Здоровье</span>
+            <div class="health-meter" aria-hidden="true">@for (var i = 0; i < 3; i++) { <i class="@(i < local.Health ? "filled" : "")"></i> }</div>
+            <strong>@local.Health/3</strong>
+        </div>
+        <Minimap Map="game.Map" Frame="game.State" LocalId="local.Id" />
+        @if (local.LastHitTick > 0 && game.State.Tick - local.LastHitTick < 6)
+        {
+            <div @key="local.LastHitTick" class="damage-flash" aria-hidden="true"></div>
+        }
+    }
     @if (!Lobby.Solo)
     {
     <aside class="scoreboard" aria-label="Задержка участников до хоста">
@@ -16,10 +29,10 @@
         }
     </aside>
     }
-    <button class="screen-toggle secondary" @ref="_toggle" aria-label="Полноэкранный режим"><span class="enter-screen">На весь экран</span><span class="exit-screen">Свернуть</span></button>
+    <button class="screen-toggle secondary" @ref="_toggle" aria-label="Полноэкранный режим">На весь экран</button>
     </div>
     <p>Соберите четыре детали в жёлтых ящиках и доставьте к локомотиву. На рассвете исправный поезд покинет долину.</p>
-    <p class="instructions">WASD / левый стик: движение. Мышь / правый стик: обзор. E / A: собрать деталь или починить поезд. Пробел / X: ударить зомби гаечным ключом. Esc: освободить мышь.</p>
+    <p class="instructions">WASD / левый стик: движение. Удерживайте Shift или левый стик (L3) для бега. Мышь / правый стик: обзор. E / A: собрать деталь или починить поезд. Пробел / X: ударить зомби гаечным ключом. Esc: освободить мышь.</p>
     @if (_error != null) { <p class="notice error">@_error</p> }
 </section>
 
@@ -44,7 +57,7 @@
     private Task? _loop;
     private string? _error;
     private string Progress => Lobby.Game?.State is { } frame
-        ? frame.Departed ? "Поезд ушёл на рассвете" : $"Ремонт {frame.Repaired}/{RailwayGame.RepairCost} · В рюкзаке {frame.Players.FirstOrDefault(p => p.Id == Lobby.LocalName.Id)?.Cargo} · Здоровье {frame.Players.FirstOrDefault(p => p.Id == Lobby.LocalName.Id)?.Health}/3 · До рассвета {Math.Max(0, RailwayGame.SunriseTick - frame.Tick) / 10} с"
+        ? frame.Departed ? "Поезд ушёл на рассвете" : $"Ремонт {frame.Repaired}/{RailwayGame.RepairCost} · В рюкзаке {frame.Players.FirstOrDefault(p => p.Id == Lobby.LocalName.Id)?.Cargo} · До рассвета {Math.Max(0, RailwayGame.SunriseTick - frame.Tick) / 10} с"
         : "";
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -55,9 +68,9 @@
             _module = await Runtime.InvokeAsync<IJSObjectReference>("import", "./valley.js");
             var player = Lobby.Game?.State.Players.FirstOrDefault(p => p.Id == Lobby.LocalName.Id);
             if (player == null) return;
-            _renderer = new(player.Id, player.Heading);
+            _renderer = new(player.Id, player.Heading, Lobby.Game!.Map);
             _receiver = DotNetObjectReference.Create(this);
-            _view = await _module.InvokeAsync<IJSInProcessObjectReference>("createDevice", _canvas, _screen, _toggle, _receiver, ValleyRenderer.VertexShader, ValleyRenderer.FragmentShader, ValleyRenderer.Cube());
+            _view = await _module.InvokeAsync<IJSInProcessObjectReference>("createDevice", _canvas, _screen, _toggle, _receiver, ValleyRenderer.VertexShader, ValleyRenderer.FragmentShader, ValleyRenderer.Cube(), ValleySky.Vertex, ValleySky.Fragment);
             _loop = RunAsync(_stop.Token);
         }
         catch (JSException error) { _error = error.Message; StateHasChanged(); }

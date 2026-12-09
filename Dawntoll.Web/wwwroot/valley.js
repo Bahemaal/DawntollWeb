@@ -1,39 +1,63 @@
-export function createDevice(canvas, screen, toggle, receiver, vertexSource, fragmentSource, vertices) {
+export function createDevice(canvas, screen, toggle, receiver, vertexSource, fragmentSource, vertices, skyVertex, skyFragment) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: true });
   if (!gl) throw Error('Для сцены требуется WebGL 2.');
-  const program = gl.createProgram();
-  for (const [type, source] of [[gl.VERTEX_SHADER, vertexSource], [gl.FRAGMENT_SHADER, fragmentSource]]) {
-    const shader = gl.createShader(type);
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
-    gl.attachShader(program, shader);
-    gl.deleteShader(shader);
+  function compile(vertex, fragment) {
+    const linked = gl.createProgram();
+    for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+      gl.attachShader(linked, shader);
+      gl.deleteShader(shader);
+    }
+    gl.linkProgram(linked);
+    if (!gl.getProgramParameter(linked, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(linked));
+    return linked;
   }
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
-  gl.useProgram(program);
+  const program = compile(vertexSource, fragmentSource);
+  const skyProgram = compile(skyVertex, skyFragment);
   const buffer = gl.createBuffer();
-  const instances = gl.createBuffer();
-  const attr = (location, size, stride, offset, divisor) => {
+  const attr = (location, size, stride, offset, divisor = 0) => {
     gl.enableVertexAttribArray(location);
     gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride * 4, offset * 4);
     gl.vertexAttribDivisor(location, divisor);
   };
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.STATIC_DRAW);
-  attr(0, 3, 4, 0, 0);
-  attr(1, 1, 4, 3, 0);
-  gl.bindBuffer(gl.ARRAY_BUFFER, instances);
-  for (let i=0; i<5; i++) attr(i+2, i===4 ? 2 : 3, 14, i*3, 1);
+  function batch(ground) {
+    const vao = gl.createVertexArray();
+    const data = gl.createBuffer();
+    gl.bindVertexArray(vao);
+    if (ground) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, data);
+      attr(0,3,7,0); attr(1,1,7,3); attr(5,3,7,4);
+    } else {
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      attr(0,3,4,0); attr(1,1,4,3);
+      gl.bindBuffer(gl.ARRAY_BUFFER, data);
+      for (let i=0; i<5; i++) attr(i+2, i===4 ? 2 : 3, 14, i*3, 1);
+    }
+    gl.bindVertexArray(null);
+    return { vao, data, count: 0 };
+  }
+  const terrain = batch(true), scenery = batch(false), actors = batch(false);
+  function upload(target, bytes, stride, usage) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, target.data);
+    gl.bufferData(gl.ARRAY_BUFFER, bytes, usage);
+    target.count = bytes.byteLength / (4 * stride);
+  }
   const camera = gl.getUniformLocation(program, 'camera');
   const rotation = gl.getUniformLocation(program, 'rotation');
   const lens = gl.getUniformLocation(program, 'lens');
+  const skyRotation = gl.getUniformLocation(skyProgram, 'rotation');
+  const sky = gl.getUniformLocation(skyProgram, 'sky');
   gl.enable(gl.DEPTH_TEST);
   const keys = new Set();
   const events = new AbortController();
   const listen = (element, kind, handler) => element.addEventListener(kind, handler, {signal:events.signal});
-  let mouseX=0, mouseY=0, interact=false, strike=false, animation, count=0;
+  let previousTurn;
+  let mouseX=0, mouseY=0, interact=false, strike=false, animation;
   toggle.disabled = !document.fullscreenEnabled;
   listen(toggle, 'click', async () => {
     try {
@@ -81,26 +105,53 @@ export function createDevice(canvas, screen, toggle, receiver, vertexSource, fra
       interact=strike=false;
       return order;
     },
-    upload(bytes) {
-      gl.bufferData(gl.ARRAY_BUFFER, bytes, gl.DYNAMIC_DRAW);
-      count=bytes.byteLength/(14*4);
+    landscape(ground, objects) {
+      upload(terrain, ground, 7, gl.STATIC_DRAW);
+      upload(scenery, objects, 14, gl.STATIC_DRAW);
     },
-    draw(x,y,z,dx,dz,cp,sp,blend,dawn,r,g,b) {
+    upload(bytes) { upload(actors, bytes, 14, gl.DYNAMIC_DRAW); },
+    draw(x,y,z,dx,dz,cp,sp,blend,dawn,time,seed,turn) {
+      if (turn !== previousTurn) {
+        screen.style.setProperty('--map-turn', turn + 'rad');
+        previousTurn = turn;
+      }
       const ratio=Math.min(devicePixelRatio,2);
       const width=Math.max(1,Math.round(canvas.clientWidth*ratio)),height=Math.max(1,Math.round(canvas.clientHeight*ratio));
       if(canvas.width!==width || canvas.height!==height) {canvas.width=width;canvas.height=height;}
       gl.viewport(0,0,width,height);
-      gl.clearColor(r,g,b,1);
-      gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.disable(gl.DEPTH_TEST);
+      gl.bindVertexArray(null);
+      gl.useProgram(skyProgram);
+      gl.uniform4f(skyRotation,dx,dz,cp,sp);
+      gl.uniform4f(sky,width/height,dawn,time,seed);
+      gl.drawArrays(gl.TRIANGLES,0,3);
+      gl.enable(gl.DEPTH_TEST);
+      gl.useProgram(program);
       gl.uniform3f(camera,x,y,z);
       gl.uniform4f(rotation,dx,dz,cp,sp);
       gl.uniform4f(lens,width/height,blend,dawn,0);
-      gl.drawArraysInstanced(gl.TRIANGLES,0,vertices.length/4,count);
+      gl.bindVertexArray(terrain.vao);
+      gl.vertexAttrib3f(2,0,0,0);
+      gl.vertexAttrib3f(3,0,0,0);
+      gl.vertexAttrib3f(4,1,1,1);
+      gl.vertexAttrib2f(6,0,1);
+      gl.drawArrays(gl.TRIANGLES,0,terrain.count);
+      for (const layer of [scenery, actors]) {
+        gl.bindVertexArray(layer.vao);
+        gl.drawArraysInstanced(gl.TRIANGLES,0,vertices.length/4,layer.count);
+      }
     },
     dispose() {
       cancelAnimationFrame(animation);events.abort();
       if(document.pointerLockElement===canvas) document.exitPointerLock();
-      gl.deleteBuffer(instances);gl.deleteBuffer(buffer);gl.deleteProgram(program);
+      for (const layer of [terrain,scenery,actors]) {
+        gl.deleteVertexArray(layer.vao);
+        gl.deleteBuffer(layer.data);
+      }
+      gl.deleteBuffer(buffer);
+      gl.deleteProgram(program);
+      gl.deleteProgram(skyProgram);
     }
   };
 }

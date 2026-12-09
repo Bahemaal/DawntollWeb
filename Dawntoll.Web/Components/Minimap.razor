@@ -1,0 +1,77 @@
+@using System.Text
+<svg class="minimap" viewBox="-64 -64 128 128" role="img" aria-label="Миникарта. Вы в центре, красные метки обозначают зомби">
+    <defs><clipPath id="radar-rim"><circle r="60" /></clipPath></defs>
+    <circle class="radar-base" r="62" />
+    <g clip-path="url(#radar-rim)">
+        <g class="radar-bearing">
+            <g transform="scale(.024) translate(@(-Center.X) @Center.Z)">
+                <path class="radar-contours" d="@_contours" />
+                <path class="radar-track" d="M0 -6400 V6400" />
+                @foreach (var site in Map.Shelters)
+                {
+                    var b = site.Bounds;
+                    <rect class="@(site.IsRailcar ? "radar-car" : "radar-house")" x="@b.Left" y="@(-b.Front)" width="@(b.Right-b.Left)" height="@(b.Front-b.Back)" />
+                }
+                @foreach (var member in Frame.Players.Where(p => p.Id != LocalId))
+                {
+                    <circle class="radar-friend" cx="@member.Position.X" cy="@(-member.Position.Z)" r="91" />
+                }
+                @foreach (var zombie in Frame.Walkers.Where(w => w.Health > 0))
+                {
+                    <circle class="radar-enemy" cx="@zombie.Position.X" cy="@(-zombie.Position.Z)" r="110" />
+                }
+            </g>
+            <path class="radar-north" d="M-2 -54 L0 -59 L2 -54 Z" />
+        </g>
+        <path class="radar-cone" d="M0 0 L-13 -21 Q0 -27 13 -21 Z" />
+        <path class="radar-player" d="M0 -6 L4 4 L0 2 L-4 4 Z" />
+    </g>
+</svg>
+
+@code {
+    [Parameter, EditorRequired] public ValleyMap Map { get; set; } = null!;
+    [Parameter, EditorRequired] public WorldFrame Frame { get; set; } = null!;
+    [Parameter] public int LocalId { get; set; }
+    private GroundPoint Center => Frame.Players.First(p => p.Id == LocalId).Position;
+    private ValleyMap? _previous;
+    private string _contours = "";
+
+    protected override void OnParametersSet()
+    {
+        if (_previous == Map) return;
+        _previous = Map;
+        var path = new StringBuilder();
+        for (var z = 0; z < ValleyMap.Cells; z++)
+        for (var x = 0; x < ValleyMap.Cells; x++)
+        {
+            var a = (x,z,Map.Corner(x,z));
+            var b = (x+1,z,Map.Corner(x+1,z));
+            var c = (x,z+1,Map.Corner(x,z+1));
+            var d = (x+1,z+1,Map.Corner(x+1,z+1));
+            Isolines(path,a,b,c);
+            Isolines(path,b,d,c);
+        }
+        _contours = path.ToString();
+    }
+
+    private static void Isolines(StringBuilder path, (int X,int Z,int H) a, (int X,int Z,int H) b, (int X,int Z,int H) c)
+    {
+        const int interval = 350;
+        var lowest = Math.Min(a.H, Math.Min(b.H,c.H));
+        var highest = Math.Max(a.H, Math.Max(b.H,c.H));
+        for (var level = (lowest / interval + 1) * interval; level <= highest; level += interval)
+        {
+            var first = true;
+            void Edge((int X,int Z,int H) p, (int X,int Z,int H) q)
+            {
+                if ((p.H < level) == (q.H < level)) return;
+                var fraction = (level-p.H)/(double)(q.H-p.H);
+                var x = (int)Math.Round((p.X+(q.X-p.X)*fraction)*ValleyMap.Cell)-ValleyMap.Limit;
+                var z = (int)Math.Round((p.Z+(q.Z-p.Z)*fraction)*ValleyMap.Cell)-ValleyMap.Limit;
+                path.Append(first ? 'M' : 'L').Append(x).Append(' ').Append(-z);
+                first = false;
+            }
+            Edge(a,b); Edge(b,c); Edge(c,a);
+        }
+    }
+}

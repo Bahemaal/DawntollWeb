@@ -1,0 +1,131 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Dawntoll.Core;
+
+namespace Dawntoll.Web.Rendering;
+
+public sealed partial class ValleyRenderer
+{
+    private byte[] Terrain()
+    {
+        var terrain = new List<float>(ValleyMap.Cells * ValleyMap.Cells * 42);
+        Vector3 Corner(int x, int z) => new((x * ValleyMap.Cell - ValleyMap.Limit) * .01f,
+            map.Corner(x, z) * .01f, (z * ValleyMap.Cell - ValleyMap.Limit) * .01f);
+        void Triangle(Vector3 a, Vector3 b, Vector3 c, int x, int z)
+        {
+            var normal = Vector3.Normalize(Vector3.Cross(c - a, b - a));
+            var height = (a.Y + b.Y + c.Y) / 3;
+            var shade = .81f + .19f * Vector3.Dot(normal, Vector3.Normalize(new Vector3(-.5f, .8f, -.3f)));
+            var grass = Vector3.Lerp(new(.33f,.43f,.31f), new(.54f,.56f,.36f), .5f + .5f * MathF.Sin(x * .48f + z * .15f));
+            var rock = Vector3.Lerp(grass, new(.48f,.49f,.45f), Math.Clamp(height / 16 + (1 - normal.Y) * 1.9f, 0, 1));
+            var color = Vector3.Lerp(rock, new(.86f,.86f,.78f), Math.Clamp((height - 15) / 6, 0, 1));
+            foreach (var vertex in new[] {a,b,c})
+                terrain.AddRange([vertex.X,vertex.Y,vertex.Z,shade,color.X,color.Y,color.Z]);
+        }
+        for (var z = 0; z < ValleyMap.Cells; z++)
+        for (var x = 0; x < ValleyMap.Cells; x++)
+        {
+            var a = Corner(x,z);
+            var b = Corner(x+1,z);
+            var c = Corner(x,z+1);
+            var d = Corner(x+1,z+1);
+            Triangle(a,b,c,x,z);
+            Triangle(b,d,c,x,z);
+        }
+        return MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(terrain)).ToArray();
+    }
+
+    private byte[] Scenery(int seed)
+    {
+        _instances.Clear();
+        var random = new Random(seed ^ 0x7d13);
+        Box(new(0,-.55f,0), new(190,.5f,190), new(.35f,.4f,.35f));
+        for (var i = 0; i < 48; i++)
+        {
+            var angle = i * MathF.Tau / 48;
+            var radius = random.Next(105,135);
+            var height = random.Next(13,38);
+            Box(new(radius*MathF.Sin(angle),height*.5f,radius*MathF.Cos(angle)),new(18,height*.5f,16),new(.43f,.47f,.49f),angle,.05f);
+        }
+        Box(new(0,.01f,0),new(1.42f,.035f,64),new(.40f,.38f,.34f));
+        for (var z = -64; z <= 64; z++) Box(new(0,.075f,z),new(1.14f,.055f,.14f),Timber);
+        foreach (var x in new[] {-.73f,.73f}) Box(new(x,.16f,0),new(.055f,.05f,64),Iron);
+        foreach (var site in map.Shelters.Where(s => !s.IsRailcar)) Structure(site,0);
+        for (var i = 0; i < 34; i++)
+        {
+            var grove = new GroundPoint(random.Next(-6150,6151),random.Next(-6150,6151));
+            for (var j = 0; j < 5; j++)
+            {
+                var point = grove.Offset(random.Next(-440,441),random.Next(-440,441));
+                var basePoint = Position(point);
+                if (Math.Abs(point.X) < 460 || !map.OpenGround(point,125) || basePoint.Y > 16) continue;
+                var h = 2.4f + (float)random.NextDouble()*3.5f;
+                var angle = (float)random.NextDouble()*MathF.PI;
+                Box(basePoint+Vector3.UnitY*h*.22f,new(.09f,h*.23f,.09f),Timber);
+                Box(basePoint+Vector3.UnitY*h*.49f,new(h*.23f,h*.32f,h*.23f),new(.18f,.31f,.24f),angle,.05f);
+                Box(basePoint+Vector3.UnitY*h*.73f,new(h*.16f,h*.28f,h*.16f),new(.23f,.36f,.26f),angle,.02f);
+            }
+        }
+        return InstanceBytes();
+    }
+
+    private void Structure(Shelter site, float travel)
+    {
+        var floor = site.IsRailcar ? .42f : 0f;
+        var height = site.Kind switch { ShelterKind.Depot => 3.9f, ShelterKind.SignalBox => 3.45f, _ => 2.75f };
+        var body = site.Kind switch
+        {
+            ShelterKind.Engine => new Vector3(.20f,.30f,.29f), ShelterKind.Coach => new(.45f,.29f,.19f),
+            ShelterKind.Depot => new(.51f,.39f,.30f), ShelterKind.SignalBox => new(.64f,.60f,.44f), _ => new(.56f,.36f,.23f)
+        };
+        var trim = new Vector3(.72f,.60f,.42f);
+        var b = site.Bounds;
+        var width = (b.Right-b.Left)*.005f;
+        var depth = (b.Front-b.Back)*.005f;
+        var center = new Vector3(site.Center.X*.01f, floor, site.Center.Z*.01f + travel);
+        Box(center-new Vector3(0,.08f,0),new(width,.08f,depth),site.IsRailcar ? Timber : new(.43f,.41f,.34f));
+        foreach (var wall in site.Walls)
+        {
+            var middle = new Vector3((wall.Right+wall.Left)*.005f, floor, (wall.Front+wall.Back)*.005f + travel);
+            var half = new Vector3((wall.Right-wall.Left)*.005f,0,(wall.Front-wall.Back)*.005f);
+            var horizontal = half.X > half.Z;
+            var axis = horizontal ? Vector3.UnitX : Vector3.UnitZ;
+            var length = Math.Max(half.X,half.Z);
+            var bays = Math.Max(1,(int)MathF.Round(length/1.05f));
+            Box(middle+Vector3.UnitY*.50f,half+Vector3.UnitY*.50f,body);
+            Box(middle+Vector3.UnitY*((height+1.93f)*.5f),half+Vector3.UnitY*((height-1.93f)*.5f),body);
+            for (var i=0;i<=bays;i++)
+            {
+                var post = horizontal ? new Vector3(.075f,.47f,half.Z) : new Vector3(half.X,.47f,.075f);
+                Box(middle+axis*(length*(2f*i/bays-1))+Vector3.UnitY*1.46f,post,trim);
+            }
+        }
+        var door = new Vector3(site.Door.X*.01f,floor+(height+2.18f)*.5f,site.Door.Z*.01f+travel);
+        var lintel = site.IsRailcar ? new Vector3(.065f,(height-2.18f)*.5f,.77f) : new(.77f,(height-2.18f)*.5f,.065f);
+        Box(door,lintel,body);
+        var rise = site.Kind switch { ShelterKind.Cottage => .95f, ShelterKind.Depot => .45f, _ => .21f };
+        Box(center+Vector3.UnitY*(height+rise*.5f),new(width+.2f,rise*.5f,depth+.2f),Iron,taper:.63f);
+        if (site.Kind == ShelterKind.Cottage)
+            Box(center+new Vector3(width*.54f,height+.85f,depth*.34f),new(.24f,.72f,.27f),Timber);
+        if (site.Kind == ShelterKind.SignalBox)
+        {
+            Box(center+Vector3.UnitY*(height+1.6f),new(.065f,1.6f,.065f),Iron);
+            Box(center+Vector3.UnitY*(height+2.75f),new(.85f,.045f,.055f),Iron);
+        }
+        if (!site.IsRailcar) return;
+        for (var step=0;step<4;step++)
+        {
+            var top = .42f*(step+1)/4;
+            Box(center+new Vector3(width+.95f-(step+.5f)*.2375f,top*.5f-floor,0),new(.119f,top*.5f,.75f),Timber);
+        }
+        foreach (var end in new[] {-depth*.65f,depth*.65f})
+            Box(center+new Vector3(0,-.19f,end),new(width*.86f,.17f,.27f),Iron);
+        if (site.Kind == ShelterKind.Engine)
+        {
+            Box(center+new Vector3(0,height+.63f,.86f),new(.23f,.48f,.23f),Iron);
+            Box(center+new Vector3(0,1.75f,depth+.08f),new(.22f,.19f,.09f),new(1,.83f,.48f));
+        }
+    }
+
+    private byte[] InstanceBytes() => MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(_instances)).ToArray();
+}
