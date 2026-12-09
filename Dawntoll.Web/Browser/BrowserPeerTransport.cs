@@ -1,6 +1,6 @@
+using Dawntoll.Core.Networking;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Dawntoll.Core;
 using Microsoft.JSInterop;
 
 namespace Dawntoll.Web.Browser;

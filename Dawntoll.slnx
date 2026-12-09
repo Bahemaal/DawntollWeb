@@ -1,6 +1,7 @@
 <Solution>
   <Project Path="Dawntoll.Core/Dawntoll.Core.csproj" />
   <Project Path="Dawntoll.Signal/Dawntoll.Signal.csproj" />
+  <Project Path="Dawntoll.Signaling/Dawntoll.Signaling.csproj" />
   <Project Path="Dawntoll.Tests/Dawntoll.Tests.csproj" />
   <Project Path="Dawntoll.Web/Dawntoll.Web.csproj" />
 </Solution>

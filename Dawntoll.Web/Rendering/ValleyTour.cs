@@ -1,5 +1,7 @@
+using Dawntoll.Core.Simulation;
+using Dawntoll.Web.Rendering.Graphics;
+using Dawntoll.Web.Rendering.Scene;
 using System.Numerics;
-using Dawntoll.Core;
 using Microsoft.JSInterop;
 
 namespace Dawntoll.Web.Rendering;

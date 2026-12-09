@@ -1,0 +1,90 @@
+using Dawntoll.Core.Simulation;
+using Dawntoll.Core.World;
+using Dawntoll.Web.Rendering.Graphics;
+using System.Numerics;
+
+namespace Dawntoll.Web.Rendering.Scene;
+
+public sealed partial class ValleyRenderer
+{
+    private void Item(ItemKind kind, Vector3 at, float yaw, float roll, float size, Vector3 travel = default, float turn=0, int variant=0, float pitch=0)
+    {
+        var steel = new Vector3(.65f,.73f,.75f);
+        var grip = new Vector3(.20f,.17f,.17f);
+        void Piece(float x,float y,float z,float w,float h,float d,Vector3 color,float tilt=0,Surface material=Surface.Metal)
+        {
+            var a = x*MathF.Cos(roll)-y*MathF.Sin(roll);
+            var b = x*MathF.Sin(roll)+y*MathF.Cos(roll);
+            var offset = new Vector3(a,b*MathF.Cos(pitch)-z*MathF.Sin(pitch),b*MathF.Sin(pitch)+z*MathF.Cos(pitch))*size;
+            var center = Rotate(offset,yaw);
+            Box(at+center,new Vector3(w,h,d)*size,color,yaw,travel:travel+Rotate(offset,yaw+turn)-center,roll:roll+tilt,material:material,turn:turn,pitch:pitch);
+        }
+        switch (kind)
+        {
+            case ItemKind.WallSection:
+                var bounds = map.Repairs[variant-WorldInventory.RackItemCount].Bounds;
+                var half = Math.Max(bounds.Right-bounds.Left,bounds.Front-bounds.Back)*.005f;
+                var board = WallRepair.Height/600f;
+                for (var i=0;i<3;i++)
+                    Piece(0,(2*i+1)*board,0,half,board-.002f,.041f,Timber*(.84f+.08f*i),material:Surface.Timber);
+                foreach (var side in new[]{-1,1})
+                    Piece(side*half*.72f,3*board,.05f,.036f,3*board,.009f,Timber,material:Surface.Timber);
+                break;
+            case ItemKind.Wrench:
+                Piece(0,.15f,0,.028f,.23f,.017f,steel);
+                Piece(0,.045f,0,.034f,.115f,.023f,grip);
+                Piece(0,.395f,0,.075f,.032f,.028f,steel);
+                Piece(-.069f,.445f,0,.024f,.063f,.028f,steel,-.14f);
+                Piece(.057f,.445f,0,.024f,.049f,.028f,steel,.26f);
+                break;
+            case ItemKind.WireBat:
+                var oak = new Vector3(.62f,.35f,.17f);
+                Piece(0,.10f,0,.031f,.17f,.03f,grip);
+                Piece(0,-.07f,0,.047f,.018f,.045f,oak,material:Surface.Timber);
+                Piece(0,.31f,0,.046f,.08f,.041f,oak,material:Surface.Timber);
+                Piece(0,.54f,0,.064f,.17f,.058f,oak,material:Surface.Timber);
+                for (var i=0;i<5;i++)
+                {
+                    var y=.41f+i*.059f;
+                    Piece(0,y,-.061f,.071f,.009f,.009f,steel,.23f);
+                    Piece(0,y+.016f,.061f,.07f,.009f,.009f,steel,-.23f);
+                    Piece(-.066f,y,0,.009f,.009f,.066f,steel);
+                    Piece(.066f,y+.014f,0,.009f,.009f,.066f,steel);
+                    Piece(i%2==0?.072f:-.072f,y+.022f,-.044f,.009f,.032f,.009f,steel,i%2==0?-.63f:.63f);
+                }
+                break;
+            case ItemKind.Part:
+                var brass = new Vector3(.83f,.52f,.22f);
+                if (variant%3==1)
+                {
+                    Piece(0,.13f,0,.105f,.125f,.075f,Iron);
+                    for (var i=0;i<6;i++) Piece(0,.034f+i*.038f,0,.125f,.013f,.094f,brass);
+                    foreach(var x in new[]{-.065f,.065f}) Piece(x,.29f,0,.02f,.045f,.021f,steel);
+                    break;
+                }
+                if (variant%3==2)
+                {
+                    Piece(0,.12f,0,.12f,.12f,.055f,Iron,.77f);
+                    for(var i=0;i<8;i++)
+                    {
+                        var angle=i*MathF.Tau/8;
+                        Piece(.14f*MathF.Sin(angle),.12f+.14f*MathF.Cos(angle),0,.033f,.04f,.05f,steel,-angle);
+                    }
+                    Piece(0,.12f,-.062f,.044f,.044f,.02f,brass);
+                    break;
+                }
+                Piece(0,.09f,0,.15f,.12f,.09f,brass);
+                Piece(0,.09f,-.095f,.077f,.071f,.011f,Iron);
+                for (var i=-1;i<=1;i++)
+                    Piece(i*.092f,.22f,0,.023f,.033f,.085f,steel);
+                break;
+        }
+    }
+
+    private byte[] HeldModel(Supply? item)
+    {
+        _instances.Clear();
+        if (item != null) Item(item.Kind,Vector3.Zero,-.25f,-.24f,1,variant:item.Id);
+        return InstanceBytes();
+    }
+}

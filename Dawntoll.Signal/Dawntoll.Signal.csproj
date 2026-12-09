@@ -5,6 +5,6 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../Dawntoll.Core/SignalSocket.cs" Link="SignalSocket.cs" />
+    <ProjectReference Include="../Dawntoll.Signaling/Dawntoll.Signaling.csproj" />
   </ItemGroup>
 </Project>

@@ -1,4 +1,6 @@
-using Dawntoll.Core;
+using Dawntoll.Core.Multiplayer;
+using Dawntoll.Core.Networking;
+using Dawntoll.Core.Simulation;
 using Microsoft.JSInterop;
 
 namespace Dawntoll.Web;

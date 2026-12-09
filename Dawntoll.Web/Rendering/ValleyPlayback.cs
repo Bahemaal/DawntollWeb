@@ -1,4 +1,4 @@
-using Dawntoll.Core;
+using Dawntoll.Core.Simulation;
 
 namespace Dawntoll.Web.Rendering;
 

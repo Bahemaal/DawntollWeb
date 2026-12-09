@@ -1,4 +1,5 @@
-using Dawntoll.Core;
+using Dawntoll.Core.Multiplayer;
+using Dawntoll.Core.Networking;
 using Dawntoll.Web.Browser;
 using Dawntoll.Web.Signaling;
 using Microsoft.AspNetCore.Components;

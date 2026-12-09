@@ -4,4 +4,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Dawntoll.Signaling/Dawntoll.Signaling.csproj" />
+  </ItemGroup>
 </Project>
