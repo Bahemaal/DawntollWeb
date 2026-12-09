@@ -5,7 +5,7 @@ namespace Dawntoll.Web.Rendering;
 
 public sealed partial class ValleyRenderer
 {
-    private void Item(ItemKind kind, Vector3 at, float yaw, float roll, float size, Vector3 travel = default, float turn=0, int variant=0)
+    private void Item(ItemKind kind, Vector3 at, float yaw, float roll, float size, Vector3 travel = default, float turn=0, int variant=0, float pitch=0)
     {
         var steel = new Vector3(.65f,.73f,.75f);
         var grip = new Vector3(.20f,.17f,.17f);
@@ -13,9 +13,9 @@ public sealed partial class ValleyRenderer
         {
             var a = x*MathF.Cos(roll)-y*MathF.Sin(roll);
             var b = x*MathF.Sin(roll)+y*MathF.Cos(roll);
-            var offset = new Vector3(a,b,z)*size;
+            var offset = new Vector3(a,b*MathF.Cos(pitch)-z*MathF.Sin(pitch),b*MathF.Sin(pitch)+z*MathF.Cos(pitch))*size;
             var center = Rotate(offset,yaw);
-            Box(at+center,new Vector3(w,h,d)*size,color,yaw,travel:travel+Rotate(offset,yaw+turn)-center,roll:roll+tilt,material:material,turn:turn);
+            Box(at+center,new Vector3(w,h,d)*size,color,yaw,travel:travel+Rotate(offset,yaw+turn)-center,roll:roll+tilt,material:material,turn:turn,pitch:pitch);
         }
         switch (kind)
         {

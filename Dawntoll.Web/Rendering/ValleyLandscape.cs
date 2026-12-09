@@ -6,6 +6,7 @@ namespace Dawntoll.Web.Rendering;
 
 public sealed partial class ValleyRenderer
 {
+    private const float RackTop = .835f;
     private byte[] Scenery()
     {
         _instances.Clear();
@@ -140,8 +141,8 @@ public sealed partial class ValleyRenderer
         if (site == map.FreightCar)
         {
             var shelf = center + new Vector3(-.77f,.78f,0);
-            Box(shelf,new(.44f,.055f,1.77f),Timber,material:Surface.Timber);
-            Box(shelf+new Vector3(.43f,0,0),new(.025f,.055f,1.77f),new(.86f,.57f,.23f));
+            Box(shelf-new Vector3(.025f,0,0),new(.415f,RackTop-.78f,1.77f),Timber,material:Surface.Timber);
+            Box(shelf+new Vector3(.415f,0,0),new(.025f,RackTop-.78f,1.77f),new(.86f,.57f,.23f));
             foreach (var end in new[] {-1.65f,1.65f})
                 Box(shelf+new Vector3(0,-.39f,end),new(.35f,.39f,.045f),Iron);
         }

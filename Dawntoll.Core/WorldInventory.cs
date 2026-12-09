@@ -81,7 +81,7 @@ public static class WorldInventory
                 elevation = site.FloorHeight+ceiling-15;
                 rise = Math.Min(0,rise);
             }
-            var landing = map.WalkingHeight(next);
+            var landing = map.ItemSupportHeight(next);
             var flight = elevation <= landing ? null : new ItemFlight(elevation,next.X-item.Position.X,next.Z-item.Position.Z,rise);
             items[i] = item with { Position=next, Flight=flight };
         }

@@ -13,4 +13,26 @@ public sealed class RailLine(int seed)
     }
 
     public double Clearance(GroundPoint p) => Math.Abs(p.X-Center(p.Z));
+
+    public double SupportHeight(GroundPoint p)
+    {
+        if (Clearance(p) > 160) return double.NegativeInfinity;
+        var support = double.NegativeInfinity;
+        var segment = (int)Math.Floor(p.Z / 100d) * 100;
+        for (var z = segment - 100; z <= segment + 100; z += 100)
+        {
+            if (z < -ValleyMap.Limit || z >= ValleyMap.Limit) continue;
+            var start = Center(z);
+            var dx = Center(z + 100) - start;
+            var length = Math.Sqrt(dx * dx + 10000);
+            var along = ((p.X - start) * dx + (p.Z - z) * 100) / length;
+            var across = Math.Abs(((p.X - start) * 100 - (p.Z - z) * dx) / length);
+            if (along < 0 || along > length || across > 144) continue;
+            support = Math.Max(support, 4.7);
+            if (Math.Abs(along - length * .5) <= 13 && across <= 116) support = Math.Max(support, 12.1);
+            var flange = Math.Abs(across - 73);
+            if (flange <= 9) support = Math.Max(support, flange <= 4.7 ? 29 : 15.8);
+        }
+        return support;
+    }
 }

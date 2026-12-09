@@ -55,10 +55,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         foreach(var s in frame.Supplies.Where(s=>s.Available && !s.Stowed))
         {
             var previous=start.Supplies.FirstOrDefault(p=>p.Id==s.Id) ?? s;
-            var point=ItemPosition(s);
-            var origin=previous.Available ? ItemPosition(previous) : point;
-            var height = s.Kind == ItemKind.Part ? .10f : .14f;
-            Item(s.Kind,origin+Vector3.UnitY*height,s.Id*.62f,s.Kind == ItemKind.Part ? 0 : 1.49f,1.35f,point-origin,variant:s.Id);
+            LooseItem(s,previous);
         }
         foreach(var player in frame.Players)
         {
@@ -72,8 +69,6 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         }
         return InstanceBytes();
     }
-
-    private Vector3 ItemPosition(Supply item) => item.Flight is { } flight ? new(item.Position.X*.01f,flight.Elevation*.01f,item.Position.Z*.01f) : Position(item.Position);
 
     private Vector3 PlayerPosition(PlayerState player) => Position(player.Position)+Vector3.UnitY*(player.Lift*.01f);
 
@@ -108,7 +103,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
             var body = InstanceBytes();
             _instances.Clear();
             foreach (var item in frame.Supplies.Where(s => s.Stowed))
-                Item(item.Kind,Position(item.Position)+Vector3.UnitY*.93f,0,item.Kind==ItemKind.Part?0:.18f,.77f,variant:item.Id);
+                _instances.AddRange(ItemPose(item));
             gpu.InvokeVoid("upload",actors,body,InstanceBytes());
             var held = localId == 0 ? null : WorldInventory.Held(frame.Supplies,localId);
             if (held?.Id != _held) { gpu.InvokeVoid("equip",HeldModel(held)); _held=held?.Id; }

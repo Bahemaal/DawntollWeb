@@ -175,6 +175,18 @@ public sealed class ValleyMap
         return GroundHeight(point);
     }
 
+    public double ItemSupportHeight(GroundPoint point)
+    {
+        foreach (var site in Shelters)
+        {
+            if (site.Bounds.Contains(point)) return site.FloorHeight;
+            var dx = point.X - site.Bounds.Right;
+            if (site.IsRailcar && dx is > 0 and <= 95 && Math.Abs(point.Z - site.Center.Z) <= 75)
+                return site.FloorHeight * (4 - (int)Math.Ceiling(dx * 4 / 95d) + 1) / 4d;
+        }
+        return Math.Max(GroundHeight(point), Track.SupportHeight(point));
+    }
+
     public bool OpenGround(GroundPoint point, int margin) => !Shelters.Any(s => s.Bounds.Contains(point, margin));
 
     public bool CanStand(GroundPoint point, int margin = 22)
