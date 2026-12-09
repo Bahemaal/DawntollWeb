@@ -11,5 +11,6 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - run: dotnet build Dawntoll.Signal -c Release
       - run: dotnet run --project Dawntoll.Tests -c Release
       - run: dotnet publish Dawntoll.Web -c Release -o artifacts/publish

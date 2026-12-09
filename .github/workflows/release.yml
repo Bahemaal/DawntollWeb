@@ -19,6 +19,13 @@ jobs:
           dotnet-version: '10.0.x'
       - run: dotnet run --project Dawntoll.Tests -c Release
       - run: dotnet publish Dawntoll.Web -c Release -o artifacts/publish
+      - name: Build standalone signaling servers
+        run: |
+          for runtime in linux-x64 win-x64; do
+            dotnet publish Dawntoll.Signal -c Release -r "$runtime" --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o "artifacts/server/$runtime"
+          done
+          cp artifacts/server/linux-x64/Dawntoll.Signal dawntoll-signal-linux-x64
+          cp artifacts/server/win-x64/Dawntoll.Signal.exe dawntoll-signal-win-x64.exe
       - name: Prepare static website
         run: |
           mkdir dist
@@ -33,10 +40,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          assets=("dawntoll-${GITHUB_REF_NAME}.zip" dawntoll-signal-linux-x64 dawntoll-signal-win-x64.exe)
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "dawntoll-${GITHUB_REF_NAME}.zip" --clobber
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" "dawntoll-${GITHUB_REF_NAME}.zip" --title "Dawntoll $GITHUB_REF_NAME" --generate-notes
+            gh release create "$GITHUB_REF_NAME" "${assets[@]}" --title "Dawntoll $GITHUB_REF_NAME" --generate-notes
           fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
