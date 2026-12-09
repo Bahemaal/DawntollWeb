@@ -7,9 +7,16 @@
     <canvas tabindex="0" @ref="_canvas" aria-label="Игровая сцена. Нажмите для управления"></canvas>
     @if (Lobby.Game is { } game && game.State.Players.FirstOrDefault(p => p.Id == Lobby.LocalName.Id) is { } local)
     {
-        <FieldHud Game="game" Player="local" Gamepad="Gamepad" />
-        <Minimap Map="game.Map" Frame="game.State" LocalId="local.Id" />
-        @if (local.LastHitTick > 0 && game.State.Tick - local.LastHitTick < 6)
+        @if (local.Health==0)
+        {
+            <div class="death-screen" role="status"><span>До возвращения в вагон</span><strong>@((RailwayGame.RespawnTicks+local.LastHitTick-game.State.Tick+9)/10)</strong></div>
+        }
+        else
+        {
+            <FieldHud Game="game" Player="local" Gamepad="Gamepad" />
+            <Minimap Map="game.Map" Frame="game.State" LocalId="local.Id" />
+        }
+        @if (local.Health is >0 and <3 && local.LastHitTick > 0 && game.State.Tick - local.LastHitTick < 6)
         {
             <div @key="local.LastHitTick" class="damage-flash" aria-hidden="true"></div>
         }

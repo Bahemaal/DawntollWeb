@@ -34,6 +34,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
     private float _pitch = -.035f;
     private Vector3 _eye;
     private Vector3 _travel;
+    private bool _watchingBody;
     private static readonly Vector3 Iron = new(.16f,.22f,.21f);
     private static readonly Vector3 Timber = new(.46f,.30f,.19f);
     public int Heading => ((int)Math.Round(_yaw * 180 / Math.PI) % 360 + 360) % 360;
@@ -62,6 +63,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         foreach(var player in frame.Players)
         {
             var previous=start.Players.FirstOrDefault(p=>p.Id==player.Id) ?? player;
+            if(previous.Health==0 && player.Health>0) previous=player;
             if(player.Id==localId)
             {
                 _eye=PlayerPosition(previous)+new Vector3(0,1.65f,0);
@@ -140,17 +142,50 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
     {
         var seconds=(float)Math.Clamp((now-_clock)/1000,0,.05);
         _clock=now;
-        _yaw+=mouseX*.003f+stickX*seconds*2.7f;
-        _pitch=Math.Clamp(_pitch-mouseY*.003f-stickY*seconds*2,-1,.8f);
         if (frame.Departed)
         {
             if (_departureTime == 0) _departureTime=now;
             _departure=Math.Min(26,(float)(now-_departureTime)*.0035f);
         }
         var interval=Prepare(gpu,frame,now);
+        var player=interval.End.Players.First(p=>p.Id==localId);
+        if(player.Health==0 && interval.End.Bodies?.LastOrDefault(b=>b.Actor==localId) is {} body)
+        {
+            _watchingBody=true;
+            var old=interval.Start.Bodies is {} prior && body.Id<prior.Length ? prior[body.Id] : body;
+            var focus=Vector3.Lerp(old.Point(Joint.Chest),body.Point(Joint.Chest),interval.Blend);
+            var camera=DeathCamera(focus,body.Heading);
+            var look=Vector3.Normalize(focus-camera);
+            Draw(gpu,interval,camera,MathF.Atan2(look.X,look.Z),MathF.Asin(look.Y),0,0);
+            return;
+        }
+        if(_watchingBody)
+        {
+            _watchingBody=false;
+            _yaw=player.Heading*MathF.PI/180;
+            _pitch=-.035f;
+        }
+        _yaw+=mouseX*.003f+stickX*seconds*2.7f;
+        _pitch=Math.Clamp(_pitch-mouseY*.003f-stickY*seconds*2,-1,.8f);
         var eye=frame.Departed ? new Vector3(0,2.1f,_departure+.7f) : _eye+_travel*interval.Blend;
-        var lastSwing=interval.End.Players.First(p=>p.Id==localId).LastSwingTick;
+        var lastSwing=player.LastSwingTick;
         var swing=lastSwing==0 ? 0 : MathF.Sin(MathF.PI*Math.Clamp((interval.Tick-lastSwing)/4f,0,1));
         Draw(gpu,interval,eye,_yaw,_pitch,_departure,swing);
+    }
+
+    private Vector3 DeathCamera(Vector3 focus,int heading)
+    {
+        var offset=Rotate(new(.32f,1.30f,-2.35f),heading*MathF.PI/180);
+        var eye=focus+Vector3.UnitY*.23f;
+        for(var i=1;i<=24;i++)
+        {
+            var sample=focus+offset*(i/24f);
+            var p=new GroundPoint((int)(sample.X*100),(int)(sample.Z*100));
+            if(!map.CanStand(p,9) || sample.Y<(float)map.WalkingHeight(p)*.01f+.12f) break;
+            var site=map.Shelters.FirstOrDefault(s=>s.Bounds.Contains(p));
+            if(site?.Ceiling(p) is int ceiling && sample.Y>(site.FloorHeight+ceiling-10)*.01f) break;
+            eye=sample;
+        }
+        return eye;
     }
 }

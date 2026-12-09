@@ -7,6 +7,7 @@
   --hud-empty: #586661;
   --hud-health: #e8ad77;
   --damage-edge: #ac1c16c2;
+  --death-veil: rgb(10 13 16 / 58%);
   --map-ground: #32423c;
   --map-contour: #647568;
   --map-track: #8c9383;
@@ -215,6 +216,8 @@ footer p { letter-spacing: 0; font-size: .75rem; margin: 0; }
 .game-screen kbd { border: 1px solid var(--hud-line); padding: .05rem .3rem; border-radius: .2rem; font: inherit; font-weight: 700; }
 .interaction-prompt { --map-clearance: calc(var(--radar-size) + 1rem); position: absolute; inset-block-end: clamp(2.875rem, 6.5%, 4.5rem); inset-inline: clamp(.5rem, 100% - 44rem, var(--map-clearance)) var(--map-clearance); margin-inline: auto; inline-size: fit-content; padding: .84rem min(3vw, 1.3rem); border-radius: .65rem; font-size: 1.7rem; line-height: 1.15; text-align: center; overflow-wrap: anywhere; pointer-events: none; }
 .interaction-prompt kbd { padding: .1rem .6rem; border-radius: .4rem; }
+.death-screen { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: .4rem; background: var(--death-veil); color: var(--hud-ink); pointer-events: none; }
+.death-screen strong { font-size: clamp(5rem, 16vmin, 12rem); line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; }
 .interaction-prompt .repair-hint { font-size: clamp(1rem, 2.5vw, 1.25rem); }
 .interaction-prompt div + .repair-hint { margin-block-start: .4rem; }
 .game-screen .scoreboard { inset: auto auto .65rem .65rem; padding: .35rem .55rem; pointer-events: auto; }
