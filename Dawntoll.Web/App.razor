@@ -1,6 +1,6 @@
 @implements IAsyncDisposable
 <PageTitle>Dawntoll - до рассвета</PageTitle>
-  <header class="masthead"><a class="brand" href="./" aria-label="Dawntoll, главная"><img src="./mark.svg" alt="" width="32" height="32">DAWNTOLL<span>ДО РАССВЕТА</span></a><span class="build">ПРОТОТИП / 0.1.3</span></header>
+  <header class="masthead"><a class="brand" href="./" aria-label="Dawntoll, главная"><img src="./mark.svg" alt="" width="32" height="32">DAWNTOLL<span>ДО РАССВЕТА</span></a><span class="build">ПРОТОТИП / @SignalCodec.Version</span></header>
   <main>
     <section class="intro" aria-labelledby="title">
       <div class="intro-copy"><p class="eyebrow">КООПЕРАТИВНОЕ ВЫЖИВАНИЕ</p><h1 id="title">Ночь переживём.<br><em>На рассвете - в путь.</em></h1><p class="lead">Поезд встал. Впереди неизвестность, вокруг - заражённые. Найдите припасы, обустройте базу и почините состав.<br>Первый свет - ваш сигнал к отправлению.</p><div class="intro-foot"><span class="sun-symbol">◒</span><span>ОДИН ПОЕЗД. ОДНА КОМАНДА. ОДИН РАССВЕТ.</span></div></div>
@@ -12,11 +12,7 @@
       <div class="workspace">
         <section class="connection panel" aria-labelledby="connection-title">
           <div class="panel-title"><h3 id="connection-title">Соединение</h3><span class="capacity">ХОСТ + 1 ГОСТЬ</span></div>
-          <div class="tabs" role="group" aria-label="Роль в экипаже">
-            <button id="host-tab" class="@(HostRole ? "selected" : "")" aria-pressed="@HostRole.ToString().ToLowerInvariant()" disabled="@ControlsLocked" @onclick="() => SelectRoleAsync(true)">Создать экипаж</button>
-            <button id="guest-tab" class="@(!HostRole ? "selected" : "")" aria-pressed="@((!HostRole).ToString().ToLowerInvariant())" disabled="@ControlsLocked" @onclick="() => SelectRoleAsync(false)">Присоединиться</button>
-          </div>
-          <p id="instructions" class="instructions">@(HostRole ? "Создайте приглашение и отправьте его попутчику. Он вернёт вам ссылку с ответом." : "Вставьте приглашение хоста. Затем передайте ему вашу ссылку с ответом.")</p>
+          <p id="instructions" class="instructions">@(HostRole ? "Для входа гостем откройте ссылку от хоста." : $"Подключаемся к {Session.RemoteName?.Dative}.")</p>
           @if (ShowCreate) { <button id="create" class="primary wide" disabled="@ControlsLocked" @onclick="HostAsync">Создать приглашение</button> }
           @if (ShowExchange)
           {
@@ -45,15 +41,15 @@
           <aside class="roster" aria-label="Список участников">
             <h4>Экипаж</h4>
             <ul>
-              <li><InputIcon Gamepad="LocalGamepad" /> Вы</li>
-              @if (Connected) { <li><InputIcon Gamepad="RemoteGamepad" /> @(HostRole ? "Гость" : "Хост")</li> }
+              <li><InputIcon Gamepad="LocalGamepad" /> @Session.LocalName.Name (вы)</li>
+              @if (Connected) { <li><InputIcon Gamepad="RemoteGamepad" /> @Session.RemoteName?.Name</li> }
             </ul>
           </aside>
           <div id="messages" @ref="MessagesElement" class="messages" role="log" aria-live="polite" aria-label="Сообщения экипажа">
             @if (Messages.Count == 0) { <div id="empty-chat" class="empty-chat"><span class="radio-icon" aria-hidden="true">⌁</span><h4>В эфире пока тихо</h4><p>Подключите попутчика.<br>Здесь появятся ваши сообщения.</p></div> }
             @foreach (var message in Messages)
             {
-              <article @key="message.Id" class="message @(message.Local ? "local" : "")"><small>@(message.Local ? "ВЫ" : "ПОПУТЧИК") · @message.ReceivedAt.ToString("HH:mm")</small><p>@message.Text</p></article>
+              <article @key="message.Id" class="message @(message.Local ? "local" : "")"><small>@(message.Local ? Session.LocalName.Name : Session.RemoteName?.Name) · @message.ReceivedAt.ToString("HH:mm")</small><p>@message.Text</p></article>
             }
           </div>
           <form id="chat-form" class="composer" @onsubmit="SendAsync" @onsubmit:preventDefault><label class="sr-only" for="message">Сообщение попутчику</label><input id="message" placeholder="@(Connected ? "Сообщение попутчику..." : "Сначала установите связь")" maxlength="1000" autocomplete="off" disabled="@(!Connected || Sending)" required @bind="MessageText" @bind:event="oninput"><button id="send" class="primary" disabled="@(!Connected || Sending)">Отправить</button></form>

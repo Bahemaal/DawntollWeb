@@ -5,15 +5,16 @@ using System.Text.Json;
 namespace Dawntoll.Core;
 
 public sealed record SessionDescription(string Type, string Sdp);
-public sealed record SignalEnvelope(int V, string SessionId, string Type, string Sdp);
+public sealed record SignalEnvelope(int V, string SessionId, string Type, string Sdp, string Version, int CallsignId);
 
 public static class SignalCodec
 {
+    public static string Version { get; } = typeof(SignalCodec).Assembly.GetName().Version!.ToString(3);
     public const int MaximumSize = 24000;
 
-    public static string Encode(SessionDescription description, string sessionId)
+    public static string Encode(SessionDescription description, string sessionId, int callsignId = 1)
     {
-        var envelope = new SignalEnvelope(1, sessionId, description.Type, description.Sdp);
+        var envelope = new SignalEnvelope(2, sessionId, description.Type, description.Sdp, Version, callsignId);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(envelope, WireJsonContext.Default.SignalEnvelope);
         using var output = new MemoryStream();
         using (var compression = new DeflateStream(output, CompressionLevel.SmallestSize, true))
@@ -62,8 +63,8 @@ public static class SignalCodec
         {
             throw new ConnectionException("SIGNAL_CORRUPT", "Данные ссылки повреждены или обрезаны. Попросите отправить ссылку целиком.");
         }
-        if (signal.V != 1) throw new ConnectionException("SIGNAL_VERSION", "Версия ссылки не поддерживается. Обновите сайт у обоих участников.");
-        if (signal.Type is not ("offer" or "answer") || string.IsNullOrEmpty(signal.Sdp) || !Guid.TryParseExact(signal.SessionId, "D", out _))
+        if (signal.V != 2 || signal.Version != Version) throw new ConnectionException("SIGNAL_VERSION", "Версия ссылки не поддерживается. Обновите сайт у обоих участников.");
+        if (!Callsign.IsValid(signal.CallsignId) || signal.Type is not ("offer" or "answer") || string.IsNullOrEmpty(signal.Sdp) || !Guid.TryParseExact(signal.SessionId, "D", out _))
             throw new ConnectionException("SIGNAL_DATA_INVALID", "В ссылке отсутствуют необходимые данные соединения. Создайте её заново.");
         if (prefix != null && (prefix == "invite" ? "offer" : "answer") != signal.Type)
             throw new ConnectionException("SIGNAL_LABEL_MISMATCH", "Метка ссылки не соответствует содержимому. Не меняйте #invite= и #answer= вручную.");

@@ -2,6 +2,8 @@ namespace Dawntoll.Core;
 
 public sealed class CrewSession(Func<IPeerTransport> createTransport) : IAsyncDisposable
 {
+    public Callsign LocalName { get; private set; } = Callsign.Choose([]);
+    public Callsign? RemoteName { get; private set; }
     private IPeerTransport? _transport;
     private string? _sessionId;
     private bool _host;
@@ -52,16 +54,18 @@ public sealed class CrewSession(Func<IPeerTransport> createTransport) : IAsyncDi
         var description = await transport.OfferAsync();
         EnsureCurrent(transport);
         StateChanged?.Invoke("waiting");
-        return SignalCodec.Encode(description, id);
+        return SignalCodec.Encode(description, id, LocalName.Id);
     }
 
     public async Task<string> JoinAsync(string input)
     {
         var signal = SignalCodec.Decode(input, "offer");
         var transport = await StartAsync(false, signal.SessionId);
+        RemoteName = Callsign.Get(signal.CallsignId);
+        if (LocalName == RemoteName) LocalName = Callsign.Choose([RemoteName.Id]);
         var description = await transport.AnswerAsync(new(signal.Type, signal.Sdp));
         EnsureCurrent(transport);
-        return SignalCodec.Encode(description, signal.SessionId);
+        return SignalCodec.Encode(description, signal.SessionId, LocalName.Id);
     }
 
     public async Task AcceptAsync(string input)
@@ -71,6 +75,7 @@ public sealed class CrewSession(Func<IPeerTransport> createTransport) : IAsyncDi
         if (!_host || transport == null) throw new ConnectionException("SESSION_NOT_HOST", "Ответ нужно вставить в исходную вкладку хоста.");
         if (_accepted) throw new ConnectionException("ANSWER_ALREADY_ACCEPTED", "Ответ уже принят. Для другого гостя создайте новое приглашение.");
         if (signal.SessionId != _sessionId) throw new ConnectionException("SESSION_MISMATCH", "Этот ответ относится к другому приглашению. Попросите гостя открыть текущее приглашение.");
+        RemoteName = Callsign.Get(signal.CallsignId);
         await transport.AcceptAsync(new(signal.Type, signal.Sdp));
         EnsureCurrent(transport);
         _accepted = true;
@@ -106,6 +111,7 @@ public sealed class CrewSession(Func<IPeerTransport> createTransport) : IAsyncDi
         _transport = null;
         _accepted = false;
         _sessionId = null;
+        RemoteName = null;
         _seen.Clear();
         _seenOrder.Clear();
         if (transport != null) await transport.DisposeAsync();
