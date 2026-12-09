@@ -211,7 +211,7 @@ Check("seeded terrain, structures and walkable entrances agree for host and repl
         }
         landscapes.Add(highest);
         Assert(highest > 900 && host.Map.GroundHeight(RailwayGame.Train) == 0);
-        Assert(host.State.Supplies.All(s => host.Map.OpenGround(s.Position, 200)));
+        Assert(host.State.Supplies.Where(s => s.Kind == ItemKind.Part).All(s => host.Map.OpenGround(s.Position, 200)));
         Assert(host.Map.Shelters.Select(s => s.Bounds).SequenceEqual(replica.Map.Shelters.Select(s => s.Bounds)));
         foreach (var site in host.Map.Shelters)
         {
@@ -244,6 +244,47 @@ Check("held sprint, walker facing and damage survive deltas", () =>
     Assert(game.State.Walkers[0].Heading == 90 && guest.State.Walkers[0].Heading == 90);
     Assert(game.State.Players[0].LastHitTick >= 20 && guest.State.Players[0] == game.State.Players[0]);
     Assert(guest.State.Seed == 17);
+});
+
+Check("single-slot interactions, weapon hits and ownership replicate", () =>
+{
+    var initial = new RailwayGame([1, 2], 8).State;
+    var start = new GroundPoint(380, 920);
+    var items = initial.Supplies.Select(s => s with { Position = new(-2300, 900) }).ToArray();
+    items[10] = items[10] with { Position = start };
+    var host = new RailwayGame(initial with { Supplies = items, Players = [new(1,start),new(2,start)], Walkers = [new(2,start.Offset(0,90),2)] });
+    var guest = new RailwayGame(host.State);
+    void Step()
+    {
+        Assert(guest.Apply(host.Step()));
+        Assert(guest.State.Supplies.SequenceEqual(host.State.Supplies) && guest.State.Players.SequenceEqual(host.State.Players));
+    }
+    host.Input(1,new(0,0,0,false,true)); Step();
+    Assert(host.State.Walkers[0].Health == 2 && host.State.Players[0].LastSwingTick == 0);
+    Assert(WorldInventory.Nearby(host.Map,host.State.Players[0],host.State.Supplies,0).Item?.Kind == ItemKind.Wrench);
+    host.Input(1,new(0,0,0,true,false)); host.Input(1,new(0,0,0,false,false));
+    host.Input(2,new(0,0,0,true,false)); Step();
+    Assert(WorldInventory.Held(host.State.Supplies,1)?.Kind == ItemKind.Wrench && WorldInventory.Held(host.State.Supplies,2) == null);
+    host.Input(1,new(0,0,0,false,true)); Step();
+    Assert(host.State.Walkers[0].Health == 1);
+    host.Input(1,new(0,0,0,false,false,Drop:true)); Step();
+    Assert(host.State.Supplies[10].Available && WorldInventory.Held(host.State.Supplies,1) == null);
+
+    var repair = 0;
+    var player = new PlayerState(1,start);
+    items = host.State.Supplies.ToArray();
+    items[11] = items[11] with { Position = start.Offset(0,60) };
+    WorldInventory.Act(host.Map,player,items,ref repair,false);
+    WorldInventory.Act(host.Map,player,items,ref repair,false);
+    Assert(WorldInventory.Held(items,1)?.Kind == ItemKind.WireBat && items[10].Available);
+    var enemy = new[] { new Walker(2,start.Offset(0,140),2) };
+    WorldInventory.Swing(host.Map,player,items,enemy,10);
+    Assert(enemy[0].Health == 0);
+    items[0] = items[0] with { Position = start };
+    WorldInventory.Act(host.Map,player,items,ref repair,false);
+    Assert(WorldInventory.Held(items,1)?.Kind == ItemKind.Part && items[11].Available);
+    WorldInventory.Act(host.Map,player with { Position = RailwayGame.Train },items,ref repair,false);
+    Assert(repair == 1 && WorldInventory.Held(items,1) == null);
 });
 
 Check("replicas apply ordered deltas and identify damaged supplies", () =>
@@ -285,10 +326,10 @@ Check("a lone crew member collects parts, repairs the train and leaves at sunris
         Walk(supply.Position);
         game.Input(1, new(0, 0, 0, true, true));
         game.Step();
+        Walk(RailwayGame.Train);
+        game.Input(1, new(0, 0, 0, true, false));
+        game.Step();
     }
-    Walk(RailwayGame.Train);
-    game.Input(1, new(0, 0, 0, true, false));
-    game.Step();
     Assert(game.State.Repaired == RailwayGame.RepairCost && !game.State.Departed);
     while (game.State.Tick < RailwayGame.SunriseTick) game.Step();
     Assert(game.State.Departed);

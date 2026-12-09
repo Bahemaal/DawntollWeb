@@ -42,13 +42,13 @@ public sealed partial class CrewLobby
             }
             catch (JsonException) { return null; }
         }
-        if (data == null || (data.Version != SignalCodec.Version && data.Version != "0.1.2") || data.Crew == Guid.Empty || !Callsign.IsValid(data.Name) || !Callsign.IsValid(data.Captain)
+        if (data == null || (data.Version != SignalCodec.Version && data.Version is not ("0.1.2" or "0.1.3")) || data.Crew == Guid.Empty || !Callsign.IsValid(data.Name) || !Callsign.IsValid(data.Captain)
             || data.Capacity is < 1 or > 6 || data.Passes == null || data.Passes.Length >= data.Capacity
             || data.Passes.Any(p => p == null || !Callsign.IsValid(p.Name) || p.Secret?.Length != 64)
             || data.Passes.Select(p => p.Name).Distinct().Count() != data.Passes.Length
             || (data.Capacity == 1 && (!data.Host || data.Shared || data.Route != null || data.World == null))
             || (!data.Host && (data.Passes.Length != 1 || data.Passes[0].Name != data.Name))) return null;
-        if (data.World != null && (!ValidCheckpoint(data.World) || !ValidCrew(data, data.World)))
+        if (data.World != null && (!ValidCheckpoint(data.World, data.Version != SignalCodec.Version) || !ValidCrew(data, data.World)))
         {
             if (data.Host) return null;
             data = data with { World = null };
@@ -72,6 +72,8 @@ public sealed partial class CrewLobby
                 Players = legacy.Players.Select(p => p with { Position = Place(p.Position) }).ToArray(),
                 Walkers = legacy.Walkers.Select(w => w with { Position = Place(w.Position) }).ToArray() } };
         }
+        if (data.World is { Supplies.Length: WorldInventory.PartCount } old)
+            data = data with { Version = SignalCodec.Version, World = WorldInventory.Migrate(old) };
         return data;
     }
 
@@ -82,11 +84,14 @@ public sealed partial class CrewLobby
         return !data.Host || names.SetEquals(data.Passes.Select(p => p.Name).Append(data.Name));
     }
 
-    private static bool ValidCheckpoint(WorldFrame frame) =>
+    private static bool ValidCheckpoint(WorldFrame frame, bool legacy) =>
         frame.Tick >= 0 && frame.Repaired is >= 0 and <= RailwayGame.RepairCost
         && frame.Players is { Length: >= 1 and <= 6 } && frame.Players.All(p => p != null && Callsign.IsValid(p.Id))
         && frame.Players.Select(p => p.Id).Distinct().Count() == frame.Players.Length
-        && frame.Supplies is { Length: 10 } && frame.Supplies.All(s => s != null && s.Id is >= 0 and < 10)
+        && frame.Supplies != null && (frame.Supplies.Length == WorldInventory.ItemCount || legacy && frame.Supplies.Length == WorldInventory.PartCount)
+        && frame.Supplies.All(s => s != null && s.Id >= 0 && s.Id < frame.Supplies.Length
+            && Enum.IsDefined(s.Kind) && (s.Carrier == 0 || !s.Available && frame.Players.Any(p => p.Id == s.Carrier)))
+        && frame.Supplies.Where(s => s.Carrier != 0).GroupBy(s => s.Carrier).All(group => group.Count() == 1)
         && frame.Supplies.Select(s => s.Id).Distinct().Count() == frame.Supplies.Length
         && frame.Walkers is { Length: 3 } && frame.Walkers.All(w => w != null && w.Id is >= 0 and < 10);
 
