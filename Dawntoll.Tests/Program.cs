@@ -60,55 +60,64 @@ Check("chat validates envelopes without interpreting HTML", () =>
     foreach (var payload in new[] { "{}", "{", "null", "{\"v\":1,\"kind\":\"chat\",\"id\":\"x\",\"text\":[]}", new string('a', 8001) }) Assert(ChatProtocol.Parse(payload) == null);
 });
 
-checks.Add(("session accepts only one answer for its invitation", async () =>
+foreach (var shared in new[] { false, true })
 {
-    var peer = new FakePeer();
-    await using var host = new CrewSession(() => peer);
-    var offer = SignalCodec.Decode(await host.HostAsync());
-    await RejectAsync("SIGNAL_WRONG_TYPE", () => host.AcceptAsync(SignalCodec.Encode(new("offer", "offer"), offer.SessionId)));
-    await RejectAsync("SESSION_MISMATCH", () => host.AcceptAsync(SignalCodec.Encode(new("answer", "answer"), Guid.NewGuid().ToString())));
-    Assert(peer.Accepted == 0);
-    await host.AcceptAsync(SignalCodec.Encode(new("answer", "answer"), offer.SessionId));
-    Assert(peer.Accepted == 1);
-    await RejectAsync("ANSWER_ALREADY_ACCEPTED", () => host.AcceptAsync(SignalCodec.Encode(new("answer", "answer"), offer.SessionId)));
-}));
-
-checks.Add(("guest response preserves identity", async () =>
-{
-    await using var guest = new CrewSession(() => new FakePeer());
-    var id = Guid.NewGuid().ToString();
-    var response = await guest.JoinAsync(SignalCodec.Encode(new("offer", "offer"), id));
-    var answer = SignalCodec.Decode(response, "answer");
-    Assert(answer.SessionId == id);
-    await RejectAsync("SIGNAL_WRONG_TYPE", () => guest.JoinAsync(response));
-}));
-
-checks.Add(("replaced sessions reject stale events and duplicate packets", async () =>
-{
-    var peers = new List<FakePeer>();
-    await using var session = new CrewSession(() => { var peer = new FakePeer(); peers.Add(peer); return peer; });
-    var messages = new List<ChatMessage>();
-    var states = new List<string>();
-    session.MessageReceived += messages.Add;
-    session.StateChanged += states.Add;
-    await session.HostAsync();
-    await session.HostAsync();
-    Assert(peers[0].Disposed);
-    var count = states.Count;
-    peers[0].EmitState("connected");
-    peers[0].EmitMessage(ChatProtocol.Encode(ChatProtocol.Create("stale")));
-    Assert(states.Count == count && messages.Count == 0);
-    var payload = ChatProtocol.Encode(ChatProtocol.Create("valid"));
-    peers[1].EmitMessage(payload);
-    peers[1].EmitMessage(payload);
-    peers[1].EmitMessage("{}");
-    Assert(messages.Count == 1);
-    peers[1].IsOpen = true;
-    await session.SendAsync("reply");
-    Assert(ChatProtocol.Parse(peers[1].Sent.Single())?.Text == "reply");
-    await session.ResetAsync();
-    await RejectAsync("CHANNEL_NOT_OPEN", () => session.SendAsync("after close"));
-}));
+    checks.Add(($"six participants, {(shared ? "shared" : "personal")} invitations and authenticated return", async () =>
+    {
+        var peers = new List<FakePeer>();
+        FakePeer Factory() { var peer = new FakePeer(); peers.Add(peer); return peer; }
+        await using var host = new CrewLobby(Factory);
+        host.Create(6, shared);
+        var guests = new List<CrewLobby>();
+        var exchanges = new List<(string Answer, FakePeer[] Candidates)>();
+        var offers = new List<FakePeer>();
+        string? link = null;
+        for (var i = 0; i < 5; i++)
+        {
+            if (!shared || link == null)
+            {
+                peers.Clear();
+                link = await host.InviteAsync();
+                offers.AddRange(peers);
+            }
+            peers.Clear();
+            var guest = new CrewLobby(Factory);
+            guests.Add(guest);
+            var answer = await guest.JoinAsync(link);
+            exchanges.Add((answer, peers.ToArray()));
+        }
+        foreach (var exchange in exchanges.AsEnumerable().Reverse())
+        {
+            await host.AcceptAsync(exchange.Answer);
+            var selected = offers.Single(peer => peer.Accepted > 0 && peer.Other == null);
+            var index = shared ? offers.IndexOf(selected) : 0;
+            selected.Connect(exchange.Candidates[index]);
+        }
+        Assert(host.Members.Count() == 6 && guests.All(g => g.Members.Count() == 6));
+        await RejectAsync("ANSWER_ALREADY_ACCEPTED", () => host.AcceptAsync(exchanges[0].Answer));
+        await guests[1].ReportInputAsync(true);
+        Assert(guests.All(g => g.Members.Single(m => m.Name == guests[1].LocalName.Id).Gamepad));
+        var messages = new List<ChatMessage>();
+        guests[1].MessageReceived += messages.Add;
+        await guests[0].SendAsync("Привет");
+        Assert(messages.Single().Author == guests[0].LocalName.Name);
+        await host.StartAsync();
+        Assert(guests.All(g => g.Started));
+        await RejectAsync("GAME_STARTED", () => host.AcceptAsync(exchanges[0].Answer));
+        var saved = CrewLobby.Load(guests[0].Save())!;
+        var originalHost = CrewLobby.Load(host.Save())!;
+        await host.ResetAsync();
+        host.RestoreHost(originalHost);
+        peers.Clear();
+        var invitation = await host.ReturnInviteAsync(saved.Name);
+        var sender = peers.Single();
+        await using var returned = new CrewLobby(Factory);
+        await host.AcceptAsync(await returned.JoinAsync(invitation, saved));
+        sender.Connect(peers.Last());
+        Assert(returned.Started && returned.LocalName.Id == saved.Name && returned.Game != null);
+        foreach (var guest in guests) await guest.DisposeAsync();
+    }));
+}
 
 Check("replicas apply ordered deltas and identify damaged supplies", () =>
 {
@@ -173,11 +182,19 @@ sealed class FakePeer : IPeerTransport
     public bool IsOpen { get; set; }
     public bool Disposed { get; private set; }
     public int Accepted { get; private set; }
-    public List<string> Sent { get; } = [];
+    public FakePeer? Other { get; private set; }
+    public void Connect(FakePeer other)
+    {
+        Other = other;
+        other.Other = this;
+        IsOpen = other.IsOpen = true;
+        other.EmitState("connected");
+        EmitState("connected");
+    }
     public Task<SessionDescription> OfferAsync() => Task.FromResult(new SessionDescription("offer", "offer"));
     public Task<SessionDescription> AnswerAsync(SessionDescription description) => Task.FromResult(new SessionDescription("answer", "answer"));
     public Task AcceptAsync(SessionDescription description) { Accepted++; return Task.CompletedTask; }
-    public Task SendAsync(string payload) { if (!IsOpen) throw new ConnectionException("CHANNEL_NOT_OPEN", "closed"); Sent.Add(payload); return Task.CompletedTask; }
+    public Task SendAsync(string payload) { if (!IsOpen) throw new ConnectionException("CHANNEL_NOT_OPEN", "closed"); Other?.EmitMessage(payload); return Task.CompletedTask; }
     public void EmitMessage(string payload) => MessageReceived?.Invoke(payload);
     public void EmitState(string state) => StateChanged?.Invoke(state);
     public ValueTask DisposeAsync() { Disposed = true; return ValueTask.CompletedTask; }
