@@ -103,15 +103,8 @@ h1 em { font-style: normal; color: var(--accent); }
 .intro-foot { display: flex; align-items: center; gap: .75rem; margin-block-start: 1.875rem; font-size: .6875rem; line-height: 1.7; font-weight: 500; }
 .sun-symbol { color: var(--accent); font-size: 1.75rem; flex: none; }
 .landscape { aspect-ratio: 5 / 3; min-inline-size: 0; position: relative; overflow: hidden; background: linear-gradient(var(--sky), var(--horizon) 60%, var(--dawn)); border-radius: 2px; }
-.sun { position: absolute; inline-size: 22%; aspect-ratio: 1; border-radius: 50%; background: var(--sun); inset-block-start: 16%; inset-inline-end: 14%; box-shadow: 0 0 5rem var(--sun-glow); }
-.hills { position: absolute; inline-size: 140%; inset-inline-start: -20%; clip-path: polygon(0 50%,15% 32%,29% 46%,44% 9%,60% 42%,72% 17%,89% 46%,100% 30%,100% 100%,0 100%); }
-.far { block-size: 47%; inset-block-end: 15%; background: var(--hill-far); }
-.near { block-size: 37%; inset-block-end: 8%; background: var(--hill-near); transform: scaleX(-1); }
-.rail { position: absolute; inset-inline: 0; inset-block-end: 18%; block-size: 1.7%; background: var(--rail); box-shadow: 0 .5rem 0 var(--rail-shadow); }
-.train { position: absolute; display: flex; gap: 1.5%; inset-block-end: 20%; inset-inline-start: 16%; inline-size: 48%; block-size: 11%; }
-.train i { display: block; flex: 1; background: var(--train); border-radius: 4px 4px 0 0; position: relative; border-block-end: 3px solid var(--train-base); }
-.train i::before { content: ''; position: absolute; inset-inline: 12%; inset-block-start: 25%; block-size: 27%; background: repeating-linear-gradient(to right, var(--window) 0 18%, var(--train) 18% 32%); }
-.train i:last-child { flex: .85; clip-path: polygon(0 0,70% 0,100% 75%,100% 100%,0 100%); }
+.landscape canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.landscape canvas[hidden] { display: none; }
 .landscape-caption { position: absolute; inset-block-end: 4%; inset-inline: 4%; display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .75rem; font-size: .625rem; font-weight: 600; color: var(--caption); }
 .section-heading { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; margin-block-end: 1.625rem; gap: 1rem 2rem; }
 .section-heading .eyebrow { margin-block-end: .625rem; }

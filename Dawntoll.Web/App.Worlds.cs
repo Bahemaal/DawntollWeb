@@ -15,6 +15,7 @@ public sealed record WorldEntry(string Key, Guid Crew, int Name, bool Host, bool
 
 public partial class App
 {
+    private int _previewSeed = Random.Shared.Next();
     private WorldEntry[] _worlds = [];
     private bool _ready;
     private bool _replaceSolo;
@@ -51,7 +52,7 @@ public partial class App
 
     private Task StartGameAsync() => RunAsync(async () =>
     {
-        await Session.StartAsync();
+        await Session.StartAsync(_previewSeed);
         if (!NoticeError) SetNotice("");
     });
 
@@ -66,7 +67,7 @@ public partial class App
             _replaceSolo = false;
             HostRole = true;
             SetNotice("");
-            await Session.StartSoloAsync();
+            await Session.StartSoloAsync(_previewSeed);
             if (!await SaveAsync())
             {
                 await Session.ResetAsync();

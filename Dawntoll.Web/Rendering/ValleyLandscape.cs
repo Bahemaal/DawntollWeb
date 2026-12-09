@@ -15,12 +15,11 @@ public sealed partial class ValleyRenderer
         {
             var normal = Vector3.Normalize(Vector3.Cross(c - a, b - a));
             var height = (a.Y + b.Y + c.Y) / 3;
-            var shade = .81f + .19f * Vector3.Dot(normal, Vector3.Normalize(new Vector3(-.5f, .8f, -.3f)));
             var grass = Vector3.Lerp(new(.33f,.43f,.31f), new(.54f,.56f,.36f), .5f + .5f * MathF.Sin(x * .48f + z * .15f));
             var rock = Vector3.Lerp(grass, new(.48f,.49f,.45f), Math.Clamp(height / 16 + (1 - normal.Y) * 1.9f, 0, 1));
             var color = tint ?? Vector3.Lerp(rock, new(.86f,.86f,.78f), Math.Clamp((height - 15) / 6, 0, 1));
             foreach (var vertex in new[] {a,b,c})
-                terrain.AddRange([vertex.X,vertex.Y,vertex.Z,shade,color.X,color.Y,color.Z]);
+                terrain.AddRange([vertex.X,vertex.Y,vertex.Z,1,color.X,color.Y,color.Z]);
         }
         for (var z = 0; z < ValleyMap.Cells; z++)
         for (var x = 0; x < ValleyMap.Cells; x++)
@@ -99,7 +98,7 @@ public sealed partial class ValleyRenderer
     private void Structure(Shelter site)
     {
         var floor = site.IsRailcar ? .42f : 0f;
-        var height = site.Kind switch { ShelterKind.Depot => 3.9f, ShelterKind.SignalBox => 3.45f, _ => 2.75f };
+        var height = site.WallHeight * .01f;
         var body = site.Kind switch
         {
             ShelterKind.Engine => new Vector3(.20f,.30f,.29f), ShelterKind.Coach => new(.45f,.29f,.19f),
@@ -143,6 +142,14 @@ public sealed partial class ValleyRenderer
         {
             Box(center+Vector3.UnitY*(height+1.6f),new(.065f,1.6f,.065f),Iron);
             Box(center+Vector3.UnitY*(height+2.75f),new(.85f,.045f,.055f),Iron);
+        }
+        if (site == map.FreightCar)
+        {
+            var shelf = center + new Vector3(-.77f,.78f,0);
+            Box(shelf,new(.44f,.055f,1.77f),Timber);
+            Box(shelf+new Vector3(.43f,0,0),new(.025f,.055f,1.77f),new(.86f,.57f,.23f));
+            foreach (var end in new[] {-1.65f,1.65f})
+                Box(shelf+new Vector3(0,-.39f,end),new(.35f,.39f,.045f),Iron);
         }
         if (!site.IsRailcar) return;
         for (var step=0;step<4;step++)

@@ -43,10 +43,9 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
 
     private Vector3 Position(GroundPoint p) => new(p.X*.01f,(float)map.WalkingHeight(p)*.01f,p.Z*.01f);
 
-    private void Actor(GroundPoint current, GroundPoint previous, float heading, Vector3 coat, Vector3 skin)
+    private void Actor(Vector3 current, Vector3 origin, float heading, Vector3 coat, Vector3 skin)
     {
-        var origin = Position(previous);
-        var delta = Position(current) - origin;
+        var delta = current - origin;
         Box(origin+new Vector3(0,.82f,0),new(.28f,.42f,.18f),coat,heading,travel:delta);
         Box(origin+new Vector3(0,1.46f,0),new(.2f,.21f,.19f),skin,heading,travel:delta);
         var right = new Vector3(MathF.Cos(heading),0,-MathF.Sin(heading));
@@ -62,7 +61,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
     private byte[] Scene(WorldFrame frame)
     {
         _instances.Clear();
-        foreach(var s in frame.Supplies.Where(s=>s.Available))
+        foreach(var s in frame.Supplies.Where(s=>s.Available && !s.Stowed))
         {
             var point=Position(s.Position);
             var height = s.Kind == ItemKind.Part ? .10f : .14f;
@@ -70,40 +69,77 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         }
         foreach(var player in frame.Players)
         {
-            var previous=_frame?.Players.FirstOrDefault(p=>p.Id==player.Id)?.Position ?? player.Position;
+            var previous=_frame?.Players.FirstOrDefault(p=>p.Id==player.Id) ?? player;
             if(player.Id==localId)
             {
-                _eye=Position(previous)+new Vector3(0,1.65f,0);
-                _travel=Position(player.Position)-Position(previous);
+                _eye=PlayerPosition(previous)+new Vector3(0,1.65f,0);
+                _travel=PlayerPosition(player)-PlayerPosition(previous);
             }
             else Body(player,previous,frame.Supplies);
         }
         foreach(var walker in frame.Walkers.Where(w=>w.Health>0))
         {
             var previous=_frame?.Walkers.FirstOrDefault(w=>w.Id==walker.Id)?.Position ?? walker.Position;
-            Actor(walker.Position,previous,walker.Heading*MathF.PI/180,new(.37f,.2f,.16f),new(.51f,.56f,.32f));
+            Actor(Position(walker.Position),Position(previous),walker.Heading*MathF.PI/180,new(.37f,.2f,.16f),new(.51f,.56f,.32f));
         }
         return InstanceBytes();
     }
 
-    private void Body(PlayerState player, GroundPoint previous, Supply[] items)
+    private Vector3 PlayerPosition(PlayerState player) => Position(player.Position)+Vector3.UnitY*(player.Lift*.01f);
+
+    private void Body(PlayerState player, PlayerState previous, Supply[] items)
     {
         var yaw = player.Heading*MathF.PI/180;
-        Actor(player.Position,previous,yaw,new(.27f,.43f,.62f),new(.8f,.62f,.44f));
+        Actor(PlayerPosition(player),PlayerPosition(previous),yaw,new(.27f,.43f,.62f),new(.8f,.62f,.44f));
         if (WorldInventory.Held(items,player.Id) is { } held)
         {
             var hand = new Vector3(.28f*MathF.Cos(yaw)+.38f*MathF.Sin(yaw),.99f,.38f*MathF.Cos(yaw)-.28f*MathF.Sin(yaw));
-            Item(held.Kind,Position(previous)+hand,yaw,-.20f,1,Position(player.Position)-Position(previous));
+            Item(held.Kind,PlayerPosition(previous)+hand,yaw,-.20f,1,PlayerPosition(player)-PlayerPosition(previous));
         }
     }
 
-    public void Render(IJSInProcessObjectReference gpu, WorldFrame frame, double now, float mouseX, float mouseY, float stickX, float stickY)
+    private float Prepare(IJSInProcessObjectReference gpu, WorldFrame frame, double now)
     {
         if (_frame == null)
         {
             var random = new Random(frame.Seed ^ 0x7d13);
             gpu.InvokeVoid("landscape", Terrain(random), Scenery(random), RollingStock());
         }
+        if (!ReferenceEquals(frame,_frame))
+        {
+            var actors = Scene(frame);
+            _instances.Clear();
+            if (frame.Players.FirstOrDefault(p=>p.Id==localId) is { } local)
+                Body(local,_frame?.Players.FirstOrDefault(p=>p.Id==localId) ?? local,frame.Supplies);
+            var body = InstanceBytes();
+            _instances.Clear();
+            foreach (var item in frame.Supplies.Where(s => s.Stowed))
+                Item(item.Kind,Position(item.Position)+Vector3.UnitY*.93f,0,item.Kind==ItemKind.Part?0:.18f,.77f);
+            gpu.InvokeVoid("upload",actors,body,InstanceBytes());
+            var held = localId == 0 ? null : WorldInventory.Held(frame.Supplies,localId)?.Kind;
+            if (held != _held) { gpu.InvokeVoid("equip",HeldModel(held)); _held=held; }
+            _frame=frame;
+            _arrival=now;
+        }
+        return (float)Math.Clamp((now-_arrival)/100,0,1);
+    }
+
+    private static void Draw(IJSInProcessObjectReference gpu, WorldFrame frame, Vector3 eye, float yaw, float pitch, float blend, float departure, float swing)
+    {
+        var dawn=Math.Min(1,(float)frame.Tick/RailwayGame.SunriseTick);
+        var sunlight=ValleyLight.Direction(dawn);
+        gpu.InvokeVoid("draw",eye.X,eye.Y,eye.Z,MathF.Sin(yaw),MathF.Cos(yaw),MathF.Cos(pitch),MathF.Sin(pitch),blend,dawn,
+            (frame.Tick+blend)*.1f, (frame.Seed % 8191)*.031f, -yaw, departure,sunlight.X,sunlight.Y,sunlight.Z,swing);
+    }
+
+    public void Flyover(IJSInProcessObjectReference gpu, WorldFrame frame, double now, Vector3 eye, Vector3 focus)
+    {
+        var direction=Vector3.Normalize(focus-eye);
+        Draw(gpu,frame,eye,MathF.Atan2(direction.X,direction.Z),MathF.Asin(direction.Y),Prepare(gpu,frame,now),0,0);
+    }
+
+    public void Render(IJSInProcessObjectReference gpu, WorldFrame frame, double now, float mouseX, float mouseY, float stickX, float stickY)
+    {
         var seconds=(float)Math.Clamp((now-_clock)/1000,0,.05);
         _clock=now;
         _yaw+=mouseX*.003f+stickX*seconds*2.7f;
@@ -113,25 +149,10 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
             if (_departureTime == 0) _departureTime=now;
             _departure=Math.Min(26,(float)(now-_departureTime)*.0035f);
         }
-        if (!ReferenceEquals(frame,_frame))
-        {
-            var actors = Scene(frame);
-            _instances.Clear();
-            var local = frame.Players.First(p=>p.Id==localId);
-            Body(local,_frame?.Players.FirstOrDefault(p=>p.Id==localId)?.Position ?? local.Position,frame.Supplies);
-            gpu.InvokeVoid("upload",actors,InstanceBytes());
-            var held = WorldInventory.Held(frame.Supplies,localId)?.Kind;
-            if (held != _held) { gpu.InvokeVoid("equip",HeldModel(held)); _held=held; }
-            _frame=frame;
-            _arrival=now;
-        }
-        var blend=(float)Math.Clamp((now-_arrival)/100,0,1);
+        var blend=Prepare(gpu,frame,now);
         var eye=frame.Departed ? new Vector3(0,2.1f,_departure+.7f) : _eye+_travel*blend;
-        var dawn=Math.Min(1,(float)frame.Tick/RailwayGame.SunriseTick);
-        var sunlight=ValleyLight.Direction(dawn);
         var lastSwing=frame.Players.First(p=>p.Id==localId).LastSwingTick;
         var swing=lastSwing==0 ? 0 : MathF.Sin(MathF.PI*Math.Clamp((frame.Tick-lastSwing+blend)/4f,0,1));
-        gpu.InvokeVoid("draw",eye.X,eye.Y,eye.Z,MathF.Sin(_yaw),MathF.Cos(_yaw),MathF.Cos(_pitch),MathF.Sin(_pitch),blend,dawn,
-            (frame.Tick+blend)*.1f, (frame.Seed % 8191)*.031f, -_yaw, _departure,sunlight.X,sunlight.Y,sunlight.Z,swing);
+        Draw(gpu,frame,eye,_yaw,_pitch,blend,_departure,swing);
     }
 }

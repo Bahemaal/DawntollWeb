@@ -160,6 +160,7 @@ public partial class App
             if (SoloWorld == null || SoloWorld.Crew == Session.Id) return;
         }
         await StopRendezvousAsync();
+        _previewSeed = Random.Shared.Next();
         await Session.LeaveAsync();
         try
         {

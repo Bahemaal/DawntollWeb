@@ -1,0 +1,71 @@
+@implements IAsyncDisposable
+@inject IJSRuntime Runtime
+@using Dawntoll.Web.Rendering
+
+<div class="landscape" aria-label="Панорама горного перегона">
+    <canvas class="tour-live" @ref="_canvas" aria-hidden="true"></canvas>
+    <canvas class="tour-still" @ref="_still" hidden aria-hidden="true"></canvas>
+    <div class="landscape-caption"><span>ПОСЛЕДНИЙ ПЕРЕГОН</span><span>ПЕРВЫЙ СВЕТ</span></div>
+</div>
+
+@code {
+    [Parameter] public int Seed { get; set; }
+    [Parameter] public bool Paused { get; set; }
+    private ElementReference _canvas;
+    private ElementReference _still;
+    private IJSObjectReference? _module;
+    private IJSInProcessObjectReference? _gpu;
+    private DotNetObjectReference<ValleyFlyover>? _receiver;
+    private ValleyTour? _tour;
+    private int? _seed;
+    private bool _opening;
+    private bool _unavailable;
+    private bool _disposed;
+
+    protected override void OnParametersSet()
+    {
+        if (Paused || _seed != Seed) Freeze();
+    }
+
+    private void Freeze()
+    {
+        if (_gpu == null) return;
+        _gpu.InvokeVoid("freeze");
+        _gpu.Dispose();
+        _gpu = null;
+        _tour = null;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_opening || _disposed || _unavailable || _gpu != null || Paused && _seed.HasValue) return;
+        _opening = true;
+        try
+        {
+            _module ??= await Runtime.InvokeAsync<IJSObjectReference>("import","./valley.js");
+            if (_disposed) return;
+            _receiver ??= DotNetObjectReference.Create(this);
+            _seed = Seed;
+            _tour = new ValleyTour(Seed);
+            _gpu = await ValleyDevice.OpenAsync(_module,"createFlyover",_canvas,_still,_receiver);
+            Fly(0);
+            if (Paused || _disposed) Freeze();
+        }
+        catch (JSException) { _unavailable = true; }
+        finally { _opening = false; }
+    }
+
+    [JSInvokable]
+    public void Fly(double now)
+    {
+        if (_gpu != null) _tour?.Render(_gpu,now);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        Freeze();
+        _receiver?.Dispose();
+        if (_module != null) await _module.DisposeAsync();
+    }
+}

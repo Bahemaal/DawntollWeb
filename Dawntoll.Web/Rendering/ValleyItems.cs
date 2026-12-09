@@ -54,12 +54,7 @@ public sealed partial class ValleyRenderer
     private byte[] HeldModel(ItemKind? kind)
     {
         _instances.Clear();
-        if (kind != null)
-        {
-            Item(kind.Value,Vector3.Zero,-.25f,-.24f,1);
-            Box(new(-.015f,-.065f,.025f),new(.048f,.065f,.046f),new(.74f,.50f,.35f),roll:-.25f);
-            Box(new(.017f,-.19f,.048f),new(.062f,.105f,.068f),new(.25f,.31f,.29f),roll:.19f);
-        }
+        if (kind != null) Item(kind.Value,Vector3.Zero,-.25f,-.24f,1);
         return InstanceBytes();
     }
 }

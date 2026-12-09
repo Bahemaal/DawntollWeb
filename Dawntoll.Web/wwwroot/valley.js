@@ -1,7 +1,7 @@
 import { createShadowTarget } from './shadows.js';
 
-export function createDevice(canvas, screen, toggle, receiver, vertexSource, fragmentSource, vertices, skyVertex, skyFragment, shadowVertex, shadowFragment) {
-  const gl = canvas.getContext('webgl2', { alpha: false, antialias: true });
+function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, vertices, skyVertex, skyFragment, shadowVertex, shadowFragment) {
+  const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, preserveDrawingBuffer: preview });
   if (!gl) throw Error('Для сцены требуется WebGL 2.');
   function compile(vertex, fragment) {
     const linked = gl.createProgram();
@@ -20,7 +20,7 @@ export function createDevice(canvas, screen, toggle, receiver, vertexSource, fra
   const program = compile(vertexSource, fragmentSource);
   const skyProgram = compile(skyVertex, skyFragment);
   const depthProgram = compile(shadowVertex, shadowFragment);
-  const shadows = createShadowTarget(gl, canvas.clientWidth < 600 ? 1024 : 2048);
+  const shadows = createShadowTarget(gl, preview || canvas.clientWidth < 600 ? 1024 : 2048);
   const buffer = gl.createBuffer();
   const attr = (location, size, stride, offset, divisor = 0) => {
     gl.enableVertexAttribArray(location);
@@ -46,7 +46,7 @@ export function createDevice(canvas, screen, toggle, receiver, vertexSource, fra
     return { vao, data, count: 0 };
   }
   const terrain = batch(true), scenery = batch(false), train = batch(false), actors = batch(false);
-  const localBody = batch(false), heldItem = batch(false);
+  const localBody = batch(false), heldItem = batch(false), freight = batch(false);
   function upload(target, bytes, stride, usage) {
     gl.bindBuffer(gl.ARRAY_BUFFER, target.data);
     gl.bufferData(gl.ARRAY_BUFFER, bytes, usage);
@@ -79,97 +79,28 @@ export function createDevice(canvas, screen, toggle, receiver, vertexSource, fra
     if (includeLocal) instances(localBody);
     gl.uniform4f(projection,aspect,blend,dawn,departure);
     instances(train);
+    instances(freight);
   }
   gl.enable(gl.DEPTH_TEST);
-  const keys = new Set();
-  const events = new AbortController();
-  const listen = (element, kind, handler) => element.addEventListener(kind, handler, {signal:events.signal});
   let previousTurn;
-  let mouseX=0, mouseY=0, interact=false, strike=false, drop=false, animation;
-  toggle.disabled = !document.fullscreenEnabled;
-  listen(toggle, 'click', async () => {
-    try {
-      if (document.fullscreenElement === screen) await document.exitFullscreen();
-      else await screen.requestFullscreen();
-      canvas.focus();
-    } catch { toggle.title = 'Браузер отклонил полноэкранный режим'; }
-  });
-  listen(document, 'fullscreenchange', () => toggle.setAttribute('aria-pressed', String(document.fullscreenElement === screen)));
-  listen(canvas,'contextmenu',event=>event.preventDefault());
-  listen(canvas,'pointerdown',event=>{
-    if (event.button === 0) interact=true;
-    if (event.button === 2) { event.preventDefault(); canvas.focus(); strike=true; }
-  });
-  listen(canvas,'click',()=> { canvas.focus(); canvas.requestPointerLock?.()?.catch(()=>{}); });
-  listen(canvas,'keydown',event=>{
-    if (['Tab','Escape'].includes(event.code)) return;
-    if (['Space','KeyW','KeyA','KeyS','KeyD','KeyE'].includes(event.code)) event.preventDefault();
-    keys.add(event.code);
-    if (event.repeat) return;
-    if (event.code === 'KeyQ') drop = true;
-    if (event.code === 'KeyE') interact = true;
-    if (event.code === 'Space') strike = true;
-  });
-  listen(window,'keyup',event=>keys.delete(event.code));
-  listen(canvas,'blur',()=>{keys.clear();interact=strike=drop=false;});
-  listen(window,'mousemove',event=>{
-    if (document.pointerLockElement === canvas) {
-      mouseX += event.movementX;
-      mouseY += event.movementY;
-    }
-  });
-  const control = () => {
-    if (document.activeElement?.matches('input,textarea,select') || document.hidden) return null;
-    return Array.from(navigator.getGamepads?.() ?? []).find(Boolean);
-  };
-  const axis = value => Math.abs(value??0)>.16 ? value : 0;
-  const previousButtons = [false,false,false];
-  function sampleButtons(pad) {
-    for (const [slot,button] of [0,2,3].entries()) {
-      const pressed=!!pad?.buttons[button]?.pressed;
-      if (pressed && !previousButtons[slot]) {
-        if (slot===0) interact=true;
-        if (slot===1) strike=true;
-        if (slot===2) drop=true;
-      }
-      previousButtons[slot]=pressed;
-    }
-  }
-  const render = now => {
-    animation=requestAnimationFrame(render);
-    const pad=control();
-    sampleButtons(pad);
-    receiver.invokeMethod('RenderFrame',now,mouseX,mouseY,axis(pad?.axes[2]),axis(pad?.axes[3]));
-    mouseX=mouseY=0;
-  };
-  animation=requestAnimationFrame(render);
   return {
-    input(heading) {
-      const pad=control();
-      sampleButtons(pad);
-      const forward=Number(keys.has('KeyW'))-Number(keys.has('KeyS'))-axis(pad?.axes[1]);
-      const side=Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+axis(pad?.axes[0]);
-      const order={forward:Math.round(Math.max(-1,Math.min(1,forward))*100),side:Math.round(Math.max(-1,Math.min(1,side))*100),
-        heading,sprint:keys.has('ShiftLeft')||keys.has('ShiftRight')||!!pad?.buttons[10]?.pressed||!!pad?.buttons[11]?.pressed,use:interact,attack:strike,drop};
-      interact=strike=drop=false;
-      return order;
-    },
     landscape(ground, objects, rollingStock) {
       upload(terrain, ground, 7, gl.STATIC_DRAW);
       upload(scenery, objects, 16, gl.STATIC_DRAW);
       upload(train, rollingStock, 16, gl.STATIC_DRAW);
     },
-    upload(bytes, body) {
+    upload(bytes, body, cargo) {
       upload(actors, bytes, 16, gl.DYNAMIC_DRAW);
       upload(localBody, body, 16, gl.DYNAMIC_DRAW);
+      upload(freight, cargo, 16, gl.DYNAMIC_DRAW);
     },
     equip(bytes) { upload(heldItem, bytes, 16, gl.DYNAMIC_DRAW); },
     draw(x,y,z,dx,dz,cp,sp,blend,dawn,time,seed,turn,departure,sunX,sunY,sunZ,swing) {
-      if (turn !== previousTurn) {
+      if (screen && turn !== previousTurn) {
         screen.style.setProperty('--map-turn', turn + 'rad');
         previousTurn = turn;
       }
-      const ratio=Math.min(devicePixelRatio,2);
+      const ratio=Math.min(devicePixelRatio,preview ? 1 : 2);
       const width=Math.max(1,Math.round(canvas.clientWidth*ratio)),height=Math.max(1,Math.round(canvas.clientHeight*ratio));
       if(canvas.width!==width || canvas.height!==height) {canvas.width=width;canvas.height=height;}
       shadows.begin();
@@ -201,9 +132,7 @@ export function createDevice(canvas, screen, toggle, receiver, vertexSource, fra
       }
     },
     dispose() {
-      cancelAnimationFrame(animation);events.abort();
-      if(document.pointerLockElement===canvas) document.exitPointerLock();
-      for (const layer of [terrain,scenery,train,actors,localBody,heldItem]) {
+      for (const layer of [terrain,scenery,train,actors,localBody,heldItem,freight]) {
         gl.deleteVertexArray(layer.vao);
         gl.deleteBuffer(layer.data);
       }
@@ -214,4 +143,113 @@ export function createDevice(canvas, screen, toggle, receiver, vertexSource, fra
       shadows.dispose();
     }
   };
+}
+
+function controls(canvas, screen, toggle, receiver) {
+  const keys = new Set();
+  const events = new AbortController();
+  const listen = (element, kind, handler) => element.addEventListener(kind, handler, {signal:events.signal});
+  let mouseX=0, mouseY=0, interact=false, strike=false, drop=false, jump=false, animation;
+  toggle.disabled = !document.fullscreenEnabled;
+  listen(toggle, 'click', async () => {
+    try {
+      if (document.fullscreenElement === screen) await document.exitFullscreen();
+      else await screen.requestFullscreen();
+      canvas.focus();
+    } catch { toggle.title = 'Браузер отклонил полноэкранный режим'; }
+  });
+  listen(document, 'fullscreenchange', () => toggle.setAttribute('aria-pressed', String(document.fullscreenElement === screen)));
+  listen(canvas,'contextmenu',event=>event.preventDefault());
+  listen(canvas,'pointerdown',event=>{
+    if (event.button === 0) interact=true;
+    if (event.button === 2) { event.preventDefault(); canvas.focus(); strike=true; }
+  });
+  listen(canvas,'click',()=> { canvas.focus(); canvas.requestPointerLock?.()?.catch(()=>{}); });
+  listen(canvas,'keydown',event=>{
+    if (['Tab','Escape'].includes(event.code)) return;
+    if (['Space','KeyW','KeyA','KeyS','KeyD','KeyE'].includes(event.code)) event.preventDefault();
+    keys.add(event.code);
+    if (event.repeat) return;
+    if (event.code === 'KeyQ') drop = true;
+    if (event.code === 'KeyE') interact = true;
+    if (event.code === 'Space') jump = true;
+  });
+  listen(window,'keyup',event=>keys.delete(event.code));
+  listen(canvas,'blur',()=>{keys.clear();interact=strike=drop=jump=false;});
+  listen(window,'mousemove',event=>{
+    if (document.pointerLockElement === canvas) {
+      mouseX += event.movementX;
+      mouseY += event.movementY;
+    }
+  });
+  const control = () => {
+    if (document.activeElement?.matches('input,textarea,select') || document.hidden) return null;
+    return Array.from(navigator.getGamepads?.() ?? []).find(Boolean);
+  };
+  const axis = value => Math.abs(value??0)>.16 ? value : 0;
+  const previousButtons = [false,false,false,false];
+  function sampleButtons(pad) {
+    for (const [slot,button] of [0,2,3,1].entries()) {
+      const pressed=!!pad?.buttons[button]?.pressed;
+      if (pressed && !previousButtons[slot]) {
+        if (slot===0) interact=true;
+        if (slot===1) strike=true;
+        if (slot===2) drop=true;
+        if (slot===3) jump=true;
+      }
+      previousButtons[slot]=pressed;
+    }
+  }
+  const render = now => {
+    animation=requestAnimationFrame(render);
+    const pad=control();
+    sampleButtons(pad);
+    receiver.invokeMethod('RenderFrame',now,mouseX,mouseY,axis(pad?.axes[2]),axis(pad?.axes[3]));
+    mouseX=mouseY=0;
+  };
+  animation=requestAnimationFrame(render);
+  return {
+    input(heading) {
+      const pad=control();
+      sampleButtons(pad);
+      const forward=Number(keys.has('KeyW'))-Number(keys.has('KeyS'))-axis(pad?.axes[1]);
+      const side=Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+axis(pad?.axes[0]);
+      const order={forward:Math.round(Math.max(-1,Math.min(1,forward))*100),side:Math.round(Math.max(-1,Math.min(1,side))*100),
+        heading,sprint:keys.has('ShiftLeft')||keys.has('ShiftRight')||!!pad?.buttons[10]?.pressed||!!pad?.buttons[11]?.pressed,use:interact,attack:strike,drop,jump};
+      interact=strike=drop=jump=false;
+      return order;
+    },
+    dispose() {
+      cancelAnimationFrame(animation);
+      events.abort();
+      if(document.pointerLockElement===canvas) document.exitPointerLock();
+    }
+  };
+}
+
+export function createDevice(canvas, screen, toggle, receiver, ...shaders) {
+  const gpu = createPipeline(canvas,screen,false,...shaders);
+  const input = controls(canvas,screen,toggle,receiver);
+  return {...gpu, input: input.input, dispose() { input.dispose(); gpu.dispose(); }};
+}
+
+export function createFlyover(canvas, still, receiver, ...shaders) {
+  canvas.hidden = false;
+  still.hidden = true;
+  const gpu = createPipeline(canvas,null,true,...shaders);
+  let frame, last = -Infinity;
+  const render = now => {
+    frame = requestAnimationFrame(render);
+    if (now-last < 1000/24 || document.hidden) return;
+    last = now;
+    receiver.invokeMethod('Fly',now);
+  };
+  frame = requestAnimationFrame(render);
+  return {...gpu, freeze() {
+    cancelAnimationFrame(frame);
+    still.width=canvas.width; still.height=canvas.height;
+    still.getContext('2d').drawImage(canvas,0,0);
+    still.hidden=false; canvas.hidden=true;
+    gpu.dispose();
+  }};
 }

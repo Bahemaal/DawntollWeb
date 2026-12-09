@@ -7,7 +7,7 @@
         </div>
         <div class="dawn-clock"><span>До рассвета</span><strong>@Seconds с</strong></div>
         <div><span>Ремонт</span><strong>@Frame.Repaired/@RailwayGame.RepairCost</strong></div>
-        <div><span>В рюкзаке</span><strong>@(Held?.Kind == ItemKind.Part ? 1 : 0)</strong></div>
+        <div><span>В вагоне</span><strong>@Frame.Supplies.Count(s => s.Stowed)</strong></div>
     </div>
     @if (Held != null)
     {
@@ -32,6 +32,8 @@
     private string Prompt => Action.Kind switch
     {
         InteractionKind.Repair => "Установить деталь",
+        InteractionKind.Store => $"Оставить {Accusative(Action.Item!.Kind)} на складе",
+        InteractionKind.Retrieve => $"Взять со склада {Accusative(Action.Item!.Kind)}",
         InteractionKind.Swap => $"Обменять на {Accusative(Action.Item!.Kind)}",
         InteractionKind.Take => $"Подобрать {Accusative(Action.Item!.Kind)}",
         _ => ""

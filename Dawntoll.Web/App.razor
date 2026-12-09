@@ -4,7 +4,7 @@
   <main>
     <section class="intro" aria-labelledby="title">
       <div class="intro-copy"><p class="eyebrow">КООПЕРАТИВНОЕ ВЫЖИВАНИЕ</p><h1 id="title">Ночь переживём.<br><em>На рассвете - в путь.</em></h1><p class="lead">Поезд встал. Впереди неизвестность, вокруг - заражённые. Найдите припасы, обустройте базу и почините состав.<br>Первый свет - ваш сигнал к отправлению.</p><div class="intro-foot"><span class="sun-symbol">◒</span><span>ОДИН ПОЕЗД. ОДНА КОМАНДА. ОДИН РАССВЕТ.</span></div></div>
-      <div class="landscape" aria-hidden="true"><div class="sun"></div><div class="hills far"></div><div class="hills near"></div><div class="train"><i></i><i></i><i></i></div><div class="rail"></div><div class="landscape-caption"><span>ПОСЛЕДНИЙ ПЕРЕГОН</span><span>05:47 / ПЕРВЫЙ СВЕТ</span></div></div>
+      <ValleyFlyover Seed="_previewSeed" Paused="Session.Started" />
     </section>
 
     @if (Session.Started) { <Valley Lobby="Session" Gamepad="LocalGamepad" /> }
