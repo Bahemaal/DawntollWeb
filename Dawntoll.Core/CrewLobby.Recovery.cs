@@ -42,7 +42,7 @@ public sealed partial class CrewLobby
             }
             catch (JsonException) { return null; }
         }
-        if (data == null || (data.Version != SignalCodec.Version && data.Version is not ("0.1.2" or "0.1.3")) || data.Crew == Guid.Empty || !Callsign.IsValid(data.Name) || !Callsign.IsValid(data.Captain)
+        if (data == null || (data.Version != SignalCodec.Version && data.Version is not ("0.1.2" or "0.1.3" or "0.1.4")) || data.Crew == Guid.Empty || !Callsign.IsValid(data.Name) || !Callsign.IsValid(data.Captain)
             || data.Capacity is < 1 or > 6 || data.Passes == null || data.Passes.Length >= data.Capacity
             || data.Passes.Any(p => p == null || !Callsign.IsValid(p.Name) || p.Secret?.Length != 64)
             || data.Passes.Select(p => p.Name).Distinct().Count() != data.Passes.Length
@@ -74,7 +74,7 @@ public sealed partial class CrewLobby
         }
         if (data.World is { Supplies.Length: WorldInventory.PartCount } old)
             data = data with { Version = SignalCodec.Version, World = WorldInventory.Migrate(old) };
-        return data;
+        return data with { Version=SignalCodec.Version };
     }
 
     private static bool ValidCrew(CrewCheckpoint data, WorldFrame frame)
@@ -93,7 +93,8 @@ public sealed partial class CrewLobby
             && Enum.IsDefined(s.Kind) && (!s.Stowed || s.Available && s.Carrier == 0) && (s.Carrier == 0 || !s.Available && frame.Players.Any(p => p.Id == s.Carrier)))
         && frame.Supplies.Where(s => s.Carrier != 0).GroupBy(s => s.Carrier).All(group => group.Count() == 1)
         && frame.Supplies.Select(s => s.Id).Distinct().Count() == frame.Supplies.Length
-        && frame.Walkers is { Length: 3 } && frame.Walkers.All(w => w != null && w.Id is >= 0 and < 10);
+        && frame.Walkers is { Length: > 0 and <= RailwayGame.WalkerCount } && frame.Walkers.All(w => w != null && w.Id is >= 0 and < RailwayGame.WalkerCount)
+        && frame.Walkers.Select(w => w.Id).Distinct().Count() == frame.Walkers.Length;
 
     public void RestoreHost(CrewCheckpoint data)
     {

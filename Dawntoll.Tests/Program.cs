@@ -212,7 +212,7 @@ Check("seeded terrain, structures and walkable entrances agree for host and repl
         landscapes.Add(highest);
         Assert(highest > 900 && host.Map.GroundHeight(RailwayGame.Train) == 0);
         for (var z = -ValleyMap.Limit; z <= ValleyMap.Limit; z += ValleyMap.Cell)
-            Assert(host.Map.GroundHeight(new(120,z)) == 0);
+            Assert(host.Map.GroundHeight(new((int)host.Map.Track.Center(z),z)) == 0);
         var clearing = Enumerable.Range(0, 12).Select(z => host.Map.GroundHeight(new(1080,1800+z*79))).ToArray();
         Assert(clearing.Max() > clearing.Min());
         Assert(host.State.Supplies.Where(s => s.Kind == ItemKind.Part).All(s => host.Map.OpenGround(s.Position, 200)));
@@ -223,7 +223,7 @@ Check("seeded terrain, structures and walkable entrances agree for host and repl
             var outside = site.IsRailcar ? door.Offset(180, 0) : door.Offset(0, 180);
             Assert(host.Map.Move(outside, site.Center.X - outside.X, site.Center.Z - outside.Z) == site.Center);
             Assert(host.Map.Move(site.Center, outside.X - site.Center.X, outside.Z - site.Center.Z) == outside);
-            Assert(host.Map.Move(site.Center, -1400, 0).X > site.Bounds.Left);
+            Assert(site.Walls.Length > 0 && site.Walls.All(w=>!host.Map.CanStand(new((w.Left+w.Right)/2,(w.Back+w.Front)/2))));
             Assert(host.Map.WalkingHeight(site.Center) == site.FloorHeight);
             Assert(host.Map.WalkingHeight(door) == site.FloorHeight);
             Assert(site.FloorHeight - host.Map.GroundHeight(site.Center) >= 16);
@@ -306,16 +306,16 @@ Check("single-slot interactions, weapon hits and ownership replicate", () =>
     var player = new PlayerState(1,start);
     items = host.State.Supplies.ToArray();
     items[11] = items[11] with { Position = start.Offset(0,60) };
-    WorldInventory.Act(host.Map,player,items,ref repair,false);
-    WorldInventory.Act(host.Map,player,items,ref repair,false);
+    WorldInventory.Handle(host.Map,player,items);
     Assert(WorldInventory.Held(items,1)?.Kind == ItemKind.WireBat && items[10].Available);
     var enemy = new[] { new Walker(2,start.Offset(0,140),2) };
     WorldInventory.Swing(host.Map,player,items,enemy,10);
     Assert(enemy[0].Health == 0);
+    WorldInventory.Handle(host.Map,player,items);
     items[0] = items[0] with { Position = start };
-    WorldInventory.Act(host.Map,player,items,ref repair,false);
+    WorldInventory.Handle(host.Map,player,items);
     Assert(WorldInventory.Held(items,1)?.Kind == ItemKind.Part && items[11].Available);
-    WorldInventory.Act(host.Map,player with { Position = RailwayGame.Train },items,ref repair,false);
+    WorldInventory.ApplyHeld(host.Map,player with { Position = RailwayGame.Train },items,ref repair);
     Assert(repair == 1 && WorldInventory.Held(items,1) == null);
 });
 
@@ -367,9 +367,9 @@ Check("all twelve items fit in the shared railcar rack and can be retrieved afte
     for (var i=0;i<items.Length;i++)
     {
         var pickup = one with { Position = items[i].Position };
-        WorldInventory.Act(initial.Map,pickup,items,ref repair,false);
+        WorldInventory.Handle(initial.Map,pickup,items);
         Assert(WorldInventory.Held(items,1)?.Id == items[i].Id);
-        WorldInventory.Act(initial.Map,one,items,ref repair,false);
+        WorldInventory.ApplyHeld(initial.Map,one,items,ref repair);
         Assert(items[i].Stowed && items[i].Available && items[i].Carrier == 0);
     }
     var snapshot = initial.State with { Supplies = items };
@@ -433,7 +433,7 @@ Check("a lone crew member collects parts, repairs the train and leaves at sunris
         game.Input(1, new(0, 0, 0, true, true));
         game.Step();
         Walk(RailwayGame.Train);
-        game.Input(1, new(0, 0, 0, true, false));
+        game.Input(1, new(0, 0, 0, false, true));
         game.Step();
     }
     Assert(game.State.Repaired == RailwayGame.RepairCost && !game.State.Departed);

@@ -10,13 +10,15 @@ public readonly record struct GroundPoint(int X, int Z)
 
 public sealed record PlayerState(int Id, GroundPoint Position, int Heading = 0, [property: JsonPropertyName("cargo"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int LegacyCargo = 0, int Health = 3, int LastHitTick = 0, int LastSwingTick = 0, int Lift = 0, int VerticalSpeed = 0);
 public sealed record Walker(int Id, GroundPoint Position, int Health, int Heading = 0);
-public sealed record Supply(int Id, GroundPoint Position, bool Available, ItemKind Kind = ItemKind.Part, int Carrier = 0, bool Stowed = false);
+public sealed record ItemFlight(int Elevation, int SpeedX, int SpeedZ, int Rise);
+public sealed record Supply(int Id, GroundPoint Position, bool Available, ItemKind Kind = ItemKind.Part, int Carrier = 0, bool Stowed = false, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItemFlight? Flight = null);
 public sealed record PlayerOrder(int Forward, int Side, int Heading, bool Use, bool Attack, bool Sprint = false, bool Drop = false, bool Jump = false);
 public sealed record WorldFrame(int Tick, int Repaired, bool Departed, PlayerState[] Players, Walker[] Walkers, Supply[] Supplies, int Seed = 0);
 public sealed record WorldDelta(int Tick, int Repaired, bool Departed, PlayerState[] Players, Walker[] Walkers, Supply[] Supplies, int[]? Checks);
 
 public sealed class RailwayGame
 {
+    public const int WalkerCount = 14;
     public const int RepairCost = 4;
     public const int SunriseTick = 1200;
     public static readonly GroundPoint Train = new(0, 310);
@@ -34,12 +36,19 @@ public sealed class RailwayGame
             do
             {
                 var angle = (i + random.NextDouble()) * Math.Tau / 10;
-                var radius = random.Next(900, 4850);
+                var radius = i<5 ? random.Next(900,4850) : random.Next(4100,9700);
                 point = new((int)(Math.Sin(angle) * radius), (int)(Math.Cos(angle) * radius));
             } while (!Map.OpenGround(point, 220));
             return new Supply(i, Map.ClearTrunk(point), true);
         }).ToArray();
-        var walkers = supplies.Where(s => s.Id % 3 == 2).Select(s => new Walker(s.Id, Map.ClearTrunk(s.Position.Offset(130, 130)), 2)).ToArray();
+        var walkers = Enumerable.Range(0,WalkerCount).Select(id =>
+        {
+            var anchor = supplies[id % supplies.Length].Position;
+            GroundPoint point;
+            do point = anchor.Offset(random.Next(-450,451),random.Next(-450,451));
+            while (!Map.CanStand(point) || !Map.OpenGround(point,45));
+            return new Walker(id,point,2+id%2,random.Next(360));
+        }).ToArray();
         State = new(0, 0, false, players.Select((id, i) => new PlayerState(id, new(350 + i * 60, 940), Heading: 180)).ToArray(), walkers, WorldInventory.Stock(Map, supplies), seed);
     }
 
@@ -69,6 +78,7 @@ public sealed class RailwayGame
         var supplies = previous.Supplies.ToArray();
         var repaired = previous.Repaired;
         var tick = previous.Tick + 1;
+        WorldInventory.Advance(Map,supplies);
         for (var i = 0; i < players.Length; i++)
         {
             var player = players[i];
@@ -82,14 +92,15 @@ public sealed class RailwayGame
             var position = Map.Move(player.Position, (Math.Sin(angle) * order.Forward + Math.Cos(angle) * order.Side) * scale, (Math.Cos(angle) * order.Forward - Math.Sin(angle) * order.Side) * scale);
             var verticalSpeed = order.Jump && player.Lift == 0 ? 46 : player.VerticalSpeed - 10;
             var lift = Math.Max(0, player.Lift + verticalSpeed);
-            if (lift > 0 && Map.Shelters.FirstOrDefault(site => site.Bounds.Contains(position)) is { } shelter && lift >= shelter.WallHeight - 180)
+            if (lift > 0 && Map.Shelters.FirstOrDefault(site => site.HasRoof(position)) is { } shelter && lift >= shelter.WallHeight - 180)
             {
                 lift = shelter.WallHeight - 180;
                 verticalSpeed = 0;
             }
             player = player with { Position = position, Heading = order.Heading, Lift = lift, VerticalSpeed = lift == 0 ? 0 : verticalSpeed };
-            if (order.Use || order.Drop) WorldInventory.Act(Map, player, supplies, ref repaired, order.Drop);
-            if (order.Attack) player = WorldInventory.Swing(Map, player, supplies, walkers, tick);
+            if (order.Use || order.Drop) WorldInventory.Handle(Map,player,supplies,order.Drop);
+            else if (order.Attack && !WorldInventory.ApplyHeld(Map,player,supplies,ref repaired))
+                player = WorldInventory.Swing(Map,player,supplies,walkers,tick);
             if (order.Use || order.Drop || order.Attack || order.Jump)
                 _orders[player.Id] = order with { Use = false, Drop = false, Attack = false, Jump = false };
             players[i] = player;
@@ -113,7 +124,7 @@ public sealed class RailwayGame
             if (distance > 1300)
             {
                 var phase = (tick / 90 + walker.Id) * 1.91 + (previous.Seed % 97);
-                destination = supplies.First(s => s.Id == walker.Id).Position.Offset(240 * Math.Sin(phase), 240 * Math.Cos(phase));
+                destination = supplies.First(s => s.Id == walker.Id % WorldInventory.PartCount).Position.Offset(240 * Math.Sin(phase), 240 * Math.Cos(phase));
                 speed = 5;
             }
             var dx = destination.X - walker.Position.X;
@@ -134,7 +145,7 @@ public sealed class RailwayGame
     }
 
     public static int[] Checks(WorldFrame frame) => frame.Supplies.GroupBy(s => s.Id / 4).OrderBy(g => g.Key)
-        .Select(group => group.Sum(s => (1 + s.Id) * ((s.Available ? 1 : 0) + 3 * s.Position.X + 7 * s.Position.Z + 13 * s.Carrier + 17 * (int)s.Kind + (s.Stowed ? 23 : 0)))).ToArray();
+        .Select(group => group.Sum(s => (1 + s.Id) * ((s.Available ? 1 : 0) + 3 * s.Position.X + 7 * s.Position.Z + 13 * s.Carrier + 17 * (int)s.Kind + (s.Stowed ? 23 : 0) + (s.Flight is { } f ? 29*f.Elevation+31*f.SpeedX+37*f.SpeedZ+41*f.Rise : 0)))).ToArray();
 
     public void RepairRegions(Supply[] supplies) =>
         State = State with { Supplies = Merge(State.Supplies, supplies, s => s.Id) };

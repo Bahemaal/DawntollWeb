@@ -8,7 +8,7 @@ public readonly record struct Footprint(int Left, int Back, int Right, int Front
         point.X >= Left - margin && point.X <= Right + margin && point.Z >= Back - margin && point.Z <= Front + margin;
 }
 
-public sealed class Shelter(ShelterKind kind, GroundPoint center, int halfWidth, int halfDepth)
+public sealed class Shelter(ShelterKind kind, GroundPoint center, int halfWidth, int halfDepth, int seed = 0)
 {
     public ShelterKind Kind { get; } = kind;
     public GroundPoint Center { get; } = center;
@@ -17,7 +17,9 @@ public sealed class Shelter(ShelterKind kind, GroundPoint center, int halfWidth,
     public int WallHeight => Kind switch { ShelterKind.Depot => 390, ShelterKind.SignalBox => 345, _ => 275 };
     public Footprint Bounds { get; } = new(center.X - halfWidth, center.Z - halfDepth, center.X + halfWidth, center.Z + halfDepth);
     public GroundPoint Door => IsRailcar ? new(Bounds.Right, Center.Z) : new(Center.X, Bounds.Front);
-    public Footprint[] Walls { get; } = MakeWalls(kind, center, halfWidth, halfDepth);
+    public ShelterShell Shell { get; } = new(seed ^ center.X ^ (center.Z << 8),new(center.X-halfWidth,center.Z-halfDepth,center.X+halfWidth,center.Z+halfDepth),MakeWalls(kind, center, halfWidth, halfDepth));
+    public Footprint[] Walls => Shell.Walls;
+    public bool HasRoof(GroundPoint p) => Bounds.Contains(p) && Array.Exists(Shell.Roof,r=>r.Bounds.Contains(p));
 
     private static Footprint[] MakeWalls(ShelterKind kind, GroundPoint p, int x, int z)
     {
@@ -50,12 +52,13 @@ public sealed class Shelter(ShelterKind kind, GroundPoint center, int halfWidth,
 
 public sealed class ValleyMap
 {
-    public const int Limit = 6400;
+    public const int Limit = 11200;
     public const int Cell = 100;
     public const int Cells = 2 * Limit / Cell;
     private readonly int[,] _heights = new int[Cells + 1, Cells + 1];
     public Shelter[] Shelters { get; }
     public ValleyForest Forest { get; }
+    public RailLine Track { get; }
 
     public Shelter FreightCar => Shelters[2];
     public GroundPoint Rack => FreightCar.Center.Offset(-77,0);
@@ -65,11 +68,12 @@ public sealed class ValleyMap
     public ValleyMap(int seed)
     {
         var random = new Random(seed);
+        Track = new(seed);
         var sites = new List<Shelter>
         {
-            new(ShelterKind.Engine, new(0, 0), 140, 225),
-            new(ShelterKind.Coach, new(0, -510), 140, 245),
-            new(ShelterKind.Coach, new(0, -1060), 140, 245)
+            new(ShelterKind.Engine, new(0, 0), 140, 225,seed),
+            new(ShelterKind.Coach, new(0, -510), 140, 245,seed),
+            new(ShelterKind.Coach, new(0, -1060), 140, 245,seed)
         };
         var kinds = new[] { ShelterKind.Cottage, ShelterKind.Depot, ShelterKind.SignalBox };
         random.Shuffle(kinds);
@@ -79,8 +83,12 @@ public sealed class ValleyMap
             var point = new GroundPoint((i % 2 == 0 ? -1 : 1) * random.Next(1200, 3800), (i / 2 - 1) * 2950 + random.Next(-450, 450));
             var width = kind == ShelterKind.Depot ? 570 : random.Next(280, 390);
             var depth = kind == ShelterKind.SignalBox ? 235 : random.Next(300, 410);
-            sites.Add(new(kind, point, width, depth));
+            sites.Add(new(kind, point, width, depth,seed));
         }
+        var outskirts = new Random(seed ^ 0x7ab5);
+        for (var i=0;i<4;i++)
+            sites.Add(new(kinds[i%3],new((i%2==0?-1:1)*outskirts.Next(3200,5800),(i<2?-1:1)*outskirts.Next(6600,8700)),
+                outskirts.Next(300,480),outskirts.Next(260,380),seed));
         Shelters = sites.ToArray();
         var peaks = Enumerable.Range(0, 14).Select(i =>
         {
@@ -88,7 +96,12 @@ public sealed class ValleyMap
             var radius = random.Next(4050, 6650);
             return (X: (int)(Math.Sin(angle) * radius), Z: (int)(Math.Cos(angle) * radius),
                 Radius: random.Next(1800, 3350), Height: random.Next(850, 2750));
-        }).ToArray();
+        }).Concat(Enumerable.Range(0,12).Select(i =>
+        {
+            var angle = (i+outskirts.NextDouble()*.5)*Math.Tau/12;
+            var radius = outskirts.Next(9000,12000);
+            return (X:(int)(Math.Sin(angle)*radius),Z:(int)(Math.Cos(angle)*radius),Radius:outskirts.Next(2200,4000),Height:outskirts.Next(700,2100));
+        })).ToArray();
         for (var iz = 0; iz <= Cells; iz++)
         for (var ix = 0; ix <= Cells; ix++)
         {
@@ -105,7 +118,7 @@ public sealed class ValleyMap
             var relief = SurfaceNoise.Sample(seed, x / 690f, z / 690f) * 26
                 + SurfaceNoise.Sample(~seed, x / 260f, z / 260f) * 10;
             height += relief * (1 + Math.Min(height / 1600, 1));
-            height *= SurfaceNoise.Fade(Math.Clamp((Math.Abs(x) - 245) / 850f, 0, 1));
+            height *= SurfaceNoise.Fade(Math.Clamp(((float)Track.Clearance(new(x,z)) - 280) / 850f, 0, 1));
             foreach (var site in sites)
             {
                 if (site.IsRailcar) continue;

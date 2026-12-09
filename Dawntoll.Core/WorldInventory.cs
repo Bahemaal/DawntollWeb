@@ -1,7 +1,7 @@
 namespace Dawntoll.Core;
 
 public enum ItemKind { Part, Wrench, WireBat }
-public enum InteractionKind { None, Take, Swap, Repair, Store, Retrieve }
+public enum InteractionKind { None, Take, Throw, Repair, Store, Retrieve }
 
 public readonly record struct Interaction(InteractionKind Kind, Supply? Item = null);
 
@@ -27,35 +27,64 @@ public static class WorldInventory
             return new(InteractionKind.Repair, held);
 
         if (held != null && map.AtRack(player.Position)) return new(InteractionKind.Store, held);
+        if (held != null) return new(InteractionKind.Throw,held);
         Supply? closest = null;
         var best = int.MaxValue;
         foreach (var item in items)
         {
             var distance = player.Position.DistanceSquared(item.Position);
-            if (!item.Available || item.Stowed && !map.AtRack(player.Position) || distance >= best || !Reachable(map, player.Position, item.Position, 200)) continue;
+            if (!item.Available || item.Flight != null || item.Stowed && !map.AtRack(player.Position) || distance >= best || !Reachable(map, player.Position, item.Position, 200)) continue;
             closest = item;
             best = distance;
         }
-        return closest == null ? default : new(closest.Stowed ? InteractionKind.Retrieve : held == null ? InteractionKind.Take : InteractionKind.Swap, closest);
+        return closest == null ? default : new(closest.Stowed ? InteractionKind.Retrieve : InteractionKind.Take, closest);
     }
 
     public static bool Reachable(ValleyMap map, GroundPoint from, GroundPoint to, int reach) =>
         from.DistanceSquared(to) <= reach * reach && map.Move(from, to.X - from.X, to.Z - from.Z) == to;
 
-    public static void Act(ValleyMap map, PlayerState player, Supply[] items, ref int repaired, bool drop)
+    public static void Handle(ValleyMap map, PlayerState player, Supply[] items, bool dropOnly = false)
     {
-        var held = Held(items, player.Id);
-        var action = drop ? default : Nearby(map, player, items, repaired);
-        if (held != null && (drop || action.Kind != InteractionKind.None))
+        if (Held(items,player.Id) is { } held)
         {
-            var deposit = action.Kind == InteractionKind.Repair;
-            var stow = action.Kind == InteractionKind.Store;
-            var index = Array.IndexOf(items, held);
-            items[index] = held with { Carrier = 0, Available = !deposit, Stowed = stow, Position = stow ? map.RackSlot(held.Id) : action.Item?.Position ?? player.Position };
-            if (deposit) repaired++;
+            var yaw = player.Heading*Math.PI/180;
+            var flight = new ItemFlight((int)map.WalkingHeight(player.Position)+player.Lift+108,
+                (int)Math.Round(42*Math.Sin(yaw)),(int)Math.Round(42*Math.Cos(yaw)),28);
+            items[Array.IndexOf(items,held)] = held with { Position=player.Position, Available=true, Carrier=0, Flight=flight };
         }
-        if (action.Kind is InteractionKind.Take or InteractionKind.Swap or InteractionKind.Retrieve && action.Item is { } taken)
-            items[Array.IndexOf(items, taken)] = taken with { Available = false, Carrier = player.Id, Stowed = false };
+        else if (!dropOnly && Nearby(map,player,items,0).Item is { } taken)
+            items[Array.IndexOf(items,taken)] = taken with { Available=false, Carrier=player.Id, Stowed=false };
+    }
+
+    public static bool ApplyHeld(ValleyMap map, PlayerState player, Supply[] items, ref int repaired)
+    {
+        var action = Nearby(map,player,items,repaired);
+        if (action.Kind is not (InteractionKind.Repair or InteractionKind.Store) || action.Item is not { } held) return false;
+        var store = action.Kind == InteractionKind.Store;
+        items[Array.IndexOf(items,held)] = held with { Position=store ? map.RackSlot(held.Id) : player.Position, Stowed=store, Available=store, Carrier=0 };
+        if (!store) repaired++;
+        return true;
+    }
+
+    public static void Advance(ValleyMap map, Supply[] items)
+    {
+        for (var i = 0; i < items.Length; i++)
+        {
+            var item = items[i];
+            if (item.Flight is not { } f) continue;
+            var next = map.Move(item.Position,f.SpeedX,f.SpeedZ);
+            var rise = f.Rise-10;
+            var elevation = f.Elevation+rise;
+            var roof = map.Shelters.FirstOrDefault(s => s.HasRoof(next));
+            if (roof != null && elevation > roof.FloorHeight+roof.WallHeight-15)
+            {
+                elevation = roof.FloorHeight+roof.WallHeight-15;
+                rise = Math.Min(0,rise);
+            }
+            var landing = map.WalkingHeight(next);
+            var flight = elevation <= landing ? null : new ItemFlight(elevation,next.X-item.Position.X,next.Z-item.Position.Z,rise);
+            items[i] = item with { Position=next, Flight=flight };
+        }
     }
 
     public static PlayerState Swing(ValleyMap map, PlayerState player, Supply[] items, Walker[] walkers, int tick)

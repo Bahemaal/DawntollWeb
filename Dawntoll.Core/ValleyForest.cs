@@ -12,13 +12,13 @@ public sealed class ValleyForest
     {
         var random = new Random(seed ^ 0x341e);
         var trees = new List<Pine>();
-        for (var i = 0; i < 34; i++)
+        for (var i = 0; i < 78; i++)
         {
-            var grove = new GroundPoint(random.Next(-6150,6151),random.Next(-6150,6151));
+            var grove = new GroundPoint(random.Next(250-ValleyMap.Limit,ValleyMap.Limit-249),random.Next(250-ValleyMap.Limit,ValleyMap.Limit-249));
             for (var j = 0; j < 5; j++)
             {
                 var p = grove.Offset(random.Next(-440,441),random.Next(-440,441));
-                if (Math.Abs(p.X)<460 || Math.Abs(p.X)<800 && p.Z is > -1600 and < 1500 ||
+                if (map.Track.Clearance(p)<460 || Math.Abs(p.X)<800 && p.Z is > -1600 and < 1500 ||
                     !map.OpenGround(p,200) || map.GroundHeight(p)>1600 || Blocks(p,85)) continue;
                 var height = random.Next(240,591);
                 var tree = new Pine(p,height,9+height/52,random.NextSingle()*MathF.Tau);
