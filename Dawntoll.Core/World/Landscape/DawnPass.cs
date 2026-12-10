@@ -7,7 +7,13 @@ public static class DawnPass
     public static Vector3 Sun(float progress)
     {
         var t = Math.Clamp(progress, 0, 1);
-        return Vector3.Normalize(new(.055f + .11f * t, .15f + .18f * t, -1));
+        return Vector3.Normalize(new(-.055f + .22f * t, -.235f + .58f * t, -1));
+    }
+
+    public static Vector3 Moon(float progress)
+    {
+        var t = Math.Clamp(progress, 0, 1);
+        return Vector3.Normalize(new(.28f + .40f * t, .37f - .94f * t, -1));
     }
 
     public static float Opening(float x, float z)

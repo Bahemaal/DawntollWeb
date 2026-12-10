@@ -22,12 +22,24 @@ async Task RejectAsync(string code, Func<Task> run)
     throw new Exception($"Expected {code}");
 }
 
+Check("the moon sets as the sun rises through the playable dawn", () =>
+{
+    Assert(DawnPass.Sun(0).Y < -.18f && DawnPass.Moon(0).Y > .30f);
+    for (var step=1;step<=100;step++)
+    {
+        var before=(step-1)/100f;
+        var now=step/100f;
+        Assert(DawnPass.Sun(now).Y>DawnPass.Sun(before).Y && DawnPass.Moon(now).Y<DawnPass.Moon(before).Y);
+    }
+    Assert(DawnPass.Sun(.75f).Y > .15f && DawnPass.Sun(1).Y > .30f && DawnPass.Moon(1).Y < 0);
+});
+
 Check("crew spawn sees the rising sun above terrain, buildings and trees", () =>
 {
     for (var seed = 0; seed < 32; seed++)
     {
         var map = new ValleyMap(seed * 7919 - 41);
-        foreach (var progress in new[] { 0f, .5f, 1f })
+        foreach (var progress in new[] { .69f, .84f, 1f })
         foreach (var startX in new[] { 350, 650 })
         {
             var origin = new GroundPoint(startX, 940);
