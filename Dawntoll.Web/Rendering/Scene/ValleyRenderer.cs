@@ -33,7 +33,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
     private WorldFrame? _start;
     private readonly ValleyPlayback _playback = new();
     private readonly ValleySound? _sound = localId==0 ? null : new(map,localId);
-    private (int? Id, int Dirt) _held;
+    private (int? Id, ItemKind? Kind, int Dirt) _held;
     private double _departureTime;
     private float _departure;
     private double _clock;
@@ -141,7 +141,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
             gpu.InvokeVoid("upload",actors,body,InstanceBytes());
             CandleScene.Upload(gpu,map,_lanterns,localId,interval.Start,frame);
             var held = localId == 0 ? null : WorldInventory.Held(frame.Supplies,localId);
-            var appearance = (held?.Id, held?.Dirt ?? 0);
+            var appearance = (held?.Id, held?.Kind, held?.Dirt ?? 0);
             if (appearance != _held) { gpu.InvokeVoid("equip",HeldModel(held)); _held=appearance; }
             _frame=frame;
             _start=interval.Start;
@@ -155,7 +155,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         Animate(gpu,interval,now,eye);
         _sound?.Update(gpu,interval.End,now);
         var dawn=Math.Min(1,interval.Tick/RailwayGame.SunriseTick);
-        var light=ValleyLight.At(dawn);
+        var light=ValleyLight.At(map.Sky,dawn);
         var shadowDirection=light.ShadowDirection;
         var right=Vector3.Normalize(new Vector3(shadowDirection.Z,0,-shadowDirection.X));
         var focus=eye+new Vector3(MathF.Sin(yaw),0,MathF.Cos(yaw))*12;

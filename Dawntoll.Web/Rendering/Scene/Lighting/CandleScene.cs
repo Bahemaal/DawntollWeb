@@ -49,7 +49,8 @@ internal static class CandleScene
             var travel=to-from;
             lights.AddRange([from.X,from.Y,from.Z,travel.X,travel.Y,travel.Z,radius,power,(float)space,flameHeight]);
         }
-        foreach(var lamp in lamps) Light(lamp.Light,lamp.Light,11,45,lamp.OnTrain ? LightSpace.Train : LightSpace.World);
+        foreach(var lamp in lamps)
+            if(lamp.Powered) Light(lamp.Light,lamp.Light,11,45,lamp.OnTrain ? LightSpace.Train : LightSpace.World);
         foreach(var item in end.Supplies.Where(s=>s.Kind==ItemKind.Candle))
         {
             var before=Array.Find(start.Supplies,s=>s.Id==item.Id) ?? item;

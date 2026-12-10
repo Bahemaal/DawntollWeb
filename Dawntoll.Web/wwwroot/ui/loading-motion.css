@@ -1,0 +1,6 @@
+.rail-loading i::before { animation: passing-track .24s linear infinite; }
+.rail-loading i::after { animation: passing-pole 3.25s linear infinite; }
+.rail-loading b { animation: carriage-travel 2.2s ease-in-out infinite alternate; }
+@keyframes passing-track { to { transform: translateX(-.75em); } }
+@keyframes passing-pole { to { transform: translateX(-15em); } }
+@keyframes carriage-travel { to { transform: translate(.24em,-.035em); } }

@@ -18,7 +18,7 @@ public sealed partial class ValleyRenderer
     }
 
     private readonly Dictionary<int,Stride> _strides = [];
-    private readonly Dictionary<int,(FallenBody Body,Instance[] Mesh)> _sleeping = [];
+    private readonly Dictionary<int,(FallenBody Body,bool BarbedWire,Instance[] Mesh)> _sleeping = [];
     private double _poseTime;
     private int _costumeSeed;
     private static readonly Vector3[] Jackets = [new(.29f,.34f,.23f),new(.39f,.24f,.20f),new(.24f,.31f,.37f),new(.49f,.42f,.26f),new(.25f,.28f,.29f)];
@@ -36,7 +36,9 @@ public sealed partial class ValleyRenderer
         bool Distant(Vector3 point) => Vector3.DistanceSquared(eye,point)>24*24;
         foreach(var body in interval.End.Bodies ?? [])
         {
-            if(body.Velocity==null && _sleeping.TryGetValue(body.Id,out var saved) && ReferenceEquals(saved.Body,body))
+            var barbedWire=body.Actor<0 && Array.Find(interval.End.Walkers,w=>w.Id==~body.Actor)?.BarbedWire==true;
+            if(body.Velocity==null && _sleeping.TryGetValue(body.Id,out var saved) &&
+                ReferenceEquals(saved.Body,body) && saved.BarbedWire==barbedWire)
             {
                 (Distant(body.Point(Joint.Chest)) ? _distantFigures : _instances).AddRange(saved.Mesh);
                 continue;
@@ -44,9 +46,9 @@ public sealed partial class ValleyRenderer
             var old=interval.Start.Bodies is {} prior && body.Id<prior.Length ? prior[body.Id] : body;
             var target=Distant(body.Point(Joint.Chest)) ? _distantFigures : _instances;
             var begin=target.Count;
-            Figure(body.Actor,Vector3.Zero,Vector3.Zero,0,0,1,0,false,rig:new(old,body,interval.Blend),hit:body.Actor<0 ? HitStrength(interval.Tick,body.Born) : 0,output:target);
+            Figure(body.Actor,Vector3.Zero,Vector3.Zero,0,0,1,0,false,rig:new(old,body,interval.Blend),hit:body.Actor<0 ? HitStrength(interval.Tick,body.Born) : 0,output:target,barbedWire:barbedWire);
             if(body.Velocity==null && interval.Tick-body.Born>=4 && (ReferenceEquals(old,body) || interval.Blend>=1))
-                _sleeping[body.Id]=(body,target.GetRange(begin,target.Count-begin).ToArray());
+                _sleeping[body.Id]=(body,barbedWire,target.GetRange(begin,target.Count-begin).ToArray());
         }
         foreach(var w in interval.End.Walkers)
         {
@@ -54,7 +56,7 @@ public sealed partial class ValleyRenderer
             var prior=interval.Start.Walkers;
             var old=(uint)w.Id<(uint)prior.Length && prior[w.Id].Id==w.Id ? prior[w.Id] : Array.Find(prior,x=>x.Id==w.Id) ?? w;
             var at=Position(w.Position);
-            Figure(~w.Id,Position(old.Position),at,old.Heading,w.Heading,interval.Blend,dt,false,hit:HitStrength(interval.Tick,w.HitTick),push:new(w.PushX,0,w.PushZ),output:Distant(at) ? _distantFigures : _instances);
+            Figure(~w.Id,Position(old.Position),at,old.Heading,w.Heading,interval.Blend,dt,false,hit:HitStrength(interval.Tick,w.HitTick),push:new(w.PushX,0,w.PushZ),output:Distant(at) ? _distantFigures : _instances,barbedWire:w.BarbedWire);
         }
         void Player(PlayerState p)
         {
@@ -76,7 +78,8 @@ public sealed partial class ValleyRenderer
     private static float HitStrength(float tick, int hit) =>
         hit > 0 ? Math.Clamp(1 - Math.Max(0,tick-hit)/3.2f,0,1) : 0;
 
-    private void Figure(int key,Vector3 from,Vector3 to,int before,int after,float blend,float dt,bool airborne,bool carrying=false,FallenRig? rig=null,float hit=0,Vector3 push=default,List<Instance>? output=null)
+    private void Figure(int key,Vector3 from,Vector3 to,int before,int after,float blend,float dt,bool airborne,
+        bool carrying=false,FallenRig? rig=null,float hit=0,Vector3 push=default,List<Instance>? output=null,bool barbedWire=false)
     {
         var infected=key<0;
         var variant=ActorAppearance.Seed(key,_costumeSeed);
@@ -198,6 +201,33 @@ public sealed partial class ValleyRenderer
                 Form(shoulder+new Vector3(.10f,-.15f,.14f),new(.064f,.056f,.015f),coat*.73f,outerwear);
             if ((variant & 2) != 0)
                 Form(shoulder+new Vector3(0,.045f,.055f),new(.10f,.048f,.09f),Jackets[(variant>>10)%5],Surface.Cloth,.1f);
+        }
+        if(barbedWire)
+        {
+            Torso();
+            const int segments=28;
+            var steel=new Vector3(.66f,.62f,.53f);
+            Vector3 WirePoint(int step)
+            {
+                var angle=.3f+step*MathF.Tau/12;
+                var progress=step/(float)segments;
+                var center=Vector3.Lerp(hips,shoulder,.30f+progress*.56f);
+                return center+new Vector3(MathF.Cos(angle)*(frameWidth+.031f),
+                    MathF.Sin(angle*1.5f)*.026f,MathF.Sin(angle)*(.177f+progress*.024f));
+            }
+            var previous=WirePoint(0);
+            for(var i=1;i<=segments;i++)
+            {
+                var point=WirePoint(i);
+                Bone(previous,point,.009f,.009f,steel,Surface.Metal);
+                if(i%4==0)
+                {
+                    var angle=.3f+i*MathF.Tau/12;
+                    var tip=new Vector3(MathF.Cos(angle)*.032f,.037f,MathF.Sin(angle)*.032f);
+                    Bone(point-tip*.45f,point+tip,.008f,.008f,steel,Surface.Metal,.72f);
+                }
+                previous=point;
+            }
         }
         var travel=Rotate(gait.Direction,-yaw);
         for(var side=-1;side<=1;side+=2)

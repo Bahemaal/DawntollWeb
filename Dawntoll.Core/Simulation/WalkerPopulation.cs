@@ -32,7 +32,7 @@ internal static class WalkerPopulation
                 point = candidate;
                 break;
             }
-            walkers[id - first] = new(id, map.ClearTrunk(point), 2 + id % 2, random.Next(360));
+            walkers[id - first] = new(id, map.ClearTrunk(point), 2 + id % 2, random.Next(360), BarbedWire: random.Next(10) == 0);
         }
         return walkers;
     }

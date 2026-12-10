@@ -1,5 +1,4 @@
-export function bakeTile(gl,compile,vertex,fragment,programs,sampler,unit,width,height) {
-  const program=compile(vertex,fragment);
+export function bakeTile(gl,program,programs,sampler,unit,width,height) {
   const texture=gl.createTexture();
   const framebuffer=gl.createFramebuffer();
   gl.activeTexture(gl.TEXTURE0+unit);

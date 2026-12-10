@@ -10,10 +10,19 @@
   <title>Dawntoll - до рассвета</title>
   <link rel="icon" href="mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="ui/loading.css">
+  <link rel="stylesheet" href="ui/loading-motion.css" media="(prefers-reduced-motion: no-preference)">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700;800&amp;display=swap" media="print" onload="this.media='all'">
 </head>
 <body>
-  <div id="app"><main class="boot"><h1>DAWNTOLL</h1><p>Подготавливаем экипаж...</p></main></div>
+  <div id="app">
+    <main class="boot">
+      <h1>DAWNTOLL</h1>
+      <div class="rail-loading" role="status"><i aria-hidden="true"><b></b></i>Открываем перегон</div>
+    </main>
+  </div>
   <div id="blazor-error-ui">Приложение остановлено из-за ошибки. <a href="">Перезагрузить страницу</a></div>
-  <script src="_framework/blazor.webassembly.js"></script>
+  <script src="_framework/blazor.webassembly.js" autostart="false"></script>
+  <script src="ui/boot.js"></script>
 </body>
 </html>

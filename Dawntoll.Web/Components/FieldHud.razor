@@ -65,10 +65,12 @@ else
     [Parameter] public WildAnimal? FieldAnimal { get; set; }
     [Parameter] public SurveyDrone? Flight { get; set; }
     [Parameter] public Supply? Scanned { get; set; }
+    [Parameter] public bool CanWrapBat { get; set; }
     private int Seconds => Math.Max(0, RailwayGame.SunriseTick - Frame.Tick + 9) / 10;
     private static string Name(Supply item,bool accusative=false) => item.Kind switch
     {
         ItemKind.Wrench => accusative ? "гаечный ключ" : "Гаечный ключ",
+        ItemKind.Bat => accusative ? "биту" : "Бита",
         ItemKind.WireBat => accusative ? "биту с проволокой" : "Бита с проволокой",
         ItemKind.WallSection => accusative ? "обломок стены" : "Обломок стены",
         ItemKind.Candle => accusative ? "свечу" : "Свеча",
@@ -94,6 +96,7 @@ else
     {
         FieldAction.Collect => $"Забрать мясо ×{ValleyLife.MeatFor(FieldAnimal!.Kind)}",
         FieldAction.Launch => "Запустить разведывательный дрон",
+        _ when CanWrapBat => "Снять проволоку и обмотать биту",
         _ when Held != null => "Бросить",
         _ when Nearby.Kind is InteractionKind.Take or InteractionKind.Retrieve => Prompt(Nearby),
         _ => null

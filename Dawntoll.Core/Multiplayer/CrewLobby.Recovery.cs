@@ -45,12 +45,17 @@ public sealed partial class CrewLobby
             }
             catch (JsonException) { return null; }
         }
-        if (data == null || (data.Version != SignalCodec.Version && data.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.1.5" or "0.1.6" or "0.1.7" or "0.1.8")) || data.Crew == Guid.Empty || !Callsign.IsValid(data.Name) || !Callsign.IsValid(data.Captain)
+        if (data == null || (data.Version != SignalCodec.Version && data.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.1.5" or "0.1.6" or "0.1.7" or "0.1.8" or "0.1.9" or "0.1.10")) || data.Crew == Guid.Empty || !Callsign.IsValid(data.Name) || !Callsign.IsValid(data.Captain)
             || data.Capacity is < 1 or > 6 || data.Passes == null || data.Passes.Length >= data.Capacity
             || data.Passes.Any(p => p == null || !Callsign.IsValid(p.Name) || p.Secret?.Length != 64)
             || data.Passes.Select(p => p.Name).Distinct().Count() != data.Passes.Length
             || (data.Capacity == 1 && (!data.Host || data.Shared || data.Route != null || data.World == null))
             || (!data.Host && (data.Passes.Length != 1 || data.Passes[0].Name != data.Name))) return null;
+        if (data.Version is "0.1.4" or "0.1.10" && data.World is { Supplies: { } items } && items.Length <= WorldInventory.FirstMeat)
+        {
+            var bat = Array.FindIndex(items, item => item is { Id: 11, Kind: ItemKind.Meat });
+            if (bat >= 0) items[bat] = items[bat] with { Kind = ItemKind.Bat };
+        }
         if (data.World != null && (!ValidCheckpoint(data.World, data.Version != SignalCodec.Version || data.World.Bodies==null || data.Version=="0.1.3" && data.World.Supplies?.Length==WorldInventory.PartCount) || !ValidCrew(data, data.World)))
         {
             if (data.Host) return null;
@@ -59,7 +64,7 @@ public sealed partial class CrewLobby
         if (data.Version == "0.1.2" && data.World is { } legacy)
         {
             var seed = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(data.Crew.ToByteArray());
-            var map = new ValleyMap(seed);
+            var map = new ValleyMap(seed,legacy.Layout);
             GroundPoint Place(GroundPoint point)
             {
                 if (map.CanStand(point)) return point;
@@ -79,14 +84,14 @@ public sealed partial class CrewLobby
             data = data with { Version = SignalCodec.Version, World = WorldInventory.Migrate(old) };
         if (data.World is { Supplies.Length: WorldInventory.RackItemCount } prior)
         {
-            var fresh = new RailwayGame([],prior.Seed).State;
+            var fresh = new RailwayGame([],prior.Seed,prior.Layout).State;
             data = data with { World = prior with {
                 Supplies = [..prior.Supplies,..fresh.Supplies.Where(s=>s.Kind==ItemKind.WallSection)],
                 Walkers = [..prior.Walkers,..fresh.Walkers.Where(w=>prior.Walkers.All(old=>old.Id!=w.Id))]
             } };
         }
         if (data.World is { Supplies.Length: WorldInventory.FirstCandle } unlit)
-            data = data with { World = unlit with { Supplies = [..unlit.Supplies,..WorldInventory.Candles(new(unlit.Seed))] } };
+            data = data with { World = unlit with { Supplies = [..unlit.Supplies,..WorldInventory.Candles(new(unlit.Seed,unlit.Layout))] } };
         if (data.World is { } supplies) data = data with { World = WorldInventory.UpgradeMeat(supplies) };
         return data with { Version=SignalCodec.Version };
     }
@@ -99,7 +104,7 @@ public sealed partial class CrewLobby
     }
 
     private static bool ValidCheckpoint(WorldFrame frame, bool legacy) =>
-        frame.Tick >= 0 && frame.Repaired is >= 0 and <= RailwayGame.RepairCost
+        frame.Layout is >= 0 and <= ValleyMap.CurrentLayout && frame.Tick >= 0 && frame.Repaired is >= 0 and <= RailwayGame.RepairCost
         && (frame.Bodies==null || frame.Bodies.Select((body,i)=>RailwayGame.ValidBody(body) && body.Id==i && body.Born<=frame.Tick).All(valid=>valid))
         && frame.Players is { Length: >= 1 and <= 6 } && frame.Players.All(p => p != null && Callsign.IsValid(p.Id)
             && p.LegacyRations is >= 0 and <= ValleyLife.MaxRations && (frame.Supplies?.Length != WorldInventory.ItemCount || p.LegacyRations == 0))
@@ -113,7 +118,7 @@ public sealed partial class CrewLobby
             && (s.Id>=WorldInventory.FirstMeat)==(s.Kind==ItemKind.Meat)
             && (s.Kind==ItemKind.Meat ? s.Quantity is >= 0 and <= ValleyLife.MaxRations &&
                 (s.Quantity > 0 ? s.Available || s.Carrier != 0 : !s.Available && s.Carrier == 0 && s.Flight == null) : s.Quantity==0)
-            && s.Dirt is >= 0 and <= WorldInventory.MaxDirt && (s.Dirt == 0 || s.Kind is ItemKind.Wrench or ItemKind.WireBat)
+            && s.Dirt is >= 0 and <= WorldInventory.MaxDirt && (s.Dirt == 0 || s.Kind is ItemKind.Wrench or ItemKind.Bat or ItemKind.WireBat)
             && (s.FittedAt==0 || s.Kind==ItemKind.WallSection && s.FittedAt>0 && s.FittedAt<=frame.Tick && !s.Available && s.Carrier==0 && s.Flight==null)
             && (!s.Stowed || s.Available && s.Carrier == 0 && s.Flight == null) && (s.Carrier == 0 || !s.Available && frame.Players.Any(p => p.Id == s.Carrier)))
         && frame.Supplies.Where(s => s.Carrier != 0).GroupBy(s => s.Carrier).All(group => group.Count() == 1)

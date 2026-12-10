@@ -5,6 +5,14 @@
 <div class="landscape" aria-label="Панорама горного перегона">
     <canvas class="tour-live" @ref="_canvas" aria-hidden="true"></canvas>
     <canvas class="tour-still" @ref="_still" hidden aria-hidden="true"></canvas>
+    @if (_unavailable)
+    {
+        <div class="rail-loading" role="status">Панорама недоступна</div>
+    }
+    else if (!_hasFrame)
+    {
+        <RailLoading Text="Готовим панораму" />
+    }
     <material-switch hidden></material-switch>
     <div class="landscape-caption"><span>ПОСЛЕДНИЙ ПЕРЕГОН</span><span>ПЕРВЫЙ СВЕТ</span></div>
 </div>
@@ -22,6 +30,7 @@
     private bool _opening;
     private bool _unavailable;
     private bool _disposed;
+    private bool _hasFrame;
 
     protected override void OnParametersSet()
     {
@@ -43,16 +52,22 @@
         _opening = true;
         try
         {
+            if (_hasFrame) { _hasFrame = false; StateHasChanged(); }
             _module ??= await Runtime.InvokeAsync<IJSObjectReference>("import",ValleyDevice.ModulePath);
-            if (_disposed) return;
+            if (_disposed) { await _module.DisposeAsync(); return; }
             _receiver ??= DotNetObjectReference.Create(this);
             _seed = Seed;
             _tour = new ValleyTour(Seed);
             _gpu = await ValleyDevice.OpenAsync(_module,"createFlyover",_canvas,_still,_receiver);
-            Fly(0);
+            if (!_disposed)
+            {
+                Fly(0);
+                _hasFrame = true;
+                StateHasChanged();
+            }
             if (Paused || _disposed) Freeze();
         }
-        catch (JSException) { _unavailable = true; }
+        catch (JSException) { _unavailable = true; if (!_disposed) StateHasChanged(); }
         finally { _opening = false; }
     }
 

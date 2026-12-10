@@ -12,6 +12,7 @@ public sealed class ValleyTour
     private readonly ValleyRenderer _renderer;
     private readonly float _setback;
     private readonly float _altitude;
+    private readonly Vector2 _sunward;
     private double _last;
     private double _elapsed;
     private double _pending;
@@ -19,6 +20,8 @@ public sealed class ValleyTour
     public ValleyTour(int seed)
     {
         _game = new([],seed);
+        var sun = _game.Map.Sky.Sun(.8f);
+        _sunward = Vector2.Normalize(new(sun.X,sun.Z));
         _renderer = new(0,0,_game.Map);
         var setback = 16f;
         var altitude = FlightAltitude(setback);
@@ -31,8 +34,9 @@ public sealed class ValleyTour
         _altitude = altitude;
     }
 
-    private static Vector2 FlightPath(float phase, float setback) =>
-        new(-setback + 2.8f*MathF.Sin(phase), 24 + 6*MathF.Cos(phase));
+    private Vector2 FlightPath(float phase, float setback) =>
+        new Vector2(_sunward.Y,-_sunward.X)*(setback-2.8f*MathF.Sin(phase)) -
+        _sunward*(24+6*MathF.Cos(phase));
 
     private float Skyline(Vector2 p)
     {
@@ -49,7 +53,7 @@ public sealed class ValleyTour
     private float FlightAltitude(float setback)
     {
         var altitude = 9f;
-        var sun = ValleyLight.At(.70f).Sun;
+        var sun = ValleyLight.At(_game.Map.Sky,.70f).Sun;
         for (var i = 0; i < 16; i++)
         {
             var eye = FlightPath(MathF.Tau*i/16,setback);
@@ -84,7 +88,7 @@ public sealed class ValleyTour
         var eye = new Vector3(path.X,_altitude+1-MathF.Cos(phase),path.Y);
         var train = Vector3.Normalize(new Vector3(0,1.5f,-4)-eye);
         var dawn = Math.Min(1,(float)_game.State.Tick/RailwayGame.SunriseTick);
-        var sun = ValleyLight.At(dawn).Sun;
+        var sun = ValleyLight.At(_game.Map.Sky,dawn).Sun;
         var look = Vector3.Normalize(Vector3.Lerp(train,Vector3.Normalize(new Vector3(sun.X,Math.Max(.14f,sun.Y),sun.Z)),.48f));
         _renderer.Flyover(gpu,_game.State,now,eye,eye+look);
     }

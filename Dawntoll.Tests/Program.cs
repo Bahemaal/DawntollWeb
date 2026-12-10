@@ -187,6 +187,25 @@ checks.Add(("pack limit, healing and naming survive synchronization and saving",
     Assert(saved.Life!.Animals[injured].Name == "Гром" && saved.Life.Animals[wolves[3].Id].Name == null);
 }));
 
+Check("bat and wildlife checkpoints retain distinct item kinds and station layouts", () =>
+{
+    var frame = new RailwayGame([1], 7281).State;
+    var oldItems = frame.Supplies.Take(WorldInventory.FirstMeat).ToArray();
+    oldItems[11] = oldItems[11] with { Kind = (ItemKind)5, Carrier = 1, Available = false, Dirt = 4 };
+    var previous = new CrewCheckpoint("0.1.10", Guid.NewGuid(), true, 1, 1, false, 1, true, [],
+        frame with { Supplies = oldItems, Life = null });
+    var migrated = CrewLobby.Load(previous.ToJson())!.World!;
+    Assert(WorldInventory.Held(migrated.Supplies, 1) is { Kind: ItemKind.Bat, Dirt: 4 });
+    var host = new RailwayGame(migrated);
+    var guest = new RailwayGame(host.State);
+    Assert(guest.Apply(host.Step()) && guest.State.Layout == frame.Layout);
+    Assert(guest.State.Life!.Animals.SequenceEqual(host.State.Life!.Animals));
+
+    var wildlife = previous with { Version = "0.1.9", World = frame with { Layout = 0 } };
+    var restored = CrewLobby.Load(wildlife.ToJson())!.World!;
+    Assert(restored.Layout == 0 && restored.Supplies.Skip(WorldInventory.FirstMeat).All(s => s.Kind == ItemKind.Meat));
+});
+
 Check("deer withstand two weapon hits and bears attack both players and walkers", () =>
 {
     var frame = new RailwayGame([1], 7281).State;
@@ -195,7 +214,7 @@ Check("deer withstand two weapon hits and bears attack both players and walkers"
     var deer = animals.First(a => a.Kind == AnimalKind.Deer);
     animals[deer.Id] = deer with { Position = origin, Health = 2, Harvested = false };
     var armed = frame with { Players = [new(1, origin)], Walkers = [],
-        Supplies = frame.Supplies.Select(s => s.Kind == ItemKind.WireBat ? s with { Carrier = 1, Available = false } : s).ToArray(),
+        Supplies = frame.Supplies.Select(s => s.Kind == ItemKind.Bat ? s with { Kind = ItemKind.WireBat, Carrier = 1, Available = false } : s).ToArray(),
         Life = frame.Life with { Animals = animals } };
     var hunt = new RailwayGame(armed);
     hunt.Input(1, new(0, 0, 0, false, true));
@@ -208,7 +227,6 @@ Check("deer withstand two weapon hits and bears attack both players and walkers"
     hunt.Input(1, new(0, 0, 0, false, false, Drop: true));
     hunt.Step();
     hunt.Input(1, new(0, 0, 0, true, false));
-    // Keep the carcass closer than the drone and anything on the ground.
     hunt.Step();
     Assert(WorldInventory.Held(hunt.State.Supplies, 1) is { Kind: ItemKind.Meat, Quantity: 3 });
 
@@ -227,38 +245,58 @@ Check("deer withstand two weapon hits and bears attack both players and walkers"
 
 Check("the moon sets as the sun rises through the playable dawn", () =>
 {
-    Assert(DawnPass.Sun(0).Y < -.18f && DawnPass.Moon(0).Y > .30f);
+    var sky = new DawnPass(212,ValleyMap.CurrentLayout);
+    Assert(sky.Sun(0).Y < -.18f && sky.Moon(0).Y > .30f);
     for (var step=1;step<=100;step++)
     {
         var before=(step-1)/100f;
         var now=step/100f;
-        Assert(DawnPass.Sun(now).Y>DawnPass.Sun(before).Y && DawnPass.Moon(now).Y<DawnPass.Moon(before).Y);
+        Assert(sky.Sun(now).Y>sky.Sun(before).Y && sky.Moon(now).Y<sky.Moon(before).Y);
     }
-    Assert(DawnPass.Sun(.75f).Y > .15f && DawnPass.Sun(1).Y > .30f && DawnPass.Moon(1).Y < 0);
+    Assert(sky.Sun(.75f).Y > .15f && sky.Sun(1).Y > .30f && sky.Moon(1).Y < 0);
 });
 
-Check("crew spawn sees the rising sun above terrain, buildings and trees", () =>
+Check("train has clear sightlines to both lights across seeded station layouts", () =>
 {
-    for (var seed = 0; seed < 32; seed++)
+    var sectors = new HashSet<int>();
+    for (var seed=0;seed<64;seed++)
     {
-        var map = new ValleyMap(seed * 7919 - 41);
-        foreach (var progress in new[] { .69f, .84f, 1f })
-        foreach (var startX in new[] { 350, 650 })
+        var map = new ValleyMap(seed*7919-41);
+        var sun = map.Sky.Sun(.69f);
+        sectors.Add((int)Math.Floor(Math.Atan2(sun.X,sun.Z)*4/Math.PI));
+        foreach (var light in new[]{sun,map.Sky.Sun(1),map.Sky.Moon(0),map.Sky.Moon(.18f)})
+        foreach (var origin in new[]{new GroundPoint(350,940),new GroundPoint(650,940),new GroundPoint(0,310)})
         {
-            var origin = new GroundPoint(startX, 940);
-            var sun = DawnPass.Sun(progress);
-            for (var depth = 100; depth <= ValleyMap.Limit + origin.Z; depth += 100)
+            var horizontal = Math.Sqrt(light.X*light.X+light.Z*light.Z);
+            for (var d=100;d<28000;d+=100)
             {
-                var p = origin.Offset(depth * sun.X / -sun.Z, -depth);
-                var bottom = 165 + map.GroundHeight(origin) + depth * (sun.Y / -sun.Z - .024f);
-                Assert(map.GroundHeight(p) < bottom, $"Sun behind hill at {p} in seed {seed}");
-                Assert(!map.Forest.Trees.Any(tree => tree.Position.DistanceSquared(p) < 120*120 &&
-                    map.GroundHeight(tree.Position) + tree.Height >= bottom), $"Sun behind tree in seed {seed}");
-                Assert(!map.Shelters.Any(site => site.Bounds.Contains(p) &&
-                    site.FloorHeight + site.WallHeight + 80 >= bottom), $"Sun behind building in seed {seed}");
+                var p = new GroundPoint(origin.X+(int)(d*light.X/horizontal),origin.Z+(int)(d*light.Z/horizontal));
+                if(Math.Abs(p.X)>ValleyMap.Limit || Math.Abs(p.Z)>ValleyMap.Limit) break;
+                var bottom = 165+map.GroundHeight(origin)+d*(light.Y/horizontal-.024);
+                Assert(map.GroundHeight(p)<bottom,$"Hill obstructs sky in {seed} at {p}");
+                Assert(!map.Forest.Trees.Any(t=>t.Position.DistanceSquared(p)<120*120 && map.GroundHeight(t.Position)+t.Height>=bottom),$"Tree obstructs sky in {seed}");
+                Assert(!map.Shelters.Any(s=>s.Bounds.Contains(p) && s.FloorHeight+s.WallHeight+s.RoofRise>=bottom),$"Building obstructs sky in {seed} from {origin} at {p}");
             }
         }
     }
+    Assert(sectors.Count>=6);
+});
+
+Check("saves without a layout retain the original station", () =>
+{
+    var original = new RailwayGame([1],4321,0);
+    var checkpoint = new CrewCheckpoint("0.1.3",Guid.NewGuid(),true,1,1,false,1,true,[],original.State);
+    var json = System.Text.Json.Nodes.JsonNode.Parse(checkpoint.ToJson())!;
+    json["world"]!.AsObject().Remove("layout");
+    var restored = new RailwayGame(CrewLobby.Load(json.ToJsonString())!.World!);
+    Assert(restored.State.Layout==0);
+    Assert(original.Map.Shelters.Select(s=>s.Bounds).SequenceEqual(restored.Map.Shelters.Select(s=>s.Bounds)));
+    Assert(original.Map.Forest.Trees.SequenceEqual(restored.Map.Forest.Trees));
+    var fresh = new RailwayGame([1],4321);
+    Assert(fresh.Map.Shelters[3].Bounds!=restored.Map.Shelters[3].Bounds);
+    var guest = new RailwayGame(fresh.State);
+    Assert(guest.Apply(fresh.Step()) && guest.State.Layout==ValleyMap.CurrentLayout);
+    Assert(guest.Map.Sky.Moon(.1f)==fresh.Map.Sky.Moon(.1f));
 });
 
 Check("crew appearance follows the nominative callsign across worlds", () =>
@@ -571,10 +609,10 @@ Check("single-slot interactions, weapon hits and ownership replicate", () =>
     items = host.State.Supplies.ToArray();
     items[11] = items[11] with { Position = start.Offset(0,60) };
     WorldInventory.Handle(host.Map,player,items);
-    Assert(WorldInventory.Held(items,1)?.Kind == ItemKind.WireBat && items[10].Available);
+    Assert(WorldInventory.Held(items,1)?.Kind == ItemKind.Bat && items[10].Available);
     var enemy = new[] { new Walker(2,start.Offset(0,140),2) };
     WorldInventory.Swing(host.Map,player,items,enemy,10);
-    Assert(enemy[0].Health == 0);
+    Assert(enemy[0].Health == 1);
     WorldInventory.Handle(host.Map,player,items);
     items[0] = items[0] with { Position = start };
     WorldInventory.Handle(host.Map,player,items);
@@ -627,6 +665,72 @@ Check("river banks, impact and all fifteen grime stages survive replication", ()
             Assert(!valley.Shelters.Any(site=>site.Bounds.Contains(center,(int)valley.River.Width(z)+80)));
         }
     }
+});
+
+Check("barbed walkers move slower and deal double damage", () =>
+{
+    var game = new RailwayGame([1], 8);
+    var spawn = game.State.Walkers;
+    Assert(spawn.Any(w => w.BarbedWire) && spawn.Any(w => !w.BarbedWire));
+    Assert(spawn.SequenceEqual(new RailwayGame([1], 8).State.Walkers));
+
+    var player = new PlayerState(1, new(380, 920), Health: 3);
+    var walker = new Walker(2, player.Position.Offset(0, 140), 2);
+    var frame = game.State with { Tick = 20, Players = [player], Walkers = [walker] };
+    var regular = new RailwayGame(frame);
+    var wrapped = new RailwayGame(frame with { Walkers = [walker with { BarbedWire = true }] });
+    regular.Step();
+    wrapped.Step();
+    Assert(walker.Position.DistanceSquared(regular.State.Walkers[0].Position) >
+        walker.Position.DistanceSquared(wrapped.State.Walkers[0].Position));
+
+    walker = walker with { Position = player.Position.Offset(0, 60), BarbedWire = true };
+    wrapped = new RailwayGame(frame with { Walkers = [walker] });
+    wrapped.Step();
+    Assert(wrapped.State.Players[0].Health == 1);
+    wrapped = new RailwayGame(frame with { Players = [player with { Health = 1 }], Walkers = [walker] });
+    wrapped.Step();
+    Assert(wrapped.State.Players[0].Health == 0 && wrapped.State.Bodies!.Single().Actor == player.Id);
+});
+
+Check("wire stays on the corpse until a plain bat is upgraded and the result replicates", () =>
+{
+    var initial = new RailwayGame([1], 8);
+    var depot = initial.Map.Shelters.First(s => s.Kind == ShelterKind.Depot);
+    var bat = initial.State.Supplies.Single(s => s.Kind == ItemKind.Bat);
+    Assert(bat.Position == depot.Center && bat.Available);
+
+    var player = new PlayerState(1, new(380, 920));
+    var walker = new Walker(2, player.Position.Offset(0, 100), 2, BarbedWire: true);
+    var items = initial.State.Supplies.Select(s => s == bat ? s with { Carrier = 1, Available = false } : s).ToArray();
+    var host = new RailwayGame(initial.State with { Players = [player], Walkers = [walker], Supplies = items });
+    var guest = new RailwayGame(host.State);
+    void Step()
+    {
+        Assert(guest.Apply(host.Step()));
+        Assert(guest.State.Walkers.SequenceEqual(host.State.Walkers));
+        Assert(guest.State.Supplies.SequenceEqual(host.State.Supplies));
+    }
+
+    Assert(WorldInventory.WireSource(host.Map, player, host.State) == null);
+    host.Input(1, new(0, 0, 0, false, true));
+    Step();
+    Assert(host.State.Walkers[0].Health == 1);
+    for (var i = 0; i < 3; i++) Step();
+    host.Input(1, new(0, 0, 0, false, true));
+    Step();
+    Assert(host.State.Bodies!.Single().Actor == ~walker.Id);
+    Assert(WorldInventory.WireSource(host.Map, player, host.State) is { Health: 0, BarbedWire: true });
+
+    var saved = new CrewCheckpoint(SignalCodec.Version, Guid.NewGuid(), true, 1, 1, false, 1, true, [], host.State);
+    Assert(CrewLobby.Load(saved.ToJson())?.World?.Walkers[0].BarbedWire == true);
+    host.Input(1, new(0, 0, 0, true, false));
+    Step();
+    Assert(WorldInventory.Held(host.State.Supplies, player.Id) is { Kind: ItemKind.WireBat, Dirt: 2 } held && held.Id == bat.Id);
+    Assert(host.State.Walkers[0] is { Health: 0, BarbedWire: false } && host.State.Bodies!.Length == 1);
+    saved = saved with { World = host.State };
+    var restored = CrewLobby.Load(saved.ToJson())?.World;
+    Assert(restored?.Walkers[0].BarbedWire == false && restored.Supplies.Single(s => s.Id == bat.Id).Kind == ItemKind.WireBat);
 });
 
 Check("throws rise, strike walls, land and resume identically on the host and guest", () =>
@@ -811,7 +915,7 @@ Check("all twelve items fit in the shared railcar rack and can be retrieved afte
     var guest = new RailwayGame(host.State);
     host.Input(2,new(0,0,0,true,false));
     Assert(guest.Apply(host.Step()));
-    Assert(WorldInventory.Held(guest.State.Supplies,2) is { Kind: ItemKind.WireBat, Stowed: false });
+    Assert(WorldInventory.Held(guest.State.Supplies,2) is { Kind: ItemKind.Bat, Stowed: false });
     Assert(guest.State.Supplies.Count(s => s.Stowed) == 11);
 });
 
@@ -905,7 +1009,7 @@ Check("fallen zombie joints settle, wake under another player's feet and replica
     var game=new RailwayGame([1,2],55);
     var at=new GroundPoint(245,1650);
     var items=game.State.Supplies.ToArray();
-    items[11]=items[11] with { Carrier=1,Available=false };
+    items[11]=items[11] with { Kind=ItemKind.WireBat,Carrier=1,Available=false };
     game=new(game.State with { Players=[new(1,at),new(2,at.Offset(300,0))],Supplies=items,Walkers=[new(0,at.Offset(0,110),2)] });
     var guest=new RailwayGame(game.State);
     void Step()

@@ -14,15 +14,21 @@
         ? game.State.Life?.Nearby(game.Map, local, held == null ? nearby.Item?.Position : null, held) ?? default : default;
     var dogs = game?.State.Life?.Animals.Where(a => a.Owner == local?.Id).ToArray() ?? [];
     var scanned = game != null && flight != null ? ValleyLife.Scan(flight, game.State.Supplies) : null;
+    var canWrapBat = game != null && local is { Health: > 0 } && !game.State.Departed &&
+        WorldInventory.WireSource(game.Map,local,game.State) != null;
 }
 <section class="game panel" aria-label="Горная долина">
     <div class="panel-title"><h3>Горный перегон</h3><label><input type="checkbox" data-game-sound checked /> Звук</label></div>
     <div class="game-screen" @ref="_screen">
     <canvas tabindex="0" @ref="_canvas" aria-label="Игровая сцена. Нажмите для управления"></canvas>
+    @if (!_hasFrame && _error == null)
+    {
+        <RailLoading Text="Готовим рейс" />
+    }
     <material-switch hidden></material-switch>
     <div class="touch-controls" hidden="@(game?.State.Departed != false || local is not { Health: > 0 })">
         <div class="walk-stick" role="group" aria-label="Стик движения"><span></span></div>
-        <TouchActions Holding="@(held != null)" Nearby="nearby.Kind" Field="field.Action" Flying="@(flight != null)" />
+        <TouchActions Holding="@(held != null)" Nearby="nearby.Kind" CanWrapBat="canWrapBat" Field="field.Action" Flying="@(flight != null)" />
     </div>
     @if (game != null && local != null)
     {
@@ -33,7 +39,7 @@
         else
         {
             <FieldHud Game="game" Player="local" Gamepad="Gamepad" Held="held" Nearby="nearby"
-                Field="field.Action" FieldAnimal="field.Animal" Flight="flight" Scanned="scanned" />
+                CanWrapBat="canWrapBat" Field="field.Action" FieldAnimal="field.Animal" Flight="flight" Scanned="scanned" />
             <Minimap Map="game.Map" Frame="game.State" LocalId="local.Id" Flight="flight" Scanned="scanned" />
         }
         @if (local.Health is >0 and <3 && local.LastHitTick > 0 && game.State.Tick - local.LastHitTick < 6)
@@ -93,7 +99,7 @@
         </details>
     }
     <p>Соберите четыре детали и доставьте к локомотиву. В хвостовом вагоне есть общий стеллаж для вещей. На рассвете исправный поезд покинет долину.</p>
-    <p class="instructions">WASD / левый стик: движение. Бег: удерживайте Shift, L3 или R3. Мышь / правый стик: обзор. ПКМ / A: подобрать, бросить или управлять дроном. ЛКМ / X: использовать предмет, кормить или ударить. Пробел / B: прыжок. Esc: освободить мышь.</p>
+    <p class="instructions">WASD / левый стик: движение. Бег: удерживайте Shift, L3 или R3. Мышь / правый стик: обзор. ПКМ / A: подобрать, бросить, обмотать биту проволокой или управлять дроном. ЛКМ / X: использовать предмет, кормить или ударить. Пробел / B: прыжок. Esc: освободить мышь.</p>
     <p class="touch-instructions">Передвигайтесь стиком слева. Для обзора ведите пальцем по сцене. Кнопки справа управляют предметами и ударом.</p>
     <p>Дрон стоит перед стартовой точкой у поезда. Мясом можно приручить волка или подлечить свою собаку. Собаки защищают от заражённых и помогают добить зверя, по которому вы попали.</p>
     @if (_error != null) { <p class="notice error">@_error</p> }
@@ -110,6 +116,7 @@
     private IJSInProcessObjectReference? _view;
     private ValleyRenderer? _renderer;
     private DotNetObjectReference<Valley>? _receiver;
+    private bool _hasFrame;
     private readonly Dictionary<int, string> _dogNames = [];
 
     private static string DogName(WildAnimal dog) => dog.Name ?? $"Собака {dog.Id + 1}";
@@ -129,8 +136,11 @@
     [JSInvokable]
     public void RenderFrame(double time, float mouseX, float mouseY, float stickX, float stickY)
     {
-        if (_view != null && Lobby.Game != null)
-            _renderer!.Render(_view, Lobby.Game.State, time, mouseX, mouseY, stickX, stickY);
+        if (_view == null || Lobby.Game == null) return;
+        _renderer!.Render(_view, Lobby.Game.State, time, mouseX, mouseY, stickX, stickY);
+        if (_hasFrame) return;
+        _hasFrame = true;
+        StateHasChanged();
     }
     private readonly CancellationTokenSource _stop = new();
     private Task? _loop;
@@ -140,15 +150,24 @@
         if (!firstRender) return;
         try
         {
-            _module = await Runtime.InvokeAsync<IJSObjectReference>("import", ValleyDevice.ModulePath);
+            var module = await Runtime.InvokeAsync<IJSObjectReference>("import", ValleyDevice.ModulePath);
+            if (_stop.IsCancellationRequested) { await module.DisposeAsync(); return; }
+            _module = module;
             var player = Lobby.Game?.State.Players.FirstOrDefault(p => p.Id == Lobby.LocalName.Id);
             if (player == null) return;
             _renderer = new(player.Id, player.Heading, Lobby.Game!.Map);
             _receiver = DotNetObjectReference.Create(this);
-            _view = await ValleyDevice.OpenAsync(_module,"createDevice",_canvas,_screen,_toggle,_receiver);
+            var view = await ValleyDevice.OpenAsync(_module,"createDevice",_canvas,_screen,_toggle,_receiver);
+            if (_stop.IsCancellationRequested)
+            {
+                view.InvokeVoid("dispose");
+                view.Dispose();
+                return;
+            }
+            _view = view;
             _loop = RunAsync(_stop.Token);
         }
-        catch (JSException error) { _error = error.Message; StateHasChanged(); }
+        catch (JSException error) { if (!_stop.IsCancellationRequested) { _error = error.Message; StateHasChanged(); } }
     }
 
     private async Task RunAsync(CancellationToken cancellation)

@@ -1,7 +1,7 @@
 using Dawntoll.Core.World;
 namespace Dawntoll.Core.Simulation;
 
-public enum ItemKind { Part, Wrench, WireBat, WallSection, Candle, Meat }
+public enum ItemKind { Part, Wrench, WireBat, WallSection, Candle, Meat, Bat }
 public enum InteractionKind { None, Take, Repair, Store, Retrieve, Rebuild, Wash }
 
 public readonly record struct Interaction(InteractionKind Kind, Supply? Item = null);
@@ -53,7 +53,7 @@ public static class WorldInventory
     {
         var depot = map.Shelters.First(s => s.Kind == ShelterKind.Depot);
         return [..parts, new(10, new(260, 730), true, ItemKind.Wrench),
-            new(11, depot.Center, true, ItemKind.WireBat),
+            new(11, depot.Center, true, ItemKind.Bat),
             ..map.Repairs.Select(r=>new Supply(r.Id,r.Fallen,true,ItemKind.WallSection)), ..Candles(map), ..MeatSlots()];
     }
 
@@ -124,6 +124,43 @@ public static class WorldInventory
         return null;
     }
 
+    public static Walker? WireSource(ValleyMap map, PlayerState player, WorldFrame frame) =>
+        Held(frame.Supplies, player.Id)?.Kind == ItemKind.Bat
+            ? NearbyWire(map, player.Position, frame.Walkers, frame.Bodies ?? [])
+            : null;
+
+    internal static bool TryWrapBat(ValleyMap map, PlayerState player, Supply[] items, Walker[] walkers, IReadOnlyList<FallenBody> bodies)
+    {
+        if (Held(items, player.Id) is not { Kind: ItemKind.Bat } bat ||
+            NearbyWire(map, player.Position, walkers, bodies) is not { } source) return false;
+
+        items[Array.IndexOf(items, bat)] = bat with { Kind = ItemKind.WireBat };
+        walkers[Array.IndexOf(walkers, source)] = source with { BarbedWire = false };
+        return true;
+    }
+
+    private static Walker? NearbyWire(ValleyMap map, GroundPoint player, Walker[] walkers, IReadOnlyList<FallenBody> bodies)
+    {
+        Walker? closest = null;
+        var best = int.MaxValue;
+        foreach (var walker in walkers)
+        {
+            if (walker.Health != 0 || !walker.BarbedWire) continue;
+
+            var position = walker.Position;
+            if (bodies.FirstOrDefault(b => b.Actor == ~walker.Id) is { } body)
+            {
+                var chest = body.Point(Joint.Chest);
+                position = new((int)MathF.Round(chest.X * 100), (int)MathF.Round(chest.Z * 100));
+            }
+            var distance = player.DistanceSquared(position);
+            if (distance >= best || !Reachable(map, player, position, 200)) continue;
+            best = distance;
+            closest = walker;
+        }
+        return closest;
+    }
+
     public static void Handle(ValleyMap map, PlayerState player, Supply[] items, bool dropOnly = false)
     {
         if (Held(items,player.Id) is { } held)
@@ -190,7 +227,7 @@ public static class WorldInventory
         killed=null;
         var held = Held(items, player.Id);
         var weapon = held?.Kind;
-        if (weapon is not (ItemKind.Wrench or ItemKind.WireBat) || tick - player.LastSwingTick < 4 && player.LastSwingTick != 0) return player;
+        if (weapon is not (ItemKind.Wrench or ItemKind.Bat or ItemKind.WireBat) || tick - player.LastSwingTick < 4 && player.LastSwingTick != 0) return player;
         var (target, animal) = MeleeTarget(map, player, weapon, walkers, animals);
         if (animal != null)
         {
@@ -216,9 +253,9 @@ public static class WorldInventory
     public static (Walker? Walker, WildAnimal? Animal) MeleeTarget(ValleyMap map, PlayerState player,
         ItemKind? weapon, Walker[] walkers, WildAnimal[]? animals)
     {
-        if (weapon is not (ItemKind.Wrench or ItemKind.WireBat)) return default;
+        if (weapon is not (ItemKind.Wrench or ItemKind.Bat or ItemKind.WireBat)) return default;
         bool InReach(GroundPoint point) => ValleyLife.Faces(player, point) &&
-            Reachable(map, player.Position, point, weapon == ItemKind.WireBat ? 230 : 170);
+            Reachable(map, player.Position, point, weapon == ItemKind.Wrench ? 170 : 230);
         var walker = walkers.Where(w => w.Health > 0 && InReach(w.Position)).MinBy(w => w.Position.DistanceSquared(player.Position));
         var animal = player.Lift <= 85 ? animals?.Where(a => a.Owner == 0 && a.Health > 0 && InReach(a.Position))
             .MinBy(a => a.Position.DistanceSquared(player.Position)) : null;
@@ -228,7 +265,7 @@ public static class WorldInventory
 
     public static WorldFrame Migrate(WorldFrame frame)
     {
-        var items = Stock(new(frame.Seed), frame.Supplies);
+        var items = Stock(new(frame.Seed,frame.Layout), frame.Supplies);
         var carried = new Queue<Supply>(items.Where(s => s.Kind == ItemKind.Part && !s.Available).Skip(frame.Repaired));
         var players = frame.Players.ToArray();
         for (var i = 0; i < players.Length; i++)

@@ -13,9 +13,13 @@
                 <path d="M56 8l-10 9-7-3-1-7C27 9 23 19 28 27L8 47c-6 7 3 15 9 9l21-22c12 3 21-7 18-17l-7 5-4-1z" />
                 <circle cx="13" cy="51" r="2" />
                 break;
+            case ItemKind.Bat:
             case ItemKind.WireBat:
                 <path d="M48 5c5-3 13 4 9 10L32 39l-5 2-12 13 1 4-4 3-9-9 4-3 3 1 13-13 1-5z" />
-                <path d="m33 21 9 6m-2-15 10 7m-23 9 9 6m8-18 5-6m-13 17 4-7" fill="none" />
+                @if (Item?.Kind == ItemKind.WireBat)
+                {
+                    <path d="m33 21 9 6m-2-15 10 7m-23 9 9 6m8-18 5-6m-13 17 4-7" fill="none" />
+                }
                 break;
             case ItemKind.WallSection:
                 <path d="m8 45 12-15 3 1L41 9l5 8 7-5-3 10 6 1-29 31-4-3-6 6z" />

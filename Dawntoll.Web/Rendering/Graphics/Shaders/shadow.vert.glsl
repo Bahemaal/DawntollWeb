@@ -23,5 +23,5 @@ void main() {
         gl_Position=vec4(p.xy,dot(lampDepth(shadowLamp.w),vec2(p.z,1)),p.z);
         return;
     }
-    gl_Position=vec4(lightClip(world,shadowWindow),1.);
+    gl_Position=vec4(lightClip(world,shadowWindow,keyDirection),1.);
 }
