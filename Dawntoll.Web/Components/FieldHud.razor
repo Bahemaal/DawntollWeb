@@ -78,7 +78,7 @@
     };
     private static string Prompt(Interaction action) => action.Kind switch
     {
-        InteractionKind.Repair => "Установить деталь",
+        InteractionKind.Repair => "Установить деталь на локомотив",
         InteractionKind.Rebuild => "Восстановить стену ключом",
         InteractionKind.Wash => "Смыть грязь в реке",
         InteractionKind.Store => $"Оставить {Name(action.Item!,true)} на складе",
