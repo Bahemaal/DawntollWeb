@@ -151,7 +151,7 @@ Check("dogs hunt wounded game, kill walkers, take damage and can die", () =>
     var idle = new RailwayGame(setup);
     for (var i = 0; i < 15; i++) idle.Step();
     Assert(idle.State.Walkers[0].Health == 3 && idle.State.Life!.Animals[dog.Id].LastAttackTick == 0);
-    var combat = new RailwayGame(setup);
+    var combat = new RailwayGame(setup with { Walkers = [walker with { Health = 2 }] });
     combat.Input(1, new(0, 0, 90, false, true));
     combat.Step();
     Assert(combat.State.Players[0].Quarry == new HuntTarget(walker.Id, true));
@@ -159,6 +159,28 @@ Check("dogs hunt wounded game, kill walkers, take damage and can die", () =>
     for (var i = 0; i < 30; i++) Assert(replica.Apply(combat.Step()));
     Assert(combat.State.Walkers[0].Health == 0 && combat.State.Bodies!.Any(body => body.Actor == ~walker.Id));
     Assert(replica.State.Life!.Animals.SequenceEqual(combat.State.Life!.Animals));
+
+    var pursuit = new RailwayGame(setup);
+    pursuit.Step();
+    var wounded = pursuit.State.Life!.Animals[dog.Id];
+    Assert(wounded.Health < ValleyLife.DogHealth && wounded.LastHitTick == 1);
+    var flight = new RailwayGame(pursuit.State with {
+        Players = [pursuit.State.Players[0] with { Quarry = new(walker.Id, true) }] });
+    for (var i = 0; i < 15; i++) flight.Step();
+    var fleeing = flight.State.Life!.Animals[dog.Id];
+    Assert(fleeing.Position.DistanceSquared(flight.State.Walkers[0].Position) > 200 * 200);
+    Assert(fleeing.LastAttackTick == 0 && fleeing.Health == wounded.Health && fleeing.SafeTicks == 0);
+
+    var refuge = new RailwayGame(flight.State with { Walkers = [walker with { Health = 0 }] });
+    for (var i = 0; i < 24; i++) refuge.Step();
+    var resting = refuge.State.Life!.Animals[dog.Id];
+    Assert(resting.Health == wounded.Health && resting.SafeTicks == 24);
+    var saved = System.Text.Json.JsonSerializer.Serialize(refuge.State);
+    var resumed = new RailwayGame(System.Text.Json.JsonSerializer.Deserialize<WorldFrame>(saved)!);
+    var guest = new RailwayGame(resumed.State);
+    for (var i = 0; i < 30; i++) Assert(guest.Apply(resumed.Step()));
+    Assert(resumed.State.Life!.Animals[dog.Id] is { Health: ValleyLife.DogHealth, SafeTicks: 0 });
+    Assert(guest.State.Life!.Animals[dog.Id] == resumed.State.Life.Animals[dog.Id]);
 
     animals[dog.Id] = dog with { Health = 1 };
     var danger = new RailwayGame(frame with { Players = [new(1, origin.Offset(-250, 0))], Walkers = [walker],

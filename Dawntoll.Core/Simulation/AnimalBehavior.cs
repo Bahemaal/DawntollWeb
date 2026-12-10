@@ -5,6 +5,7 @@ namespace Dawntoll.Core.Simulation;
 internal static class AnimalBehavior
 {
     private const int DogLeash = 3600;
+    internal const int RecoveryInterval = 25;
     private const int BearDetection = 850;
 
     public static void Advance(ValleyMap map, WildAnimal[] animals, PlayerState[] players, Walker[] walkers,
@@ -15,6 +16,11 @@ internal static class AnimalBehavior
             if (animal.Health == 0) continue;
             if (animal.Owner != 0)
             {
+                if (animal.Health < ValleyLife.DogHealth)
+                {
+                    animals[animal.Id] = Recover(map, animal, walkers);
+                    continue;
+                }
                 var owner = Array.Find(players, p => p.Id == animal.Owner && p.Health > 0);
                 if (owner == null) continue;
                 var quarry = owner.Quarry;
@@ -68,6 +74,44 @@ internal static class AnimalBehavior
             else
                 animals[animal.Id] = Wander(map, animal, animal.Home, tick, companion: false);
         }
+    }
+
+    private static WildAnimal Recover(ValleyMap map, WildAnimal dog, Walker[] walkers)
+    {
+        const int clearance = 1200;
+        double x = 0, z = 0;
+        Walker? closest = null;
+        var shortest = clearance * clearance;
+        foreach (var walker in walkers)
+        {
+            if (walker.Health == 0) continue;
+            var distance = dog.Position.DistanceSquared(walker.Position);
+            if (distance >= clearance * clearance) continue;
+            if (distance < shortest)
+            {
+                shortest = distance;
+                closest = walker;
+            }
+            var weight = 1.0 / Math.Max(1, distance);
+            x += (dog.Position.X - walker.Position.X) * weight;
+            z += (dog.Position.Z - walker.Position.Z) * weight;
+        }
+        if (closest != null)
+        {
+            if (x * x + z * z < 1e-8)
+            {
+                x = dog.Position.X - closest.Position.X;
+                z = dog.Position.Z - closest.Position.Z;
+            }
+            var angle = x == 0 && z == 0 ? dog.Heading * Math.PI / 180 : Math.Atan2(x, z);
+            var escape = dog.Position.Offset(clearance * Math.Sin(angle), clearance * Math.Cos(angle));
+            return Move(map, dog with { SafeTicks = 0 }, escape, 85);
+        }
+        var rest = Move(map, dog, dog.Position, 0);
+        var elapsed = dog.SafeTicks + 1;
+        return elapsed >= RecoveryInterval
+            ? rest with { Health = dog.Health + 1, SafeTicks = 0 }
+            : rest with { SafeTicks = elapsed };
     }
 
     private static Walker? TargetWalker(Walker[] walkers, GroundPoint from, int reach, GroundPoint anchor, int leash) =>
