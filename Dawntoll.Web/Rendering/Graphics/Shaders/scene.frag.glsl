@@ -35,6 +35,7 @@ float soilGrain(vec2 p) {
 #include "Shared/canopy.glsl"
 #include "Shared/scans.glsl"
 #include "Procedural/ground.glsl"
+#include "Procedural/pebbles.glsl"
 #include "Procedural/structures.glsl"
 float filteredShadow(sampler2D depths,vec2 uv,vec2 slope) {
     ivec2 size=textureSize(depths,0);
@@ -77,8 +78,10 @@ void main() {
     if(jacket(surface) || surface==SURFACE_Leather) finishKind=SURFACE_Cloth;
     if(metalSurface(surface)) finishKind=SURFACE_Metal;
     vec3 albedo=weathered(material,modelPoint,finishKind,distanceToEye);
-    if(ground && surface!=SURFACE_Grass && (!useMaterials || groundLayer<0))
-        valleyGround(albedo,n);
+    if(ground && (!useMaterials || groundLayer<0)) {
+        if(surface==SURFACE_Plain) valleyGround(albedo,n);
+        if(surface==SURFACE_Pebble) pebbleSurface(albedo,n);
+    }
     float roughness=-1.;
     if(!ground && (!useMaterials || objectLayer(surface)<0)) builtSurface(albedo,roughness);
     scanned(ground,albedo,n,roughness);
