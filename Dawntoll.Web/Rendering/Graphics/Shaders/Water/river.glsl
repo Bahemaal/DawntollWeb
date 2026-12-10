@@ -20,7 +20,7 @@ vec3 riverColor() {
     vec3 eye=normalize(camera-world);
     vec3 ray=reflect(-eye,n);
     vec3 sky=skySource.z>.5 ? environmentColor(ray,2.) :
-        mix(vec3(.84,.72,.64),vec3(.40,.54,.67),smoothstep(.02,.8,ray.y));
+        clearDawnSky(ray,max(dot(ray,sunlight),0.),lens.z);
     float fresnel=.14+.77*pow(1.-clamp(dot(n,eye),0.,1.),4.);
     vec3 water=mix(bed,dawnAir(sky,ray,lens.z),fresnel);
     return water+vec3(1.,.66,.35)*pow(max(dot(ray,sunlight),0.),150.)*.72;

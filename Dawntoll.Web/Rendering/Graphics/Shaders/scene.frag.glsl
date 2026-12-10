@@ -85,8 +85,8 @@ void main() {
     float visible=visibility(normalize(face));
     float sun=facing*visible;
     float skyFill=.5+.5*n.y;
-    vec3 ambient=mix(vec3(.34,.16,.075),vec3(.95,.60,.27),skyFill);
-    vec3 direct=mix(vec3(2.42,1.04,.26),vec3(2.64,1.48,.36),lens.z);
+    vec3 ambient=mix(vec3(.34,.14,.12),vec3(.84,.52,.52),skyFill);
+    vec3 direct=mix(vec3(2.68,.74,.38),vec3(2.78,1.03,.49),lens.z);
     vec3 linear=pow(max(albedo,vec3(.001)),vec3(1.8))*(ambient*mix(.36,.88,visible)+sun*direct);
     vec3 view=normalize(camera-world);
     if(surface==SURFACE_Needles) {
@@ -105,7 +105,7 @@ void main() {
     if(metalSurface(surface) && roughness>=0.) {
         vec3 reflection=reflect(-view,n);
         vec3 sky=skySource.z>.5 ? environmentColor(reflection,2.+roughness*7.) :
-             mix(vec3(.76,.68,.62),vec3(.48,.55,.69),smoothstep(.02,.8,reflection.y));
+             clearDawnSky(reflection,max(dot(reflection,sunlight),0.),lens.z);
         vec3 reflected=dawnAir(sky,reflection,lens.z);
         float fresnel=.08+.46*pow(1.-max(dot(view,n),0.),5.);
         linear=mix(linear,pow(reflected,vec3(2.2)),fresnel*(1.-roughness*.7));
@@ -116,7 +116,7 @@ void main() {
     if(coating>.5) color=mix(color,vec3(.91,.21,.13),(coating-.5)*.81);
     vec3 ray=normalize(world-camera);
     float glow=pow(max(dot(ray,sunlight),0.),4.);
-    vec3 haze=mix(vec3(.83,.56,.24),vec3(1.,.81,.36),glow);
+    vec3 haze=mix(vec3(.76,.40,.37),vec3(1.,.57,.35),glow);
     float fog=1.-exp(-max(0.,distanceToEye-8.)*mix(.007,.011,glow));
     if(skySource.z>.5 && fog>0.) {
         haze=environmentColor(normalize(vec3(ray.x,.055,ray.z)),5.);
