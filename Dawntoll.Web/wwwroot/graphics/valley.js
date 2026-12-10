@@ -236,7 +236,8 @@ async function createPipeline(canvas, screen, preview, sound, vertexSource, frag
       gl.uniform3f(shadowWindow,shadowX,shadowY,radius);
       world(depthLens,width/height,blend,dawn,departure,true,lightPlanes(lightX,lightY,lightZ,shadowX,shadowY,radius));
       nearShadows.end();
-      lamps.update(x,y,z,blend,departure,time,handPose,now,foliageChanged,(planes,face,lx,ly,lz,range)=>{
+      const frustum=cameraPlanes(x,y,z,dx,dz,cp,sp,width/height);
+      lamps.update(x,y,z,blend,departure,time,handPose,now,foliageChanged,frustum,(planes,face,lx,ly,lz,range)=>{
         if(face===0) {
           for(const layer of [actors,candles,figures,distant,localBody,self,scenery,foundation])
             casters.prepare(layer,lx,ly,lz,range,blend);
@@ -261,7 +262,7 @@ async function createPipeline(canvas, screen, preview, sound, vertexSource, frag
       gl.uniform3f(nearWindow,shadowX,shadowY,radius);
       gl.uniformMatrix4fv(handTransform,false,handPose);
       gl.uniform1i(hand,0);
-      world(lens,width/height,blend,dawn,departure,false,cameraPlanes(x,y,z,dx,dz,cp,sp,width/height));
+      world(lens,width/height,blend,dawn,departure,false,frustum);
       gl.depthFunc(gl.LEQUAL);
       gl.depthMask(false);
       gl.bindVertexArray(null);

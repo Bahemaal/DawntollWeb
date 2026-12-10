@@ -2,6 +2,7 @@
 uniform highp sampler2DShadow lampDepths;
 const int lampCapacity=24;
 uniform int lampCount;
+uniform int lampSlots[lampCapacity];
 uniform vec4 lamps[lampCapacity];
 uniform float lampPower[lampCapacity];
 uniform vec3 lampShadowOrigins[lampCapacity];
@@ -38,7 +39,8 @@ float lampVisibility(int index,vec3 delta,float radius,vec3 normal) {
 }
 vec3 lamplight(vec3 n,vec3 receiverNormal,vec3 diffuse,vec3 eye,float sheen) {
     vec3 sum=vec3(0);
-    for(int i=0;i<lampCount;i++) {
+    for(int slot=0;slot<lampCount;slot++) {
+        int i=lampSlots[slot];
         vec3 delta=lamps[i].xyz-world;
         float distance2=dot(delta,delta);
         float radius=lamps[i].w;

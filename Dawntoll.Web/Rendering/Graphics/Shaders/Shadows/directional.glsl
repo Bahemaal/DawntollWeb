@@ -6,19 +6,18 @@ float filteredShadow(highp sampler2DShadow depths,vec3 coord,vec3 normal,vec3 di
     float denominator=(incidence<0. ? -1. : 1.)*max(abs(incidence),.0001);
     vec2 slope=vec2(dot(normal,right),dot(normal,up))*radius/(200.*denominator*size);
     vec2 pixel=coord.xy*size;
-    vec2 center=floor(pixel)+.5;
-    vec2 fraction=pixel-center;
-    vec2 low=.5*(.5-fraction)*(.5-fraction);
-    vec2 high=.5*(.5+fraction)*(.5+fraction);
-    vec2 middle=1.-low-high;
-    vec3 wx=vec3(low.x,middle.x,high.x), wy=vec3(low.y,middle.y,high.y);
-    float visibility=0.;
-    for(int y=0;y<3;y++) for(int x=0;x<3;x++) {
-        vec2 tap=clamp(center+vec2(x-1,y-1),vec2(.5),size-.5);
-        float depth=coord.z+dot(tap-pixel,slope)-.000015;
-        visibility+=wx[x]*wy[y]*texture(depths,vec3(tap/size,depth));
-    }
-    return visibility;
+    vec2 corner=floor(pixel-.5)+.5;
+    vec2 weight=pixel-corner;
+    vec2 low=clamp(corner,vec2(.5),size-.5);
+    vec2 high=clamp(corner+1.,vec2(.5),size-.5);
+    vec2 lowerDepth=(low-pixel)*slope, upperDepth=(high-pixel)*slope;
+    float z=coord.z-.000015;
+    vec2 uv0=low/size, uv1=high/size;
+    float a=texture(depths,vec3(uv0,z+lowerDepth.x+lowerDepth.y));
+    float b=texture(depths,vec3(uv1.x,uv0.y,z+upperDepth.x+lowerDepth.y));
+    float c=texture(depths,vec3(uv0.x,uv1.y,z+lowerDepth.x+upperDepth.y));
+    float d=texture(depths,vec3(uv1,z+upperDepth.x+upperDepth.y));
+    return mix(mix(a,b,weight.x),mix(c,d,weight.x),weight.y);
 }
 
 float shadowCoverage(vec3 coord,float width) {
