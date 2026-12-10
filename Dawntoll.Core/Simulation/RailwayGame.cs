@@ -143,7 +143,8 @@ public sealed class RailwayGame
         var steps = new List<FootSweep>();
         void Fall(int actor,GroundPoint p,int lift,int heading,GroundPoint striker)
         {
-            bodies.Add(BodyDynamics.Create(bodies.Count,actor,tick,previous.Seed,p,((float)Map.WalkingHeight(p)+lift)*.01f,heading,new(p.X-striker.X,p.Z-striker.Z)));
+            var body=BodyDynamics.Create(bodies.Count,actor,tick,previous.Seed,p,((float)Map.WalkingHeight(p)+lift)*.01f,heading,new(p.X-striker.X,p.Z-striker.Z));
+            bodies.Add(actor<0 ? body with { Wire=Array.Find(walkers,w=>w.Id==~actor)?.BarbedWire } : body);
         }
         void HitPlayer(PlayerState target, GroundPoint striker, int damage)
         {
@@ -326,7 +327,7 @@ public sealed class RailwayGame
         {
             var body=bodies[i];
             bodies[i]=BodyDynamics.Step(body,Map,previous.Seed,steps);
-            if(body.Born==tick || !ReferenceEquals(body,bodies[i])) changed.Add(bodies[i]);
+            if(previous.Bodies==null || i>=previous.Bodies.Length || !ReferenceEquals(previous.Bodies[i],bodies[i])) changed.Add(bodies[i]);
         }
         if (drone.Pilot != 0 && players.Any(p => p.Id == drone.Pilot && p.Health == 0))
             drone = ValleyLife.Dock(drone);

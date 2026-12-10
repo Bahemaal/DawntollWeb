@@ -655,12 +655,12 @@ Check("held sprint, walker facing and damage survive deltas", () =>
         return game.State.Players[0].Position.X - previous;
     }
     Assert(Move(false) == 45 && Move(true) == 78 && Move(true) == 78 && Move(false) == 45);
-    game = new(game.State with { Tick = 18, Walkers = [new(2, start.Offset(-110, 0), 2)], Players = [new(1,start,Health:1)] });
+    game = new(game.State with { Tick = 18, Walkers = [new(2, start.Offset(-110, 0), 2)], Players = [new(1,start,Health:2)] });
     var guest = new RailwayGame(game.State);
     for (var i = 0; i < 3; i++) Assert(guest.Apply(game.Step()));
     Assert(game.State.Walkers[0].Heading == 90 && guest.State.Walkers[0].Heading == 90);
     for (var i = 0; i < 5; i++) Assert(guest.Apply(game.Step()));
-    Assert(game.State.Players[0].LastHitTick >= 20 && guest.State.Players[0] == game.State.Players[0]);
+    Assert(game.State.Players[0].Health == 1 && game.State.Players[0].LastHitTick >= 20 && guest.State.Players[0] == game.State.Players[0]);
     Assert(guest.State.Seed == 17);
 });
 
@@ -895,6 +895,14 @@ Check("wire stays on the corpse until a plain bat is upgraded and the result rep
     for (var i = 0; i < RailwayGame.SwingContactTicks; i++) Step();
     Assert(host.State.Bodies!.Single().Actor == ~walker.Id);
     Assert(WorldInventory.WireSource(host.Map, player, host.State) is { Health: 0, BarbedWire: true });
+
+    var defense = new RailwayGame(host.State with { Repaired = RailwayGame.RepairCost });
+    var observer = new RailwayGame(defense.State);
+    Assert(observer.Apply(defense.Step()) && defense.State.Walkers[0].Health > 0);
+    Assert(defense.State.Bodies![0].Wire == true && observer.State.Bodies![0].Wire == true);
+    defense.Input(1,new(0,0,0,true,false));
+    Assert(observer.Apply(defense.Step()) && observer.State.Bodies![0].Wire == false);
+    Assert(WorldInventory.Held(observer.State.Supplies,1)?.Kind == ItemKind.WireBat);
 
     var saved = new CrewCheckpoint(SignalCodec.Version, Guid.NewGuid(), true, 1, 1, false, 1, true, [], host.State);
     Assert(CrewLobby.Load(saved.ToJson())?.World?.Walkers[0].BarbedWire == true);

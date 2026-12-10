@@ -7,7 +7,8 @@ namespace Dawntoll.Core.Simulation;
 
 public enum Joint { Pelvis, Chest, Head, LeftHip, RightHip, LeftShoulder, RightShoulder, LeftElbow, RightElbow, LeftHand, RightHand, LeftKnee, RightKnee, LeftFoot, RightFoot }
 
-public sealed record FallenBody(int Id, int Actor, int Born, int Heading, byte[] Pose, byte[]? Velocity, int Quiet = 0)
+public sealed record FallenBody(int Id, int Actor, int Born, int Heading, byte[] Pose, byte[]? Velocity, int Quiet = 0,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? Wire = null)
 {
     public const int JointCount = 15;
     public Vector3 Point(Joint joint) => Read(Pose,(int)joint);
