@@ -219,8 +219,11 @@ public sealed class ValleyMap
 
     public bool OpenGround(GroundPoint point, int margin) => River.BankDistance(point) > margin && !Shelters.Any(s => s.Bounds.Contains(point, margin));
 
+    private static readonly Footprint Boiler = new(-98, 225, 98, 580);
+
     public bool CanStand(GroundPoint point, int margin = 22)
     {
+        if (Boiler.Contains(point, margin)) return false;
         foreach (var site in Shelters)
             if (site.Bounds.Contains(point, margin) && site.Walls.Any(w => w.Contains(point, margin))) return false;
         return !Forest.Blocks(point,margin);
@@ -228,6 +231,8 @@ public sealed class ValleyMap
 
     public GroundPoint ClearTrunk(GroundPoint point)
     {
+        if (Boiler.Contains(point,22))
+            point=point with { X=point.X<0 ? Boiler.Left-23 : Boiler.Right+23 };
         if (!Forest.Blocks(point,22)) return point;
         for (var radius = 24; radius <= 120; radius += 12)
         for (var i = 0; i < 8; i++)

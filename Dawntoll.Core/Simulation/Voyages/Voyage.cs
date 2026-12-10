@@ -1,0 +1,48 @@
+using System.Text.Json.Serialization;
+
+namespace Dawntoll.Core.Simulation.Voyages;
+
+public enum VoyagePhase { Repair, Hold, Boarding, Travel, Lost }
+public enum Loss { None, Dawn, Crew, Casualty }
+
+public readonly record struct Voyage(int Leg, int Arrival, VoyagePhase Phase, int Since, Loss Loss = Loss.None, int Casualty = 0)
+{
+    public const int BoardingTicks = 48;
+    public const int ShotTicks = 52;
+    public const int TravelTicks = 4 * ShotTicks;
+    [JsonIgnore] public int Level => Leg + 1;
+    [JsonIgnore] public int HoldTicks => Level * 600;
+    [JsonIgnore] public bool Cinematic => Phase is VoyagePhase.Boarding or VoyagePhase.Travel;
+    [JsonIgnore] public bool Interactive => Phase is VoyagePhase.Repair or VoyagePhase.Hold;
+
+    public float Light(float tick)
+    {
+        var time = Math.Max(0, tick - Arrival) / RailwayGame.SunriseTick % 2;
+        return time <= 1 ? time : 2 - time;
+    }
+
+    public static int RouteSeed(int seed, int stop) => unchecked((int)((uint)(seed ^ stop * 7919) * 747796405u + 2891336453u));
+
+    public Voyage Evaluate(WorldFrame frame)
+    {
+        if (frame.Players.Length == 0) return this;
+        var tick = frame.Tick;
+        if (Phase == VoyagePhase.Hold)
+        {
+            var fallen = frame.Players.FirstOrDefault(p => p.Health == 0 && p.LastHitTick == tick);
+            if (fallen != null) return this with { Phase = VoyagePhase.Lost, Since = tick, Loss = Loss.Casualty, Casualty = fallen.Id };
+            if (tick - Since >= HoldTicks) return this with { Phase = VoyagePhase.Boarding, Since = tick };
+            return this;
+        }
+        if (frame.Players.All(p => p.Health == 0))
+            return this with { Phase = VoyagePhase.Lost, Since = tick, Loss = Loss.Crew };
+        if (frame.Repaired >= RailwayGame.RepairCost)
+        {
+            var casualty = frame.Players.FirstOrDefault(p => p.Health == 0 && p.LastHitTick == tick);
+            return casualty == null ? this with { Phase = VoyagePhase.Hold, Since = tick }
+                : this with { Phase = VoyagePhase.Lost, Since = tick, Loss = Loss.Casualty, Casualty = casualty.Id };
+        }
+        return tick - Arrival >= RailwayGame.SunriseTick
+            ? this with { Phase = VoyagePhase.Lost, Since = tick, Loss = Loss.Dawn } : this;
+    }
+}

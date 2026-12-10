@@ -108,6 +108,8 @@ public sealed partial class CrewLobby
 
     public void RestoreHost(CrewCheckpoint data)
     {
+        if (data.World?.Voyage.Phase == Simulation.Voyages.VoyagePhase.Lost)
+            throw Error("VOYAGE_LOST", "Рейс окончен. Начните новый рейс.");
         if (!data.Host || Active || (data.Started && data.World == null)) throw Error("CHECKPOINT_INVALID", "Сохранение хоста недоступно.");
         LocalName = Callsign.Get(data.Name);
         CreateLocal(data.Capacity, data.Shared);

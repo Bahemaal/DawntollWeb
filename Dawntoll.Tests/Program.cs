@@ -2,6 +2,7 @@ using Dawntoll.Tests;
 using Dawntoll.Core.Multiplayer;
 using Dawntoll.Core.Networking;
 using Dawntoll.Core.Simulation;
+using Dawntoll.Core.Simulation.Voyages;
 using Dawntoll.Core.World;
 using Dawntoll.Core.World.Actors;
 using Dawntoll.Core.World.Landscape;
@@ -1113,7 +1114,7 @@ Check("replicas apply ordered deltas and identify damaged supplies", () =>
     Assert(!guest.Apply(host.Step()));
 });
 
-Check("a lone crew member collects parts, repairs the train and leaves at sunrise", () =>
+Check("a lone crew member collects parts and starts the timed hold", () =>
 {
     var game = new RailwayGame([1], 42);
     game=new(game.State with { Walkers=game.State.Walkers.Select(w=>w with { Health=0 }).ToArray() });
@@ -1139,8 +1140,42 @@ Check("a lone crew member collects parts, repairs the train and leaves at sunris
         game.Step();
     }
     Assert(game.State.Repaired == RailwayGame.RepairCost && !game.State.Departed);
-    while (game.State.Tick < RailwayGame.SunriseTick) game.Step();
-    Assert(game.State.Departed);
+    Assert(game.State.Voyage.Phase == VoyagePhase.Hold && game.State.Voyage.HoldTicks == 600);
+});
+
+Check("a voyage enforces dawn, crew survival and a synchronized overnight arrival", () =>
+{
+    var initial = new RailwayGame([1, 2], 42).State;
+    var late = new RailwayGame(initial with { Tick = RailwayGame.SunriseTick - 1 });
+    late.Step();
+    Assert(late.State.Voyage.Loss == Loss.Dawn);
+    var ended = late.State.Tick;
+    late.Step();
+    Assert(late.State.Tick == ended);
+    var at = initial.Players[0].Position;
+    var fatal = initial with { Tick = 100, Players = [initial.Players[0] with { Health = 1 }, initial.Players[1]],
+        Walkers = [new(0, at, 2, Attack: new(1,101))] };
+    var alone = new RailwayGame(fatal with { Players = [fatal.Players[0]] });
+    alone.Step();
+    Assert(alone.State.Voyage.Loss == Loss.Crew);
+    var hold = new RailwayGame(fatal with { Repaired = 4, Voyage = new(0,0,VoyagePhase.Hold,99) });
+    hold.Step();
+    Assert(hold.State.Voyage is { Loss: Loss.Casualty, Casualty: 1 });
+    var frame = initial with { Repaired = 4, Tick = 2399,
+        Walkers = initial.Walkers.Select(w => w with { Health = 0 }).ToArray() };
+    var host = new RailwayGame(frame);
+    var guest = new RailwayGame(host.State);
+    Assert(guest.Apply(host.Step()));
+    Assert(host.State.Walkers.All(w => w.Health > 0) && guest.State.Walkers.SequenceEqual(host.State.Walkers));
+    var safe = host.State with { Tick = host.State.Voyage.Since + 599 };
+    host = new RailwayGame(safe);
+    guest = new RailwayGame(host.State);
+    Assert(guest.Apply(host.Step()) && host.State.Voyage.Phase == VoyagePhase.Boarding);
+    for (var i = 0; i < Voyage.BoardingTicks * 2 + Voyage.TravelTicks; i++) Assert(guest.Apply(host.Step()));
+    Assert(host.State.Voyage is { Level: 2, Phase: VoyagePhase.Repair, HoldTicks: 1200 } && host.State.Seed != frame.Seed);
+    Assert(host.State.Voyage.Arrival == host.State.Tick && host.State.Repaired == 0);
+    Assert(guest.State.Seed == host.State.Seed && guest.State.Voyage == host.State.Voyage &&
+        guest.State.Supplies.SequenceEqual(host.State.Supplies));
 });
 
 Check("fallen zombie joints settle, wake under another player's feet and replicate after a reload", () =>
@@ -1181,7 +1216,7 @@ Check("player leaves a body, cannot act while dead and returns in a coach after 
 {
     var game=new RailwayGame([1],73);
     var at=game.State.Players[0].Position;
-    game=new(game.State with { Tick=19,Players=[new(1,at,Health:1)],Walkers=[new(0,at.Offset(0,35),2)] });
+    game=new(game.State with { Tick=19,Players=[new(1,at,Health:1),new(2,at.Offset(1200,0))],Walkers=[new(0,at.Offset(0,35),2)] });
     var guest=new RailwayGame(game.State);
     Assert(guest.Apply(game.Step()));
     for (var i=0;i<RailwayGame.WalkerWindupTicks;i++) Assert(guest.Apply(game.Step()));

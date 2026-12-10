@@ -1,4 +1,5 @@
 using Dawntoll.Core.World;
+using Dawntoll.Core.Simulation.Voyages;
 using System.Text.Json.Serialization;
 
 namespace Dawntoll.Core.Simulation;
@@ -22,24 +23,24 @@ public sealed record Walker(int Id, GroundPoint Position, int Health, int Headin
 public sealed record ItemFlight(int Elevation, int SpeedX, int SpeedZ, int Rise);
 public sealed record Supply(int Id, GroundPoint Position, bool Available, ItemKind Kind = ItemKind.Part, int Carrier = 0, bool Stowed = false, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItemFlight? Flight = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int FittedAt = 0, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Dirt = 0, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Quantity = 0);
 public sealed record PlayerOrder(int Forward, int Side, int Heading, bool Use, bool Attack, bool Sprint = false, bool Drop = false, bool Jump = false, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Pitch = 0);
-public sealed record WorldFrame(int Tick, int Repaired, bool Departed, PlayerState[] Players, Walker[] Walkers, Supply[] Supplies, int Seed = 0, FallenBody[]? Bodies = null, int Layout = 0, ValleyLife? Life = null);
-public sealed record WorldDelta(int Tick, int Repaired, bool Departed, PlayerState[] Players, Walker[] Walkers, Supply[] Supplies, int[]? Checks, FallenBody[]? Bodies = null, ValleyLife? Life = null);
+public sealed record WorldFrame(int Tick, int Repaired, bool Departed, PlayerState[] Players, Walker[] Walkers, Supply[] Supplies, int Seed = 0, FallenBody[]? Bodies = null, int Layout = 0, ValleyLife? Life = null, Voyage Voyage = default);
+public sealed record WorldDelta(int Tick, int Repaired, bool Departed, PlayerState[] Players, Walker[] Walkers, Supply[] Supplies, int[]? Checks, FallenBody[]? Bodies = null, ValleyLife? Life = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Voyage? Voyage = null);
 
 public sealed class RailwayGame
 {
     public const int WalkerCount = WalkerPopulation.Count;
     public const int RepairCost = 4;
-    public const int SunriseTick = 1200;
+    public const int SunriseTick = 2400;
     public const int RespawnTicks = 30;
     public const int SwingContactTicks = 2;
     public const int SwingDurationTicks = 4;
     public const int WalkerWindupTicks = 3;
     public const int BarbedWindupTicks = 4;
     private const int HitProtectionTicks = 20;
-    public static readonly GroundPoint Train = new(0, 310);
+    public static readonly GroundPoint Train = new(147, 352);
     private readonly Dictionary<int, PlayerOrder> _orders = [];
     private readonly Dictionary<int, string> _dogNames = [];
-    public ValleyMap Map { get; }
+    public ValleyMap Map { get; private set; }
     public WorldFrame State { get; private set; }
 
     public RailwayGame(IEnumerable<int> players, int seed, int layout = ValleyMap.CurrentLayout)
@@ -74,7 +75,7 @@ public sealed class RailwayGame
 
     public void Input(int id, PlayerOrder order)
     {
-        if (Math.Abs((long)order.Forward) > 100 || Math.Abs((long)order.Side) > 100 || order.Heading is < 0 or >= 360 || order.Pitch is < -60 or > 60 ||
+        if (!State.Voyage.Interactive || Math.Abs((long)order.Forward) > 100 || Math.Abs((long)order.Side) > 100 || order.Heading is < 0 or >= 360 || order.Pitch is < -60 or > 60 ||
             !State.Players.Any(p=>p.Id==id && p.Health>0)) return;
         if (_orders.TryGetValue(id, out var pending))
             order = order with { Use = pending.Use || order.Use, Attack = pending.Attack || order.Attack, Drop = pending.Drop || order.Drop, Jump = pending.Jump || order.Jump };
@@ -91,6 +92,42 @@ public sealed class RailwayGame
     }
 
     public WorldDelta Step()
+    {
+        var before = State;
+        var voyage = before.Voyage;
+        if (!voyage.Interactive)
+        {
+            var tick = before.Tick + (voyage.Phase == VoyagePhase.Lost ? 0 : 1);
+            if (voyage.Phase == VoyagePhase.Boarding && tick - voyage.Since >= before.Players.Length * Voyage.BoardingTicks)
+                voyage = voyage with { Phase = VoyagePhase.Travel, Since = tick };
+            else if (voyage.Phase == VoyagePhase.Travel && tick - voyage.Since >= Voyage.TravelTicks)
+            {
+                voyage = new(voyage.Leg + 1, tick, VoyagePhase.Repair, tick);
+                Arrive(voyage);
+                return new(tick, 0, false, [], [], [], null, Voyage: voyage);
+            }
+            State = before with { Tick = tick, Voyage = voyage };
+            return new(tick, before.Repaired, State.Departed, [], [], [], null, Voyage: voyage != before.Voyage ? voyage : null);
+        }
+        var delta = StepField();
+        voyage = voyage.Evaluate(State);
+        if (voyage.Phase == VoyagePhase.Hold && VoyagePopulation.Replenish(Map, State))
+            delta = delta with { Walkers = State.Walkers.Except(before.Walkers).ToArray() };
+        var departing = voyage.Cinematic;
+        State = State with { Voyage = voyage, Departed = departing };
+        return delta with { Departed = departing, Voyage = voyage != before.Voyage ? voyage : null };
+    }
+
+    private void Arrive(Voyage voyage)
+    {
+        var next = new RailwayGame(State.Players.Select(p => p.Id), Voyage.RouteSeed(State.Seed, 4), State.Layout);
+        Map = next.Map;
+        State = next.State with { Tick = voyage.Arrival, Voyage = voyage };
+        _orders.Clear();
+        _dogNames.Clear();
+    }
+
+    private WorldDelta StepField()
     {
         var previous = State;
         var players = previous.Players.ToArray();
@@ -291,11 +328,10 @@ public sealed class RailwayGame
             bodies[i]=BodyDynamics.Step(body,Map,previous.Seed,steps);
             if(body.Born==tick || !ReferenceEquals(body,bodies[i])) changed.Add(bodies[i]);
         }
-        var departed = repaired >= RepairCost && tick >= SunriseTick && players.All(p=>p.Health>0);
-        if (drone.Pilot != 0 && (departed || players.Any(p => p.Id == drone.Pilot && p.Health == 0)))
+        if (drone.Pilot != 0 && players.Any(p => p.Id == drone.Pilot && p.Health == 0))
             drone = ValleyLife.Dock(drone);
         var life = new ValleyLife(animals, drone);
-        State = new(tick, repaired, departed, players, walkers, supplies, previous.Seed, bodies.ToArray(), previous.Layout, life);
+        State = new(tick, repaired, false, players, walkers, supplies, previous.Seed, bodies.ToArray(), previous.Layout, life,previous.Voyage);
         var verify = tick % 30 == 0;
         return new(tick, repaired, State.Departed, verify ? players : players.Except(previous.Players).ToArray(),
             verify ? walkers : walkers.Except(previous.Walkers).ToArray(), supplies.Except(previous.Supplies).ToArray(),
@@ -330,6 +366,12 @@ public sealed class RailwayGame
     public bool Apply(WorldDelta delta)
     {
         if (delta.Tick != State.Tick + 1) return false;
+        if (delta.Voyage is { } arrival && arrival.Leg == State.Voyage.Leg + 1 && arrival.Arrival == delta.Tick &&
+            arrival.Phase == VoyagePhase.Repair && State.Voyage.Phase == VoyagePhase.Travel)
+        {
+            Arrive(arrival);
+            return true;
+        }
         var bodies=State.Bodies ?? [];
         if(delta.Bodies is { Length:>0 } changed)
         {
@@ -344,7 +386,7 @@ public sealed class RailwayGame
         var players = Merge(State.Players, delta.Players, p => p.Id);
         if (delta.Life is { } life && !ValleyLife.Valid(life, players, delta.Tick)) return false;
         State = new(delta.Tick, delta.Repaired, delta.Departed, players,
-            Merge(State.Walkers, delta.Walkers, w => w.Id), Merge(State.Supplies, delta.Supplies, s => s.Id), State.Seed,bodies,State.Layout,delta.Life ?? State.Life);
+            Merge(State.Walkers, delta.Walkers, w => w.Id), Merge(State.Supplies, delta.Supplies, s => s.Id), State.Seed,bodies,State.Layout,delta.Life ?? State.Life,delta.Voyage ?? State.Voyage);
         SyncRepairs(delta.Supplies);
         return delta.Checks == null || Checks(State).SequenceEqual(delta.Checks);
     }

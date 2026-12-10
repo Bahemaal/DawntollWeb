@@ -315,6 +315,7 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
                 else await SendPacketAsync(seat, new("snapshot"));
             }
             WorldChanged?.Invoke();
+            if (packet.Delta.Voyage != null) CheckpointChanged?.Invoke();
         }
     }
 
