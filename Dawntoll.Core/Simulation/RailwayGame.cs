@@ -201,7 +201,7 @@ public sealed class RailwayGame
                     if (action == FieldAction.Tame)
                         animals[animal!.Id] = animal with { Owner = player.Id, Health = ValleyLife.DogHealth, LastHitTick = 0 };
                     else if (action == FieldAction.Heal)
-                        animals[animal!.Id] = animal with { Health = Math.Min(ValleyLife.DogHealth, animal.Health + 2) };
+                        animals[animal!.Id] = animal with { Health = Math.Min(ValleyLife.DogHealth, animal.Health + 2), SafeTicks = 0 };
                     if (action is FieldAction.Tame or FieldAction.Heal) WorldInventory.SpendMeat(supplies, meat);
                 }
                 else if (WorldInventory.SwingReady(player, tick) &&
@@ -252,8 +252,9 @@ public sealed class RailwayGame
             var huntAnimal = animal != null && animalDistance <= 810 && animalDistance <= distance;
             if (huntAnimal && WorldInventory.Reachable(Map, walker.Position, animal!.Position, 95))
             {
-                if (animal.LastHitTick == 0 || tick - animal.LastHitTick >= 14)
-                    animals[animal.Id] = animal with { Health = Math.Max(0, animal.Health - (walker.BarbedWire ? 2 : 1)), LastHitTick = tick };
+                var hitCooldown = animal.Owner != 0 ? 35 : 14;
+                if (animal.LastHitTick == 0 || tick - animal.LastHitTick >= hitCooldown)
+                    animals[animal.Id] = animal with { Health = Math.Max(0, animal.Health - (walker.BarbedWire ? 2 : 1)), LastHitTick = tick, SafeTicks = 0 };
                 continue;
             }
             if (!huntAnimal && target != null && WalkerCanReach(walker, target))

@@ -105,8 +105,17 @@ internal sealed class ValleySound(ValleyMap map,int localId)
             var water=WaterNear(p);
             var sheltered=map.Shelters.Any(s=>s.HasRoof(p));
             var drone = frame.Life!.Drone;
+            double travel = 0, climb = 0;
+            if (drone.Pilot != 0 && old?.Life?.Drone is { } prior && prior.Pilot == drone.Pilot &&
+                frame.Tick - old.Tick is > 0 and <= 6)
+            {
+                var span = (frame.Tick - old.Tick) * ValleyLife.DroneStride;
+                travel = Math.Min(1, Math.Sqrt(drone.Position.DistanceSquared(prior.Position)) / span);
+                climb = Math.Clamp((double)(drone.Elevation - prior.Elevation) / span, -1, 1);
+            }
             device.InvokeVoid("ambience",water.X*.01f,water.Z*.01f,sheltered,frame.Departed,frame.Tick,frame.Seed,
-                drone.Position.X*.01f,drone.Elevation*.01f,drone.Position.Z*.01f,drone.Pilot != 0,drone.Pilot == localId);
+                drone.Position.X*.01f,drone.Elevation*.01f,drone.Position.Z*.01f,drone.Pilot != 0,drone.Pilot == localId,
+                travel,climb);
             if(old!=null && frame.Tick>old.Tick && frame.Tick-old.Tick<=6)
                 Changes(old,frame);
             _previous=frame;

@@ -3,6 +3,7 @@ using Dawntoll.Core.Multiplayer;
 using Dawntoll.Core.Networking;
 using Dawntoll.Core.Simulation;
 using Dawntoll.Core.World;
+using Dawntoll.Core.World.Actors;
 using Dawntoll.Core.World.Landscape;
 using System.Text.Json;
 
@@ -35,7 +36,12 @@ Check("seeded wildlife and drone match on independent clients", () =>
     Assert(!life.Animals.SequenceEqual(other.Animals) && Enum.GetValues<AnimalKind>().All(kind => life.Animals.Any(a => a.Kind == kind)));
     Assert(life.Animals.All(animal => original.Map.OpenGround(animal.Position, 80)));
     Assert(life.Nearby(original.Map, original.State.Players[0], null).Action != FieldAction.Launch);
-
+    var looks = DeerAppearance.Herd(7281, life.Animals);
+    Assert(looks.SequenceEqual(DeerAppearance.Herd(7281, restored.Animals)));
+    var herd = life.Animals.Where(a => a.Kind == AnimalKind.Deer).Select(a => a.Id).ToArray();
+    Assert(herd.Any(id => looks[id].Tines == 0) && herd.Any(id => looks[id].Tines > 0));
+    Assert(herd.Any(id => life.Animals[id].Home != other.Animals[id].Home));
+    Assert(!looks.SequenceEqual(DeerAppearance.Herd(7282, other.Animals)));
 });
 
 Check("hunting and taming update the same animals for guests and saved runs", () =>
@@ -158,7 +164,7 @@ Check("dogs hunt wounded game, kill walkers, take damage and can die", () =>
     var idle = new RailwayGame(setup);
     for (var i = 0; i < 15; i++) idle.Step();
     Assert(idle.State.Walkers[0].Health == 3 && idle.State.Life!.Animals[dog.Id].LastAttackTick == 0);
-    var combat = new RailwayGame(setup);
+    var combat = new RailwayGame(setup with { Walkers = [walker with { Health = 2 }] });
     combat.Input(1, new(0, 0, 90, false, true));
     for (var i = 0; i <= RailwayGame.SwingContactTicks; i++) combat.Step();
     Assert(combat.State.Players[0].Quarry == new HuntTarget(walker.Id, true));
@@ -166,6 +172,28 @@ Check("dogs hunt wounded game, kill walkers, take damage and can die", () =>
     for (var i = 0; i < 30; i++) Assert(replica.Apply(combat.Step()));
     Assert(combat.State.Walkers[0].Health == 0 && combat.State.Bodies!.Any(body => body.Actor == ~walker.Id));
     Assert(replica.State.Life!.Animals.SequenceEqual(combat.State.Life!.Animals));
+
+    var pursuit = new RailwayGame(setup);
+    pursuit.Step();
+    var wounded = pursuit.State.Life!.Animals[dog.Id];
+    Assert(wounded.Health < ValleyLife.DogHealth && wounded.LastHitTick == 1);
+    var flight = new RailwayGame(pursuit.State with {
+        Players = [pursuit.State.Players[0] with { Quarry = new(walker.Id, true) }] });
+    for (var i = 0; i < 15; i++) flight.Step();
+    var fleeing = flight.State.Life!.Animals[dog.Id];
+    Assert(fleeing.Position.DistanceSquared(flight.State.Walkers[0].Position) > 200 * 200);
+    Assert(fleeing.LastAttackTick == 0 && fleeing.Health == wounded.Health && fleeing.SafeTicks == 0);
+
+    var refuge = new RailwayGame(flight.State with { Walkers = [walker with { Health = 0 }] });
+    for (var i = 0; i < 24; i++) refuge.Step();
+    var resting = refuge.State.Life!.Animals[dog.Id];
+    Assert(resting.Health == wounded.Health && resting.SafeTicks == 24);
+    var saved = System.Text.Json.JsonSerializer.Serialize(refuge.State);
+    var resumed = new RailwayGame(System.Text.Json.JsonSerializer.Deserialize<WorldFrame>(saved)!);
+    var guest = new RailwayGame(resumed.State);
+    for (var i = 0; i < 30; i++) Assert(guest.Apply(resumed.Step()));
+    Assert(resumed.State.Life!.Animals[dog.Id] is { Health: ValleyLife.DogHealth, SafeTicks: 0 });
+    Assert(guest.State.Life!.Animals[dog.Id] == resumed.State.Life.Animals[dog.Id]);
 
     animals[dog.Id] = dog with { Health = 1 };
     var danger = new RailwayGame(frame with { Players = [new(1, origin.Offset(-250, 0))], Walkers = [walker],
@@ -231,7 +259,7 @@ Check("only current save versions and formats can resume", () =>
     var frame = new RailwayGame([1], 7281).State;
     var current = new CrewCheckpoint(SignalCodec.Version, Guid.NewGuid(), true, 1, 1, false, 1, true, [], frame);
     Assert(CrewLobby.Load(current.ToJson(), out var unsupported) is not null && !unsupported);
-    foreach (var version in new[] { "0.1.3", "0.1.4", "0.1.9", "0.1.10" })
+    foreach (var version in new[] { "0.1.3", "0.1.4", "0.1.5", "0.1.9", "0.1.10" })
         Assert(CrewLobby.Load((current with { Version = version }).ToJson(), out unsupported) == null && unsupported);
     var old = System.Text.Json.Nodes.JsonNode.Parse(current.ToJson())!.AsObject();
     old.Remove("format");

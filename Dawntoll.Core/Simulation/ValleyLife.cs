@@ -11,7 +11,8 @@ public sealed record WildAnimal(int Id, AnimalKind Kind, GroundPoint Home, Groun
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int LastAttackTick = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int LastHitTick = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Speed = 0,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int AlertUntil = 0);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int AlertUntil = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int SafeTicks = 0);
 
 public sealed record DogNaming(int AnimalId, string Name);
 
@@ -24,6 +25,7 @@ public sealed record ValleyLife(WildAnimal[] Animals, SurveyDrone Drone)
     public const int DogLimit = 3;
     public const int DogHealth = 5;
     public const int DogNameLimit = 24;
+    public const int DroneStride = 110;
     internal const int MaxRations = AnimalCount * 6;
     private const int Reach = 195;
     private const int FlightCeiling = 6500;
@@ -92,6 +94,8 @@ public sealed record ValleyLife(WildAnimal[] Animals, SurveyDrone Drone)
             animal.Heading is >= 0 and < 360 && animal.Health >= 0 && animal.Health <= (animal.Owner == 0 ? HealthFor(animal.Kind) : DogHealth) &&
             animal.LastAttackTick >= 0 && animal.LastAttackTick <= tick && animal.LastHitTick >= 0 && animal.LastHitTick <= tick &&
             animal.Speed is >= 0 and <= 85 && animal.AlertUntil >= 0 &&
+            animal.SafeTicks is >= 0 and < AnimalBehavior.RecoveryInterval &&
+            (animal.SafeTicks == 0 || animal.Owner != 0 && animal.Health is > 0 and < DogHealth) &&
             (!animal.Harvested || animal.Health == 0 && animal.Owner == 0) && InBounds(animal.Home) && InBounds(animal.Position) &&
             (animal.Owner == 0 ? animal.Name == null : animal.Kind == AnimalKind.Wolf && players.Any(p => p.Id == animal.Owner) &&
                 (animal.Name == null || ValidDogName(animal.Name)))).All(valid => valid)
@@ -137,7 +141,7 @@ public sealed record ValleyLife(WildAnimal[] Animals, SurveyDrone Drone)
     {
         var yaw = order.Heading * Math.PI / 180;
         var pitch = order.Pitch * Math.PI / 180;
-        var stride = 110 / Math.Max(100, Math.Sqrt(order.Forward * order.Forward + order.Side * order.Side));
+        var stride = DroneStride / Math.Max(100, Math.Sqrt(order.Forward * order.Forward + order.Side * order.Side));
         var forward = order.Forward * Math.Cos(pitch);
         var dx = (Math.Sin(yaw) * forward + Math.Cos(yaw) * order.Side) * stride;
         var dz = (Math.Cos(yaw) * forward - Math.Sin(yaw) * order.Side) * stride;
