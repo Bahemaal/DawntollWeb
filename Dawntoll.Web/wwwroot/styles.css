@@ -225,6 +225,20 @@ footer p { letter-spacing: 0; font-size: .75rem; margin: 0; }
 .damage-flash { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 26%, var(--damage-edge) 100%); animation: damage-fade .6s ease-out both; }
 @keyframes damage-fade { from { opacity: 1; } to { opacity: 0; } }
 .minimap { position: absolute; inset: auto .65rem .65rem auto; inline-size: var(--radar-size); pointer-events: none; }
+.touch-controls, .touch-instructions { display: none; }
+.game-screen[data-touch] canvas, .touch-controls { touch-action: none; }
+.game-screen[data-touch] .touch-controls:not([hidden]) { display: flex; position: absolute; inset: auto max(.65rem, env(safe-area-inset-right)) max(.65rem, env(safe-area-inset-bottom)) max(.65rem, env(safe-area-inset-left)); align-items: flex-end; justify-content: space-between; pointer-events: none; user-select: none; }
+.walk-stick, .touch-actions button { pointer-events: auto; color: var(--hud-ink); background: var(--hud-surface); border: 1px solid var(--hud-line); }
+.walk-stick { inline-size: clamp(5.25rem, 19vmin, 7rem); aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; }
+.walk-stick span { inline-size: 41%; aspect-ratio: 1; border-radius: 50%; background: var(--hud-line); pointer-events: none; }
+.touch-actions { display: grid; gap: .35rem; }
+.touch-actions button { border-radius: .75rem; min-block-size: 2.75rem; padding: .4rem .8rem; font-weight: 700; }
+.touch-actions button:active { background: var(--hud-empty); }
+.game-screen[data-touch] .minimap { inset: 3.2rem .65rem auto auto; inline-size: clamp(3.75rem, 14vmin, 6rem); }
+.game-screen[data-touch] .scoreboard { inset: auto auto 7.9rem .65rem; }
+.game-screen[data-touch] .interaction-prompt { inset-inline: .5rem; inset-block-end: 7rem; font-size: clamp(1rem, 3vmin, 1.5rem); padding: .45rem .7rem; }
+.game-screen[data-touch] kbd, .game:has([data-touch]) > .instructions { display: none; }
+.game:has([data-touch]) > .touch-instructions { display: block; font-size: .875rem; color: var(--muted); }
 .radar-base { fill: var(--map-ground); stroke: var(--hud-line); stroke-width: 1.4; }
 .radar-bearing { transform: rotate(var(--map-turn, 0rad)); }
 .radar-contours { fill: none; stroke: var(--map-contour); stroke-width: 30; }

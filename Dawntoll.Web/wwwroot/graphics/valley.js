@@ -1,4 +1,5 @@
 import { createShadowTarget } from './shadows.js';
+import { touchControls } from './touch.js';
 
 function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, vertices, skyVertex, skyFragment, shadowVertex, shadowFragment, bodyVertices) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, preserveDrawingBuffer: preview });
@@ -191,6 +192,10 @@ function controls(canvas, screen, toggle, receiver) {
   const events = new AbortController();
   const listen = (element, kind, handler) => element.addEventListener(kind, handler, {signal:events.signal});
   let mouseX=0, mouseY=0, interact=false, strike=false, drop=false, jump=false, animation;
+  const touch=touchControls(canvas,screen,events.signal,(dx,dy)=>{mouseX+=dx;mouseY+=dy;},action=>{
+    if(action==='interact') interact=true;
+    if(action==='strike') strike=true;
+  });
   toggle.disabled = !document.fullscreenEnabled;
   listen(toggle, 'click', async () => {
     try {
@@ -202,6 +207,7 @@ function controls(canvas, screen, toggle, receiver) {
   listen(document, 'fullscreenchange', () => toggle.setAttribute('aria-pressed', String(document.fullscreenElement === screen)));
   listen(canvas,'contextmenu',event=>event.preventDefault());
   listen(canvas,'pointerdown',event=>{
+    if (event.pointerType === 'touch') return;
     if (event.button !== 0 && event.button !== 2) return;
     if (event.button === 0) strike=true;
     else { event.preventDefault(); interact=true; }
@@ -253,10 +259,11 @@ function controls(canvas, screen, toggle, receiver) {
   animation=requestAnimationFrame(render);
   return {
     input(heading) {
+      touch.resetIfHidden();
       const pad=control();
       sampleButtons(pad);
-      const forward=Number(keys.has('KeyW'))-Number(keys.has('KeyS'))-axis(pad?.axes[1]);
-      const side=Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+axis(pad?.axes[0]);
+      const forward=Number(keys.has('KeyW'))-Number(keys.has('KeyS'))-axis(pad?.axes[1])+touch.axes.forward;
+      const side=Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+axis(pad?.axes[0])+touch.axes.side;
       const order={forward:Math.round(Math.max(-1,Math.min(1,forward))*100),side:Math.round(Math.max(-1,Math.min(1,side))*100),
         heading,sprint:keys.has('ShiftLeft')||keys.has('ShiftRight')||!!pad?.buttons[10]?.pressed||!!pad?.buttons[11]?.pressed,use:interact,attack:strike,drop,jump};
       interact=strike=drop=jump=false;

@@ -5,6 +5,13 @@
     <div class="panel-title"><h3>Горный перегон</h3></div>
     <div class="game-screen" @ref="_screen">
     <canvas tabindex="0" @ref="_canvas" aria-label="Игровая сцена. Нажмите для управления"></canvas>
+    <div class="touch-controls" hidden="@(Lobby.Game?.State is not { Departed:false } frame || !frame.Players.Any(p=>p.Id==Lobby.LocalName.Id && p.Health>0))">
+        <div class="walk-stick" role="group" aria-label="Стик движения"><span></span></div>
+        <div class="touch-actions">
+            <button type="button" data-action="interact">@InteractLabel</button>
+            <button type="button" data-action="strike">@StrikeLabel</button>
+        </div>
+    </div>
     @if (Lobby.Game is { } game && game.State.Players.FirstOrDefault(p => p.Id == Lobby.LocalName.Id) is { } local)
     {
         @if (local.Health==0)
@@ -36,6 +43,7 @@
     </div>
     <p>Соберите четыре детали и доставьте к локомотиву. В хвостовом вагоне есть общий стеллаж для вещей. На рассвете исправный поезд покинет долину.</p>
     <p class="instructions">WASD / левый стик: движение. Бег: удерживайте Shift, L3 или R3. Мышь / правый стик: обзор. ПКМ / A: подобрать или бросить предмет. ЛКМ / X: использовать предмет или ударить оружием. Пробел / B: прыжок. Esc: освободить мышь.</p>
+    <p class="touch-instructions">Передвигайтесь стиком слева. Для обзора ведите пальцем по сцене. Кнопки справа управляют предметами и ударом.</p>
     @if (_error != null) { <p class="notice error">@_error</p> }
 </section>
 
@@ -45,6 +53,11 @@
     private ElementReference _canvas;
     private ElementReference _screen;
     private ElementReference _toggle;
+    private string InteractLabel => Lobby.Game is {} game && WorldInventory.Held(game.State.Supplies,Lobby.LocalName.Id)!=null ? "Бросить" : "Подобрать";
+    private string StrikeLabel => Lobby.Game is {} game && game.State.Players.FirstOrDefault(p=>p.Id==Lobby.LocalName.Id) is {} player
+        ? WorldInventory.Nearby(game.Map,player,game.State.Supplies,game.State.Repaired).Kind switch {
+            InteractionKind.Repair or InteractionKind.Rebuild => "Починить", InteractionKind.Store => "Оставить", _ => "Ударить"
+        } : "Ударить";
     private static string Quality(int? ms) => ms switch { null => "unknown", < 80 => "good", < 160 => "fair", _ => "poor" };
     private IJSObjectReference? _module;
     private IJSInProcessObjectReference? _view;
