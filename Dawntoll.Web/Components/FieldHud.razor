@@ -1,5 +1,4 @@
 @using Dawntoll.Web.Components.Hud
-@{ var held = Held; }
 <div class="field-hud">
     <div class="field-status">
         <div class="dawn-clock"><span>До рассвета</span><strong>@(Seconds / 60):@((Seconds % 60).ToString("00"))</strong></div>
@@ -9,10 +8,10 @@
         <span>Ремонт <b>@Frame.Repaired/@RailwayGame.RepairCost</b></span>
         <span>В вагоне <b>@Frame.Supplies.Count(s => s.Stowed)</b></span>
     </div>
-    <div class="item-slot" role="img" aria-label="@(held == null ? "Пустая рука" : Name(held))"><HeldIcon Item="held" /></div>
-    @if (held != null)
+    <div class="item-slot" role="img" aria-label="@(Held == null ? "Пустая рука" : Name(Held))"><HeldIcon Item="Held" /></div>
+    @if (Held != null)
     {
-        <div class="equipped"><strong>@Name(held)</strong>@if (held.Dirt>0) { <span>Грязь @held.Dirt/@WorldInventory.MaxDirt</span> }<span class="throw-key"><kbd>@(Gamepad ? "A" : "ПКМ")</kbd> Бросить</span></div>
+        <div class="equipped"><strong>@Name(Held)</strong>@if (Held is { Kind: not ItemKind.Wrench, Dirt: > 0 }) { <span>Грязь @Held.Dirt/@WorldInventory.MaxDirt</span> }<span class="throw-key"><kbd>@(Gamepad ? "A" : "ПКМ")</kbd> Бросить</span></div>
     }
 </div>
 @if (Frame.Departed)
@@ -21,7 +20,7 @@
 }
 else
 {
-    var action = WorldInventory.Nearby(Game.Map, Player, Frame.Supplies, Frame.Repaired);
+    var action = Nearby;
     var explainRepair = Held?.Kind != ItemKind.Wrench && WorldInventory.NearUnrepairedWall(Game.Map,Player.Position,Frame.Supplies);
     @if (action.Kind != InteractionKind.None || explainRepair)
     {
@@ -43,7 +42,8 @@ else
     [Parameter, EditorRequired] public PlayerState Player { get; set; } = null!;
     [Parameter] public bool Gamepad { get; set; }
     private WorldFrame Frame => Game.State;
-    private Supply? Held => WorldInventory.Held(Frame.Supplies, Player.Id);
+    [Parameter] public Supply? Held { get; set; }
+    [Parameter] public Interaction Nearby { get; set; }
     private int Seconds => Math.Max(0, RailwayGame.SunriseTick - Frame.Tick + 9) / 10;
     private static string Name(Supply item,bool accusative=false) => item.Kind switch
     {

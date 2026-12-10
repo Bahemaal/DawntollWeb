@@ -1,19 +1,24 @@
 @implements IAsyncDisposable
 @inject IJSRuntime Runtime
 @using Dawntoll.Web.Rendering
+@using Dawntoll.Web.Components.Hud
+@{
+    var game = Lobby.Game;
+    var local = game?.State.Players.FirstOrDefault(p => p.Id == Lobby.LocalName.Id);
+    var held = game != null && local != null ? WorldInventory.Held(game.State.Supplies,local.Id) : null;
+    var nearby = game != null && local is { Health: > 0 } && !game.State.Departed
+        ? WorldInventory.Nearby(game.Map,local,game.State.Supplies,game.State.Repaired) : default;
+}
 <section class="game panel" aria-label="Горная долина">
     <div class="panel-title"><h3>Горный перегон</h3></div>
     <div class="game-screen" @ref="_screen">
     <canvas tabindex="0" @ref="_canvas" aria-label="Игровая сцена. Нажмите для управления"></canvas>
     <material-switch hidden></material-switch>
-    <div class="touch-controls" hidden="@(Lobby.Game?.State is not { Departed:false } frame || !frame.Players.Any(p=>p.Id==Lobby.LocalName.Id && p.Health>0))">
+    <div class="touch-controls" hidden="@(game?.State.Departed != false || local is not { Health: > 0 })">
         <div class="walk-stick" role="group" aria-label="Стик движения"><span></span></div>
-        <div class="touch-actions">
-            <button type="button" data-action="interact">@InteractLabel</button>
-            <button type="button" data-action="strike">@StrikeLabel</button>
-        </div>
+        <TouchActions Holding="@(held != null)" Nearby="nearby.Kind" />
     </div>
-    @if (Lobby.Game is { } game && game.State.Players.FirstOrDefault(p => p.Id == Lobby.LocalName.Id) is { } local)
+    @if (game != null && local != null)
     {
         @if (local.Health==0)
         {
@@ -21,7 +26,7 @@
         }
         else
         {
-            <FieldHud Game="game" Player="local" Gamepad="Gamepad" />
+            <FieldHud Game="game" Player="local" Gamepad="Gamepad" Held="held" Nearby="nearby" />
             <Minimap Map="game.Map" Frame="game.State" LocalId="local.Id" />
         }
         @if (local.Health is >0 and <3 && local.LastHitTick > 0 && game.State.Tick - local.LastHitTick < 6)
@@ -61,11 +66,6 @@
     private ElementReference _canvas;
     private ElementReference _screen;
     private ElementReference _toggle;
-    private string InteractLabel => Lobby.Game is {} game && WorldInventory.Held(game.State.Supplies,Lobby.LocalName.Id)!=null ? "Бросить" : "Подобрать";
-    private string StrikeLabel => Lobby.Game is {} game && game.State.Players.FirstOrDefault(p=>p.Id==Lobby.LocalName.Id) is {} player
-        ? WorldInventory.Nearby(game.Map,player,game.State.Supplies,game.State.Repaired).Kind switch {
-            InteractionKind.Repair or InteractionKind.Rebuild => "Починить", InteractionKind.Wash => "Вымыть", InteractionKind.Store => "Оставить", _ => "Ударить"
-        } : "Ударить";
     private static string Quality(int? ms) => ms switch { null => "unknown", < 80 => "good", < 160 => "fair", _ => "poor" };
     private IJSObjectReference? _module;
     private IJSInProcessObjectReference? _view;
