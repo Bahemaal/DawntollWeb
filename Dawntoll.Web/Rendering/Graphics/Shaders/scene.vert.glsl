@@ -38,11 +38,12 @@ void main() {
     organicNormal=dot(roundNormal,roundNormal)>.1 ? normalize(rotateModel(roundNormal/max(scale,vec3(.001)))) : vec3(0);
     surface=int(finish.x);
     modelPoint=vertex*scale;
-    if(surface==1 || surface==2) {
+    if(surface==SURFACE_Timber || surface==SURFACE_Cladding) {
         if(scale.y>max(scale.x,scale.z)) modelPoint=modelPoint.yxz;
         else if(scale.z>scale.x) modelPoint=modelPoint.zyx;
     }
-    modelPoint+=fract(dot(scale,vec3(3.13,7.71,2.41)))*7.;
+    if(dot(roundNormal,roundNormal)<.1)
+        modelPoint+=fract(dot(scale,vec3(3.13,7.71,2.41)))*7.;
     shadowCoord=lightClip(world,vec3(0,0,160))*.5+.5;
     nearCoord=((shadowCoord.xy-.5)*320.-nearWindow.xy)/(2.*nearWindow.z)+.5;
     distanceToEye=depth;

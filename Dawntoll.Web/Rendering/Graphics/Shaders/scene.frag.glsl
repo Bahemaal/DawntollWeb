@@ -84,7 +84,7 @@ void main() {
     vec3 halfway=normalize(view+sunlight);
     float silver=1.-smoothstep(.035,.18,max(material.r,max(material.g,material.b))-min(material.r,min(material.g,material.b)));
     float highlight=pow(max(dot(n,halfway),0.),mix(24.,85.,silver));
-    float sheen=surface==5 ? .008 : surface==6 ? .022 : surface==7 ? mix(.12,.52,silver) : .035;
+    float sheen=surface==SURFACE_Cloth ? .008 : surface==SURFACE_Skin ? .022 : surface==SURFACE_Metal ? mix(.12,.52,silver) : .035;
     linear+=sun*highlight*sheen*direct;
     float rim=pow(1.-max(dot(view,n),0.),4.)*skyFill;
     linear+=rim*vec3(.022,.020,.030);

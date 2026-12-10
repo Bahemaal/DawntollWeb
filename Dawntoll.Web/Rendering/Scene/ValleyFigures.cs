@@ -139,8 +139,8 @@ public sealed partial class ValleyRenderer
         }
         Torso();
         Form(hips,new(.176f,.15f,.127f),pants,Surface.Cloth);
-        Bone(hips-new Vector3(0,.02f,0),shoulder,frameWidth*.90f,.133f,coat,Surface.Cloth,1.13f);
-        Form(shoulder-new Vector3(0,.044f,.017f),new(frameWidth*1.12f,.09f,.126f),coat,Surface.Cloth,.19f,badSide*.08f);
+        var jacket=style is 1 or 3 ? coat*.82f : coat;
+        Bone(hips-new Vector3(0,.02f,0),shoulder+new Vector3(0,.048f,0),frameWidth,.14f,jacket,Surface.Cloth,1.18f);
         Form(hips+new Vector3(.012f,.064f,.028f),new(.183f,.10f,.13f),coat*.86f,Surface.Cloth,.17f,-.08f);
         Form(hips+new Vector3(0,.09f,.005f),new(.18f,.035f,.138f),leather,Surface.Cloth);
         Skull();
@@ -154,8 +154,6 @@ public sealed partial class ValleyRenderer
         else if(style!=2)
             Form(head+new Vector3(0,.08f,-.037f),new(.113f,.087f,.099f),leather,Surface.Cloth);
         Torso();
-        if(style is 1 or 3)
-            Form(shoulder-new Vector3(0,.11f,.015f),new(frameWidth*1.04f,.19f,.15f),coat*.68f,Surface.Cloth,.19f);
         if(infected)
         {
             var bib=hips+new Vector3(.006f,.27f,.207f);
@@ -218,7 +216,7 @@ public sealed partial class ValleyRenderer
             Bone(knee,ankle,.067f,.077f,pants*.87f,Surface.Cloth,.75f);
             Form(ankle+new Vector3(0,-.030f,.061f),new(.078f,.054f,.151f),leather,Surface.Cloth);
             var lift=wave*side*weight;
-            var arm=shoulder+new Vector3(side*frameWidth,-.018f,0);
+            var arm=shoulder+new Vector3(side*frameWidth*.87f,-.044f,0);
             var elbow=arm+new Vector3(side*.047f,infected ? -.17f+lift*.046f : -.25f,infected ? .17f : lift*.13f);
             var wrist=elbow+new Vector3(-side*.033f,infected ? (side==badSide ? -.07f : .075f)+lift*.06f : -.18f,infected ? .238f : .09f+lift*.095f);
             if(carrying && side>0)
