@@ -5,15 +5,22 @@ void builtSurface(inout vec3 color,inout float roughness) {
         float fibers=filteredGrain(board*vec2(4.,62.)+warp*1.9);
         float split=filteredGrain(board*vec2(1.7,28.)+fibers*.45);
         float scar=smoothstep(.22,.40,split+fibers*.25);
-        color*=1.+.42*fibers-.28*scar;
+        color=mix(material,color,.55);
+        float patina=filteredGrain(board*vec2(4.3,6.1)+warp);
+        float pores=filteredGrain(board*vec2(24.,36.));
+        float silver=smoothstep(-.12,.42,patina+.41*pores);
+        color*=1.+.18*fibers-.21*scar+.54*patina+.36*pores;
+        color=mix(color,vec3(.49,.435,.354),silver*.29);
         if(surface==SURFACE_Cladding) {
             float course=board.y/.195;
             float grainShift=grain(vec2(floor(course),3.7));
             float joint=abs(fract(course)-.5)*.195;
             float edge=lineCoverage(joint,.0045,fwidth(board.y));
             float bleach=filteredGrain(board*vec2(2.4,8.)+grainShift*13.);
-            color=mix(color,vec3(.55,.50,.40),.15+.18*bleach);
-            color*=.89+.19*grainShift-edge*.32;
+            color=mix(color,vec3(.53,.47,.39),.11+.17*bleach);
+            vec2 nail=vec2(fract(board.x/.88+grainShift*.09)-.5,fract(course)-.34)*vec2(.88,.195);
+            float hole=lineCoverage(length(nail),.005,max(fwidth(board.x),fwidth(board.y)));
+            color*=.89+.19*grainShift-edge*.39-hole*.48;
         }
         roughness=.87;
     } else if(surface==SURFACE_Masonry) {

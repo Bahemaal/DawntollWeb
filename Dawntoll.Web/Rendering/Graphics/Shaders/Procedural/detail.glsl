@@ -16,6 +16,8 @@ float lineCoverage(float distanceToLine,float radius,float pixelWidth) {
 }
 
 vec3 rockFragments(vec2 point) {
+    float width=max(length(dFdx(point)),length(dFdy(point)));
+    if(width>=1.4) return vec3(0.);
     vec2 cell=floor(point), local=fract(point);
     float first=9., second=9., tint=0.;
     for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) {
@@ -29,7 +31,6 @@ vec3 rockFragments(vec2 point) {
             tint=seed.y;
         } else second=min(second,distance2);
     }
-    float width=max(length(dFdx(point)),length(dFdy(point)));
     float fade=1.-smoothstep(.35,1.4,width);
     return vec3((tint-.5)*fade,lineCoverage(second-first,.032,width)*fade,(.32-sqrt(first))*fade);
 }
