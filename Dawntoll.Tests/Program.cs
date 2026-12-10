@@ -46,6 +46,20 @@ Check("crew spawn sees the rising sun above terrain, buildings and trees", () =>
     }
 });
 
+Check("crew appearance follows the nominative callsign across worlds", () =>
+{
+    var seeds = new HashSet<uint>();
+    for (var id = 1; Callsign.IsValid(id); id++)
+    {
+        var sign = Callsign.Get(id);
+        var seed = Dawntoll.Core.World.Actors.ActorAppearance.Seed(id,-7281);
+        Assert(seed == new Callsign(id+100,sign.Name,"").AppearanceSeed && seeds.Add(seed));
+        Assert(seed == Dawntoll.Core.World.Actors.ActorAppearance.Seed(id,471029));
+        Assert(Dawntoll.Core.World.Actors.ActorAppearance.Height(id,0) == Dawntoll.Core.World.Actors.ActorAppearance.Height(id,173));
+    }
+    Assert(Callsign.Get(1).AppearanceSeed == 0xFAB8684Bu);
+});
+
 Check("typed links round trip across project domains", () =>
 {
     var id = Guid.NewGuid().ToString();

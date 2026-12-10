@@ -2,6 +2,15 @@ namespace Dawntoll.Core.Multiplayer;
 
 public sealed record Callsign(int Id, string Name, string Dative)
 {
+    public uint AppearanceSeed { get; } = SeedFromName(Name);
+
+    private static uint SeedFromName(string name)
+    {
+        var hash = 2166136261u;
+        foreach (var letter in name) hash = unchecked((hash ^ letter) * 16777619u);
+        return hash;
+    }
+
     private static readonly Callsign[] All =
     [
         new(1, "Шпала", "Шпале"),

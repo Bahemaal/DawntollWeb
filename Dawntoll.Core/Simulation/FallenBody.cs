@@ -1,4 +1,5 @@
 using Dawntoll.Core.World;
+using Dawntoll.Core.World.Actors;
 using System.Buffers.Binary;
 using System.Numerics;
 
@@ -9,7 +10,6 @@ public enum Joint { Pelvis, Chest, Head, LeftHip, RightHip, LeftShoulder, RightS
 public sealed record FallenBody(int Id, int Actor, int Born, int Heading, byte[] Pose, byte[]? Velocity, int Quiet = 0)
 {
     public const int JointCount = 15;
-    public static float Stature(int actor,int seed) => actor>=0 ? 1 : .89f+unchecked((uint)(seed*31+actor*137))%13*.018f;
     public Vector3 Point(Joint joint) => Read(Pose,(int)joint);
     internal static Vector3 Read(byte[] data,int index)
     {
@@ -70,7 +70,7 @@ internal static class BodyDynamics
     {
         var yaw=Quaternion.CreateFromAxisAngle(Vector3.UnitY,heading*MathF.PI/180);
         var origin=new Vector3(p.X*.01f,elevation,p.Z*.01f);
-        var scale=FallenBody.Stature(actor,seed);
+        var scale=ActorAppearance.Height(actor,seed);
         var points=new Vector3[Rest.Length];
         var speeds=new Vector3[Rest.Length];
         var direction=impact.LengthSquared()>.001f ? Vector2.Normalize(impact) : new Vector2(.48f,.88f);
@@ -135,7 +135,7 @@ internal static class BodyDynamics
             }
         }
         if(body.Velocity==null && !kicked) return body;
-        var scale=FallenBody.Stature(body.Actor,seed);
+        var scale=ActorAppearance.Height(body.Actor,seed);
         Span<Vector3> prior=stackalloc Vector3[p.Length];
         const float dt=.025f;
         var contacts=0;

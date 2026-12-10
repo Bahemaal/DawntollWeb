@@ -1,5 +1,6 @@
 using Dawntoll.Core.Simulation;
 using Dawntoll.Core.World;
+using Dawntoll.Core.World.Actors;
 using Dawntoll.Web.Rendering.Graphics;
 using System.Numerics;
 using Microsoft.JSInterop;
@@ -84,7 +85,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         var before = previous.Heading*MathF.PI/180;
         if (WorldInventory.Held(items,player.Id) is { } held)
         {
-            var hand = new Vector3(.28f,.99f,.38f);
+            var hand = new Vector3(.28f,.99f,.38f)*ActorAppearance.CrewHeight(player.Id);
             var from = PlayerPosition(previous)+Rotate(hand,before);
             Item(held.Kind,from,before,-.20f,1,PlayerPosition(player)+Rotate(hand,yaw)-from,MathF.IEEERemainder(yaw-before,MathF.Tau),held.Id,dirt:held.Dirt);
         }
@@ -108,7 +109,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
                 foreach (var mate in frame.Players.Where(p=>p.Id!=localId && p.Health>0))
                 {
                     var previous = interval.Start.Players.FirstOrDefault(p=>p.Id==mate.Id && p.Health>0) ?? mate;
-                    var from = PlayerPosition(previous) + Vector3.UnitY * (1.87f * FallenBody.Stature(mate.Id,frame.Seed));
+                    var from = PlayerPosition(previous) + Vector3.UnitY * (1.87f * ActorAppearance.CrewHeight(mate.Id));
                     var travel = PlayerPosition(mate)-PlayerPosition(previous);
                     anchors.AddRange([mate.Id,from.X,from.Y,from.Z,travel.X,travel.Y,travel.Z]);
                 }

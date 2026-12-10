@@ -1,5 +1,6 @@
 using Dawntoll.Core.Simulation;
 using Dawntoll.Core.World;
+using Dawntoll.Core.World.Actors;
 using Dawntoll.Web.Rendering.Graphics;
 using System.Numerics;
 using Microsoft.JSInterop;
@@ -92,7 +93,7 @@ public sealed partial class ValleyRenderer
     private void Figure(int key,Vector3 from,Vector3 to,int before,int after,float blend,float dt,bool airborne,bool carrying=false,FallenRig? rig=null,float hit=0,Vector3 push=default)
     {
         var infected=key<0;
-        var variant=unchecked((uint)(_costumeSeed*31+key*137));
+        var variant=ActorAppearance.Seed(key,_costumeSeed);
         var style=(int)(variant%5);
         var root=Vector3.Lerp(from,to,blend);
         var yaw=before*MathF.PI/180+MathF.IEEERemainder((after-before)*MathF.PI/180,MathF.Tau)*blend;
@@ -115,16 +116,16 @@ public sealed partial class ValleyRenderer
         var wave=MathF.Sin(gait.Phase*MathF.Tau);
         var badSide=(variant&8)==0 ? -1 : 1;
         var limp=infected ? Math.Max(0,wave*badSide)*weight : 0;
-        var height=FallenBody.Stature(key,_costumeSeed);
+        var height=ActorAppearance.Height(key,_costumeSeed);
         var hips=new Vector3(wave*weight*.045f,.84f-Math.Abs(wave)*weight*.036f-limp*.068f,0);
         var shoulder=hips+new Vector3(infected ? badSide*.061f : 0,.52f,infected ? .185f : .012f);
         if (push.LengthSquared()>0) shoulder+=Rotate(Vector3.Normalize(push),-yaw)*(.14f*hit);
         var head=shoulder+new Vector3(infected ? badSide*.035f : 0,infected ? .214f : .24f,infected ? .135f : .018f);
-        var coat=infected ? Jackets[style] : new Vector3(.26f,.39f,.48f);
-        var pants=Vector3.Lerp(Iron,coat,.24f);
-        var skin=infected ? Vector3.Lerp(new(.42f,.44f,.38f),new(.61f,.54f,.49f),(variant%7)/6f) : new(.72f,.55f,.42f);
+        var coat=Jackets[style] * (infected ? 1 : .84f + ((variant>>8)&31)*.014f);
+        var pants=Vector3.Lerp(Iron,infected ? coat : Jackets[(variant>>12)%5],infected ? .24f : .45f);
+        var skin=infected ? Vector3.Lerp(new(.42f,.44f,.38f),new(.61f,.54f,.49f),(variant%7)/6f) : Vector3.Lerp(new(.46f,.30f,.22f),new(.84f,.67f,.54f),((variant>>16)&63)/63f);
         var leather=new Vector3(.20f,.17f,.14f);
-        var frameWidth=infected ? .177f+style*.018f : .24f;
+        var frameWidth=infected ? .177f+style*.018f : .21f + ((variant>>4)&15)*.003f;
         var complexion = infected ? Surface.WalkerSkin : Surface.Skin;
         var features = infected ? Surface.WalkerDetail : Surface.FaceDetail;
         var outerwear = infected ? Surface.WornWorkwear : Surface.Workwear;
@@ -152,13 +153,14 @@ public sealed partial class ValleyRenderer
         Form(hips+new Vector3(0,.09f,.005f),new(.18f,.035f,.138f),leather,Surface.Leather);
         Skull();
         Bone(shoulder,head,.065f,.069f,skin,complexion);
-        Form(head,new(.116f,.152f,.111f),skin,infected ? Surface.WalkerFace : Surface.Face,infected ? .19f : .03f,infected ? badSide*.10f : 0);
+        Form(head,new(infected ? .116f : .11f + ((variant>>9)&7)*.002f,.152f,.111f),skin,infected ? Surface.WalkerFace : Surface.Face,infected ? .19f : .03f,infected ? badSide*.10f : 0);
         Form(head+new Vector3(.008f,-.096f,.044f),new(.083f,.073f,.072f),skin*.88f,features,.16f,badSide*.08f);
         Form(head+new Vector3(.004f,-.070f,.113f),new(.047f,infected ? .016f : .006f,.009f),skin*.29f,features,roll:badSide*.11f);
         Form(head+new Vector3(0,-.003f,.113f),new(.023f,.046f,.031f),skin*.92f,features);
-        if(!infected || style is 0 or 3)
+        var headwear = infected ? style : (int)((variant>>21)%5);
+        if(headwear is 0 or 3)
             Form(head+new Vector3(0,.096f,-.01f),new(.122f,.082f,.113f),coat*.66f,Surface.Cloth);
-        else if(style!=2)
+        else if(headwear!=2)
             Form(head+new Vector3(0,.08f,-.037f),new(.113f,.087f,.099f),leather,Surface.Leather);
         Torso();
         if(infected)
@@ -197,6 +199,16 @@ public sealed partial class ValleyRenderer
             }
             Skull();
             Form(head+new Vector3(badSide*.077f,-.035f,.090f),new(.033f,.042f,.012f),skin*new Vector3(.66f,.49f,.50f),features,.1f,.27f);
+        }
+        if(!infected)
+        {
+            Torso();
+            if ((variant & 1) != 0)
+                Bone(hips+new Vector3(.14f,.08f,.13f),shoulder+new Vector3(-.14f,.025f,.12f),.026f,.014f,leather,Surface.Leather);
+            else
+                Form(shoulder+new Vector3(.10f,-.15f,.14f),new(.064f,.056f,.015f),coat*.73f,outerwear);
+            if ((variant & 2) != 0)
+                Form(shoulder+new Vector3(0,.045f,.055f),new(.10f,.048f,.09f),Jackets[(variant>>10)%5],Surface.Cloth,.1f);
         }
         var travel=Rotate(gait.Direction,-yaw);
         foreach(var side in new[]{-1,1})
