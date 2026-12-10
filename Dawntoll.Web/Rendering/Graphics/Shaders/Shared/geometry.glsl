@@ -6,6 +6,11 @@ layout(location=6) in vec4 shape;
 layout(location=8) in vec2 finish;
 uniform vec4 lens;
 uniform vec3 sunlight;
+uniform bool useMaterials;
+uniform highp int faceLayer, walkerfaceLayer;
+bool coveredDetail(int kind) {
+    return useMaterials && ((kind==SURFACE_FaceDetail && faceLayer>=0) || (kind==SURFACE_WalkerDetail && walkerfaceLayer>=0));
+}
 vec3 rotateModel(vec3 p) {
     if(int(finish.x)==SURFACE_Roofing) return vec3(p.x,p.y+p.x*shape.w,p.z);
     float c=cos(shape.w), s=sin(shape.w);
@@ -19,6 +24,13 @@ vec3 rotateModel(vec3 p) {
 }
 vec3 position() {
     vec3 p=vertex*scale;
+    int kind=int(finish.x);
+    if(useMaterials && ((kind==SURFACE_Face && faceLayer>=0) || (kind==SURFACE_WalkerFace && walkerfaceLayer>=0))) {
+        vec2 ridge=vec2(vertex.x*5.2,(vertex.y+.12)*2.5);
+        float bridge=exp(-dot(ridge,ridge));
+        p.z+=smoothstep(.42,.91,vertex.z)*bridge*.034;
+        p.x*=1.-.19*smoothstep(.15,.94,-vertex.y);
+    }
     p.xz*=mix(1.,shape.y,vertex.y*.5+.5);
     return origin+travel*lens.y+rotateModel(p)+vec3(0,0,lens.w);
 }

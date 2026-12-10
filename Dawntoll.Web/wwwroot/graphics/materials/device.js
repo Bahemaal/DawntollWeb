@@ -6,6 +6,7 @@ export function materialDevice(gl, program, depthProgram, preview) {
   gl.uniform1i(gl.getUniformLocation(depthProgram, 'colorMaps'), 2);
   const cutout = gl.getUniformLocation(depthProgram, 'useMaterials');
   const needles = gl.getUniformLocation(depthProgram, 'foliageLayer');
+  const faces = ['face', 'walkerface'].map(name => gl.getUniformLocation(depthProgram, name + 'Layer'));
   gl.useProgram(program);
   const sampler = name => gl.getUniformLocation(program, name);
   const active = sampler('useMaterials');
@@ -84,6 +85,8 @@ export function materialDevice(gl, program, depthProgram, preview) {
       slots.forEach((name, i) => gl.uniform1i(layers[i], names.indexOf(name)));
       gl.useProgram(depthProgram);
       gl.uniform1i(needles, names.indexOf('foliage'));
+      gl.uniform1i(faces[0], names.indexOf('face'));
+      gl.uniform1i(faces[1], names.indexOf('walkerface'));
       ready = pack;
     } finally {
       if (colors !== nextColors) gl.deleteTexture(nextColors);

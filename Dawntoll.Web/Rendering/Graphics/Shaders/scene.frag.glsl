@@ -69,7 +69,10 @@ void main() {
     bool mesh=dot(terrainNormal,terrainNormal)>.01;
     bool ground=mesh && (surface==SURFACE_Plain || surface==SURFACE_Grass || surface==SURFACE_Pebble);
     vec3 n=normalize(mesh ? terrainNormal : dot(organicNormal,organicNormal)>.01 ? organicNormal : face);
-    vec3 albedo=weathered(material,modelPoint,ground ? SURFACE_Plain : surface,distanceToEye);
+    int finishKind=ground ? SURFACE_Plain : surface;
+    if(livingSkin(surface) || surface==SURFACE_FaceDetail || surface==SURFACE_WalkerDetail) finishKind=SURFACE_Skin;
+    if(jacket(surface) || surface==SURFACE_Leather) finishKind=SURFACE_Cloth;
+    vec3 albedo=weathered(material,modelPoint,finishKind,distanceToEye);
     vec2 footprint=fwidth(world.xz);
     if(ground && distanceToEye<32.) {
         vec2 soilUV=world.xz*mat2(2.1,1.3,-1.3,2.1);
@@ -99,7 +102,7 @@ void main() {
     vec3 halfway=normalize(view+sunlight);
     float silver=1.-smoothstep(.035,.18,max(material.r,max(material.g,material.b))-min(material.r,min(material.g,material.b)));
     float highlight=pow(max(dot(n,halfway),0.),mix(24.,85.,silver));
-    float sheen=surface==SURFACE_Cloth ? .008 : surface==SURFACE_Skin ? .022 : surface==SURFACE_Metal ? mix(.12,.52,silver) : .035;
+    float sheen=finishKind==SURFACE_Cloth ? .008 : finishKind==SURFACE_Skin ? .022 : surface==SURFACE_Metal ? mix(.12,.52,silver) : .035;
     if(roughness>=0.) {
         highlight=pow(max(dot(n,halfway),0.),mix(110.,5.,roughness*roughness));
         sheen*=mix(1.65,.3,roughness);

@@ -17,12 +17,15 @@ uniform vec3 nearWindow;
 out vec3 world;
 out vec3 material;
 out vec3 modelPoint;
+out vec3 localShape;
 flat out int surface;
 out vec3 terrainNormal;
 out vec3 shadowCoord;
 out vec2 nearCoord;
 out float distanceToEye;
 void main() {
+    if(coveredDetail(int(finish.x))) { gl_Position=vec4(2.,2.,2.,1.); return; }
+    localShape=vertex;
     vec3 f=vec3(rotation.x*rotation.z,rotation.w,rotation.y*rotation.z);
     vec3 r=vec3(rotation.y,0,-rotation.x);
     vec3 u=cross(f,r);

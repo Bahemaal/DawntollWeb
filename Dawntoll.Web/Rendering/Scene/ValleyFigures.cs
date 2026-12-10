@@ -121,6 +121,9 @@ public sealed partial class ValleyRenderer
         var skin=infected ? Vector3.Lerp(new(.42f,.44f,.38f),new(.61f,.54f,.49f),(variant%7)/6f) : new(.72f,.55f,.42f);
         var leather=new Vector3(.20f,.17f,.14f);
         var frameWidth=infected ? .177f+style*.018f : .24f;
+        var complexion = infected ? Surface.WalkerSkin : Surface.Skin;
+        var features = infected ? Surface.WalkerDetail : Surface.FaceDetail;
+        var outerwear = infected ? Surface.WornWorkwear : Surface.Workwear;
         void Bind(Vector3 a,Vector3 b,Joint start,Joint end) => rig?.Bind(a*height,b*height,start,end);
         void Torso() => Bind(hips,shoulder,Joint.Pelvis,Joint.Chest);
         void Skull() => Bind(shoulder,head,Joint.Chest,Joint.Head);
@@ -140,19 +143,19 @@ public sealed partial class ValleyRenderer
         Torso();
         Form(hips,new(.176f,.15f,.127f),pants,Surface.Cloth);
         var jacket=style is 1 or 3 ? coat*.82f : coat;
-        Bone(hips-new Vector3(0,.02f,0),shoulder+new Vector3(0,.048f,0),frameWidth,.14f,jacket,Surface.Cloth,1.18f);
-        Form(hips+new Vector3(.012f,.064f,.028f),new(.183f,.10f,.13f),coat*.86f,Surface.Cloth,.17f,-.08f);
-        Form(hips+new Vector3(0,.09f,.005f),new(.18f,.035f,.138f),leather,Surface.Cloth);
+        Bone(hips-new Vector3(0,.02f,0),shoulder+new Vector3(0,.048f,0),frameWidth,.14f,jacket,outerwear,1.18f);
+        Form(hips+new Vector3(.012f,.064f,.028f),new(.183f,.10f,.13f),coat*.86f,outerwear,.17f,-.08f);
+        Form(hips+new Vector3(0,.09f,.005f),new(.18f,.035f,.138f),leather,Surface.Leather);
         Skull();
-        Bone(shoulder,head,.065f,.069f,skin,Surface.Skin);
-        Form(head,new(.116f,.152f,.111f),skin,Surface.Skin,infected ? .19f : .03f,infected ? badSide*.10f : 0);
-        Form(head+new Vector3(.008f,-.096f,.044f),new(.083f,.073f,.072f),skin*.88f,Surface.Skin,.16f,badSide*.08f);
-        Form(head+new Vector3(.004f,-.070f,.113f),new(.047f,infected ? .016f : .006f,.009f),skin*.29f,Surface.Skin,roll:badSide*.11f);
-        Form(head+new Vector3(0,-.003f,.113f),new(.023f,.046f,.031f),skin*.92f,Surface.Skin);
+        Bone(shoulder,head,.065f,.069f,skin,complexion);
+        Form(head,new(.116f,.152f,.111f),skin,infected ? Surface.WalkerFace : Surface.Face,infected ? .19f : .03f,infected ? badSide*.10f : 0);
+        Form(head+new Vector3(.008f,-.096f,.044f),new(.083f,.073f,.072f),skin*.88f,features,.16f,badSide*.08f);
+        Form(head+new Vector3(.004f,-.070f,.113f),new(.047f,infected ? .016f : .006f,.009f),skin*.29f,features,roll:badSide*.11f);
+        Form(head+new Vector3(0,-.003f,.113f),new(.023f,.046f,.031f),skin*.92f,features);
         if(!infected || style is 0 or 3)
             Form(head+new Vector3(0,.096f,-.01f),new(.122f,.082f,.113f),coat*.66f,Surface.Cloth);
         else if(style!=2)
-            Form(head+new Vector3(0,.08f,-.037f),new(.113f,.087f,.099f),leather,Surface.Cloth);
+            Form(head+new Vector3(0,.08f,-.037f),new(.113f,.087f,.099f),leather,Surface.Leather);
         Torso();
         if(infected)
         {
@@ -161,7 +164,7 @@ public sealed partial class ValleyRenderer
             {
                 var tail=hips-new Vector3(0,.15f,.061f);
                 Form(tail,new(frameWidth,.194f,.134f),coat*.82f,Surface.Cloth,.19f,badSide*.12f,.85f);
-                Form(hips+new Vector3(-.119f,-.095f,.075f),new(.074f,.154f,.056f),coat,Surface.Cloth,.14f,.13f);
+                Form(hips+new Vector3(-.119f,-.095f,.075f),new(.074f,.154f,.056f),coat,outerwear,.14f,.13f);
                 Form(hips+new Vector3(.11f,-.041f,.097f),new(.078f,.12f,.05f),coat*.94f,Surface.Cloth,.08f,-.13f);
                 if(style==4)
                 {
@@ -189,7 +192,7 @@ public sealed partial class ValleyRenderer
                 }
             }
             Skull();
-            Form(head+new Vector3(badSide*.077f,-.035f,.090f),new(.033f,.042f,.012f),skin*new Vector3(.66f,.49f,.50f),Surface.Skin,.1f,.27f);
+            Form(head+new Vector3(badSide*.077f,-.035f,.090f),new(.033f,.042f,.012f),skin*new Vector3(.66f,.49f,.50f),features,.1f,.27f);
         }
         var travel=Rotate(gait.Direction,-yaw);
         foreach(var side in new[]{-1,1})
@@ -214,7 +217,7 @@ public sealed partial class ValleyRenderer
             Bone(hip,knee,.093f,.105f,pants,Surface.Cloth,.85f);
             Bind(knee,ankle,left ? Joint.LeftKnee : Joint.RightKnee,left ? Joint.LeftFoot : Joint.RightFoot);
             Bone(knee,ankle,.067f,.077f,pants*.87f,Surface.Cloth,.75f);
-            Form(ankle+new Vector3(0,-.030f,.061f),new(.078f,.054f,.151f),leather,Surface.Cloth);
+            Form(ankle+new Vector3(0,-.030f,.061f),new(.078f,.054f,.151f),leather,Surface.Leather);
             var lift=wave*side*weight;
             var arm=shoulder+new Vector3(side*frameWidth*.87f,-.044f,0);
             var elbow=arm+new Vector3(side*.047f,infected ? -.17f+lift*.046f : -.25f,infected ? .17f : lift*.13f);
@@ -225,19 +228,20 @@ public sealed partial class ValleyRenderer
                 wrist=new(.28f,.99f,.38f);
             }
             Bind(arm,elbow,left ? Joint.LeftShoulder : Joint.RightShoulder,left ? Joint.LeftElbow : Joint.RightElbow);
-            Bone(arm,elbow,.083f,.085f,coat,Surface.Cloth);
+            Bone(arm,elbow,.083f,.085f,coat,outerwear);
             Bind(elbow,wrist,left ? Joint.LeftElbow : Joint.RightElbow,left ? Joint.LeftHand : Joint.RightHand);
-            Bone(elbow,wrist,.055f,.057f,infected && (side==badSide || style==2) ? skin : coat,infected && side==badSide ? Surface.Skin : Surface.Cloth);
-            Form(wrist,new(.052f,.040f,.073f),skin,Surface.Skin);
+            var bareArm = infected && (side==badSide || style==2);
+            Bone(elbow,wrist,.055f,.057f,bareArm ? skin : coat,bareArm ? complexion : outerwear);
+            Form(wrist,new(.052f,.040f,.073f),skin,complexion);
             if(infected)
                 for(var digit=0;digit<3;digit++)
-                    Bone(wrist+new Vector3((digit-1)*.025f,0,.035f),wrist+new Vector3((digit-1)*.034f,-.032f,.104f-digit*.008f),.012f,.012f,skin,Surface.Skin);
+                    Bone(wrist+new Vector3((digit-1)*.025f,0,.035f),wrist+new Vector3((digit-1)*.034f,-.032f,.104f-digit*.008f),.012f,.012f,skin,complexion);
             Skull();
-            Form(head+new Vector3(side*.041f,.022f,.101f),new(.022f,.010f,.008f),skin*.52f,Surface.Skin);
-            Form(head+new Vector3(side*.041f,.022f,.108f),new(.012f,.0048f,.003f),new(.52f,.49f,.43f),Surface.Plain);
-            Form(head+new Vector3(side*.040f,.022f,.111f),new(.004f,.0043f,.002f),Iron,Surface.Plain);
-            Form(head+new Vector3(side*.044f,.036f,.105f),new(.027f,.006f,.009f),skin*.69f,Surface.Skin,roll:side*.12f);
-            Form(head+new Vector3(side*.11f,.004f,-.002f),new(.023f,.04f,.021f),skin,Surface.Skin);
+            Form(head+new Vector3(side*.041f,.022f,.101f),new(.022f,.010f,.008f),skin*.52f,features);
+            Form(head+new Vector3(side*.041f,.022f,.108f),new(.012f,.0048f,.003f),new(.52f,.49f,.43f),features);
+            Form(head+new Vector3(side*.040f,.022f,.111f),new(.004f,.0043f,.002f),Iron,features);
+            Form(head+new Vector3(side*.044f,.036f,.105f),new(.027f,.006f,.009f),skin*.69f,features,roll:side*.12f);
+            Form(head+new Vector3(side*.11f,.004f,-.002f),new(.023f,.04f,.021f),skin,complexion);
         }
     }
 }
