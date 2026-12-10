@@ -58,8 +58,14 @@ internal sealed class ValleySound(ValleyMap map,int localId)
     {
         var bat=WorldInventory.Held(frame.Supplies,player.Id)?.Kind is ItemKind.Bat or ItemKind.WireBat;
         Cue(bat ? "batSwing" : "swing",player.Position,1,1);
-        var reach=bat ? 230 : 170;
-        if(frame.Walkers.Any(w=>w.HitTick==player.LastSwingTick && player.Position.DistanceSquared(w.Position)<(reach+60)*(reach+60))) return;
+    }
+
+    private void SwingContact(PlayerState player,WorldFrame frame,int itemId,int tick)
+    {
+        var weapon=WorldInventory.Held(frame.Supplies,player.Id);
+        if(weapon?.Id!=itemId || player.Health==0) return;
+        var reach=weapon.Kind is ItemKind.Bat or ItemKind.WireBat ? 230 : 170;
+        if(frame.Walkers.Any(w=>w.HitTick==tick && player.Position.DistanceSquared(w.Position)<(reach+60)*(reach+60))) return;
         var yaw=player.Heading*Math.PI/180;
         var dx=Math.Sin(yaw);
         var dz=Math.Cos(yaw);
@@ -127,6 +133,10 @@ internal sealed class ValleySound(ValleyMap map,int localId)
             var prior=Array.Find(old.Players,a=>a.Id==p.Id);
             if(prior==null) continue;
             if(p.LastSwingTick>old.Tick) Swing(p,frame);
+            var contactTick=p.LastSwingTick+RailwayGame.SwingContactTicks;
+            if(prior.SwingItem is int itemId && prior.LastSwingTick==p.LastSwingTick &&
+                contactTick>old.Tick && contactTick<=frame.Tick)
+                SwingContact(p,frame,itemId,contactTick);
             if(p.Health<prior.Health) Cue("hurt",p.Position,1,1.3f);
             if(p.Health==0 && prior.Health>0) Cue("fall",p.Position);
             if(p.Health>0 && prior.Health==0) Cue("breath",p.Position,.9f,1.4f);
@@ -136,6 +146,9 @@ internal sealed class ValleySound(ValleyMap map,int localId)
         }
         foreach(var w in frame.Walkers)
         {
+            var windup=w.BarbedWire ? RailwayGame.BarbedWindupTicks : RailwayGame.WalkerWindupTicks;
+            if(w.Attack is { } attack && attack.ImpactTick-windup>old.Tick)
+                Cue(w.BarbedWire ? "wireWindup" : "walkerWindup",w.Position,.93f,1.38f);
             if(w.HitTick>old.Tick)
             {
                 Cue("impact",w.Position,1,1.1f);

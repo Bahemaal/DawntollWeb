@@ -5,6 +5,8 @@
 @{
     var game = Lobby.Game;
     var local = game?.State.Players.FirstOrDefault(p => p.Id == Lobby.LocalName.Id);
+    if (local != null && _renderer != null && local.Heading != _renderer.Heading)
+        local = local with { Heading = _renderer.Heading };
     var held = game != null && local != null ? WorldInventory.Held(game.State.Supplies,local.Id) : null;
     var nearby = game != null && local is { Health: > 0 } && !game.State.Departed
         ? WorldInventory.Nearby(game.Map,local,game.State.Supplies,game.State.Repaired,game.State.Players,game.State.Walkers,game.State.Life?.Animals) : default;

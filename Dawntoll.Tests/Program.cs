@@ -10,6 +10,8 @@ using System.Text.Json;
 var checks = new List<(string Name, Func<Task> Run)>();
 void Check(string name, Action run) => checks.Add((name, () => { run(); return Task.CompletedTask; }));
 void Assert(bool condition, string message = "Assertion failed") { if (!condition) throw new Exception(message); }
+int HeadingToward(GroundPoint from, GroundPoint to) =>
+    ((int)Math.Round(Math.Atan2(to.X-from.X, to.Z-from.Z)*180/Math.PI) + 360) % 360;
 void Reject(string code, Action run)
 {
     try { run(); }
@@ -72,14 +74,19 @@ Check("hunting and taming update the same animals for guests and saved runs", ()
     }
 
     Step(new(0, 0, 0, false, true));
+    for (var i = 0; i < RailwayGame.SwingContactTicks; i++) Step(new(0, 0, 0, false, false));
     Assert(host.State.Life!.Animals[0].Health == 0);
     Step(new(0, 0, 0, true, false));
     Assert(!host.State.Life!.Animals[0].Harvested && WorldInventory.Held(host.State.Supplies, 1) == null);
     Step(new(0, 0, 0, true, false));
     Assert(host.State.Life!.Animals[0].Harvested && WorldInventory.Held(host.State.Supplies, 1) is { Kind: ItemKind.Meat, Quantity: 1 });
-    var target = host.State.Life!.Animals[1].Position;
-    var heading = ((int)Math.Round(Math.Atan2(target.X - origin.X, target.Z - origin.Z) * 180 / Math.PI) + 360) % 360;
-    Step(new(0, 0, heading, false, true));
+    for (var i = 0; i < 12 && host.State.Life!.Animals[1].Owner == 0; i++)
+    {
+        var position = host.State.Players[0].Position;
+        var target = host.State.Life!.Animals[1].Position;
+        var move = position.DistanceSquared(target) > 125 * 125 ? 100 : 0;
+        Step(new(move, 0, HeadingToward(position, target), false, true));
+    }
     Assert(host.State.Life!.Animals[1].Owner == 1 && WorldInventory.Held(host.State.Supplies, 1) == null);
 
     var saved = new CrewCheckpoint(SignalCodec.Version, Guid.NewGuid(), true, 1, 1, false, 1, true, [], host.State);
@@ -157,9 +164,11 @@ Check("dogs hunt wounded game, kill walkers, take damage and can die", () =>
     var idle = new RailwayGame(setup);
     for (var i = 0; i < 15; i++) idle.Step();
     Assert(idle.State.Walkers[0].Health == 3 && idle.State.Life!.Animals[dog.Id].LastAttackTick == 0);
-    var combat = new RailwayGame(setup with { Walkers = [walker with { Health = 2 }] });
+    var combat = new RailwayGame(setup with {
+        Players = [setup.Players[0] with { Position = origin.Offset(35, 0) }],
+        Walkers = [walker with { Health = 2 }] });
     combat.Input(1, new(0, 0, 90, false, true));
-    combat.Step();
+    for (var i = 0; i <= RailwayGame.SwingContactTicks; i++) combat.Step();
     Assert(combat.State.Players[0].Quarry == new HuntTarget(walker.Id, true));
     var replica = new RailwayGame(combat.State);
     for (var i = 0; i < 30; i++) Assert(replica.Apply(combat.Step()));
@@ -202,7 +211,12 @@ Check("dogs hunt wounded game, kill walkers, take damage and can die", () =>
         Life = frame.Life with { Animals = animals } });
     hunt.Input(1, new(0, 0, 0, false, true));
     hunt.Step();
-    Assert(hunt.State.Life!.Animals[deer.Id].Health == 0 && hunt.State.Life.Animals[dog.Id].LastAttackTick == 1);
+    for (var i = 0; i < RailwayGame.SwingContactTicks; i++)
+    {
+        hunt.Input(1, new(0, 0, HeadingToward(origin, hunt.State.Life!.Animals[deer.Id].Position), false, false));
+        hunt.Step();
+    }
+    Assert(hunt.State.Life!.Animals[deer.Id].Health == 0 && hunt.State.Life.Animals[dog.Id].LastAttackTick == hunt.State.Tick);
 });
 
 checks.Add(("pack limit, healing and naming survive synchronization and saving", async () =>
@@ -267,19 +281,39 @@ Check("deer withstand two weapon hits and bears attack both players and walkers"
         Supplies = frame.Supplies.Select(s => s.Kind == ItemKind.Bat ? s with { Kind = ItemKind.WireBat, Carrier = 1, Available = false } : s).ToArray(),
         Life = frame.Life with { Animals = animals } };
     var hunt = new RailwayGame(armed);
-    hunt.Input(1, new(0, 0, 0, false, true));
-    hunt.Step();
+    void SwingAtDeer()
+    {
+        for (var i = 0; i <= RailwayGame.SwingContactTicks; i++)
+        {
+            var position = hunt.State.Players[0].Position;
+            var target = hunt.State.Life!.Animals[deer.Id].Position;
+            var move = position.DistanceSquared(target) > 120 * 120 ? 100 : 0;
+            hunt.Input(1, new(move, 0, HeadingToward(position, target), false, i == 0, Sprint: true));
+            hunt.Step();
+        }
+    }
+    SwingAtDeer();
     Assert(hunt.State.Life!.Animals[deer.Id].Health == 1);
-    for (var i = 0; i < 3; i++) hunt.Step();
-    var target = hunt.State.Life!.Animals[deer.Id].Position;
-    var heading = ((int)Math.Round(Math.Atan2(target.X-origin.X,target.Z-origin.Z)*180/Math.PI)+360)%360;
-    hunt.Input(1, new(0, 0, heading, false, true));
-    hunt.Step();
+    hunt.Input(1, new(0, 0, 0, false, false));
+    for (var i = RailwayGame.SwingContactTicks + 1; i < RailwayGame.SwingDurationTicks; i++) hunt.Step();
+    SwingAtDeer();
     Assert(hunt.State.Life!.Animals[deer.Id].Health == 0);
+    var carcass = hunt.State.Life.Animals[deer.Id].Position;
+    for (var i = 0; i < 10 && hunt.State.Players[0].Position.DistanceSquared(carcass) > 55 * 55; i++)
+    {
+        hunt.Input(1, new(100, 0, HeadingToward(hunt.State.Players[0].Position, carcass), false, false));
+        hunt.Step();
+    }
+    var heading = HeadingToward(hunt.State.Players[0].Position, carcass);
     hunt.Input(1, new(0, 0, heading, false, false, Drop: true));
     hunt.Step();
-    hunt.Input(1, new(0, 0, heading, true, false));
-    hunt.Step();
+    for (var i = 0; i < 8 && WorldInventory.Held(hunt.State.Supplies, 1) == null; i++)
+    {
+        var position = hunt.State.Players[0].Position;
+        var move = position.DistanceSquared(carcass) > 160 * 160 ? 100 : 0;
+        hunt.Input(1, new(move, 0, HeadingToward(position, carcass), true, false));
+        hunt.Step();
+    }
     Assert(WorldInventory.Held(hunt.State.Supplies, 1) is { Kind: ItemKind.Meat, Quantity: 3 });
 
     var bear = animals.First(a => a.Kind == AnimalKind.Bear);
@@ -649,6 +683,8 @@ Check("single-slot interactions, weapon hits and ownership replicate", () =>
     host.Input(2,new(0,0,0,true,false)); Step();
     Assert(WorldInventory.Held(host.State.Supplies,1)?.Kind == ItemKind.Wrench && WorldInventory.Held(host.State.Supplies,2) == null);
     host.Input(1,new(0,0,0,false,true)); Step();
+    Assert(host.State.Walkers[0].Health == 2);
+    for (var i = 0; i < RailwayGame.SwingContactTicks; i++) Step();
     Assert(host.State.Walkers[0].Health == 1);
     host.Input(1,new(0,0,0,false,false,Drop:true)); Step();
     Assert(host.State.Supplies[10].Available && WorldInventory.Held(host.State.Supplies,1) == null);
@@ -670,6 +706,86 @@ Check("single-slot interactions, weapon hits and ownership replicate", () =>
     Assert(repair == 1 && WorldInventory.Held(items,1) == null);
 });
 
+Check("a swing takes priority at the rack and reaches the aimed target on its contact tick", () =>
+{
+    var initial = new RailwayGame([1], 8);
+    var player = new PlayerState(1, initial.Map.Rack);
+    var items = initial.State.Supplies.ToArray();
+    items[11] = items[11] with { Carrier = player.Id, Available = false };
+    var side = new Walker(0, player.Position.Offset(70, 80), 2);
+    var aimed = new Walker(1, player.Position.Offset(0, 170), 2);
+    var frame = initial.State with { Players = [player], Supplies = items, Walkers = [side, aimed] };
+    var host = new RailwayGame(frame);
+    var guest = new RailwayGame(host.State);
+
+    Assert(WorldInventory.Nearby(host.Map, player, items, 0).Kind == InteractionKind.Store);
+    Assert(WorldInventory.Nearby(host.Map, player, items, 0, walkers: host.State.Walkers).Kind == InteractionKind.Attack);
+    host.Input(player.Id, new(0, 0, 0, false, true));
+    Assert(guest.Apply(host.Step()));
+    Assert(host.State.Players[0].SwingItem == items[11].Id);
+    Assert(host.State.Walkers.All(w => w.Health == 2));
+    Assert(WorldInventory.Held(host.State.Supplies, player.Id) is { Stowed: false });
+
+    var save = new CrewCheckpoint(SignalCodec.Version, Guid.NewGuid(), true, 1, 1, false, 1, true, [], host.State);
+    var resumed = new RailwayGame(CrewLobby.Load(save.ToJson())!.World!);
+    for (var i = 1; i <= RailwayGame.SwingContactTicks; i++)
+    {
+        Assert(guest.Apply(host.Step()));
+        resumed.Step();
+        Assert(host.State.Walkers.SequenceEqual(guest.State.Walkers) && host.State.Walkers.SequenceEqual(resumed.State.Walkers));
+        if (i < RailwayGame.SwingContactTicks) Assert(host.State.Walkers.All(w => w.Health == 2));
+    }
+    Assert(host.State.Walkers.Single(w => w.Id == aimed.Id).Health == 1);
+    Assert(host.State.Walkers.Single(w => w.Id == side.Id).Health == 2);
+    Assert(host.State.Players[0].SwingItem == null && WorldInventory.Held(host.State.Supplies, player.Id)?.Dirt == 1);
+
+    var atRest = new RailwayGame(frame with { Walkers = [aimed with { Position = player.Position.Offset(0, -170) }] });
+    atRest.Input(player.Id, new(0, 0, 0, false, true));
+    atRest.Step();
+    Assert(atRest.State.Supplies.Single(item => item.Id == items[11].Id) is { Stowed: true, Carrier: 0 });
+
+    var dropping = new RailwayGame(frame);
+    dropping.Input(player.Id, new(0, 0, 0, false, true));
+    dropping.Step();
+    dropping.Input(player.Id, new(0, 0, 0, false, false, Drop: true));
+    for (var i = 0; i < RailwayGame.SwingContactTicks; i++) dropping.Step();
+    Assert(dropping.State.Walkers.All(w => w.Health == 2));
+    Assert(dropping.State.Players[0].SwingItem == null && WorldInventory.Held(dropping.State.Supplies, player.Id) == null);
+});
+
+Check("a walker windup keeps its target and can be dodged or interrupted", () =>
+{
+    var initial = new RailwayGame([1, 2], 8);
+    var player = new PlayerState(1, new(380, 920));
+    var teammate = new PlayerState(2, player.Position.Offset(24, 0));
+    var walker = new Walker(0, player.Position.Offset(0, 60), 3);
+    var frame = initial.State with { Tick = 20, Players = [player, teammate], Walkers = [walker] };
+    var host = new RailwayGame(frame);
+    var guest = new RailwayGame(host.State);
+
+    Assert(guest.Apply(host.Step()));
+    var attack = host.State.Walkers[0].Attack;
+    Assert(attack is { TargetId: 1 } && attack.ImpactTick == host.State.Tick + RailwayGame.WalkerWindupTicks);
+    Assert(guest.State.Walkers[0].Attack == attack && host.State.Players.All(p => p.Health == 3));
+    host.Input(player.Id, new(-100, 0, 0, false, false));
+    Assert(guest.Apply(host.Step()));
+    host.Input(player.Id, new(0, 0, 0, false, false));
+    for (var i = 1; i < RailwayGame.WalkerWindupTicks; i++) Assert(guest.Apply(host.Step()));
+    Assert(host.State.Walkers[0].Attack == null && guest.State.Walkers[0] == host.State.Walkers[0]);
+    Assert(host.State.Players.All(p => p.Health == 3) && guest.State.Players.SequenceEqual(host.State.Players));
+
+    var items = initial.State.Supplies.ToArray();
+    items[10] = items[10] with { Carrier = player.Id, Available = false };
+    host = new RailwayGame(frame with { Supplies = items });
+    host.Step();
+    Assert(host.State.Walkers[0].Attack != null);
+    host.Input(player.Id, new(0, 0, 0, false, true));
+    host.Step();
+    for (var i = 0; i < RailwayGame.SwingContactTicks; i++) host.Step();
+    Assert(host.State.Walkers[0] is { Attack: null, Health: 2 });
+    Assert(host.State.Players.All(p => p.Health == 3));
+});
+
 Check("river banks, impact and all fifteen grime stages survive replication", () =>
 {
     var initial = new RailwayGame([1], 304);
@@ -681,9 +797,11 @@ Check("river banks, impact and all fifteen grime stages survive replication", ()
         Walkers=[new(0,start.Offset(0,125),3)] });
     var guest = new RailwayGame(host.State);
     host.Input(1,new(0,0,0,false,true));
+    for (var i = 0; i < RailwayGame.SwingContactTicks; i++) Assert(guest.Apply(host.Step()));
+    var beforeContact = host.State.Walkers[0];
     Assert(guest.Apply(host.Step()));
     var hit = host.State.Walkers[0];
-    Assert(hit.Health==2 && hit.Position.Z>start.Z+125 && hit.HitTick==1 && hit.PushZ>0);
+    Assert(hit.Health==2 && hit.Position.Z>beforeContact.Position.Z && hit.HitTick==1+RailwayGame.SwingContactTicks && hit.PushZ>0);
     Assert(guest.State.Walkers[0]==hit && guest.State.Supplies[10].Dirt==1);
     var resumed = new RailwayGame(JsonSerializer.Deserialize<WorldFrame>(JsonSerializer.Serialize(host.State))!);
     host.Step(); resumed.Step();
@@ -736,9 +854,13 @@ Check("barbed walkers move slower and deal double damage", () =>
     walker = walker with { Position = player.Position.Offset(0, 60), BarbedWire = true };
     wrapped = new RailwayGame(frame with { Walkers = [walker] });
     wrapped.Step();
+    Assert(wrapped.State.Walkers[0].Attack is { TargetId: 1 } attack && attack.ImpactTick == wrapped.State.Tick + RailwayGame.BarbedWindupTicks);
+    Assert(wrapped.State.Players[0].Health == 3);
+    for (var i = 0; i < RailwayGame.BarbedWindupTicks; i++) wrapped.Step();
     Assert(wrapped.State.Players[0].Health == 1);
     wrapped = new RailwayGame(frame with { Players = [player with { Health = 1 }], Walkers = [walker] });
     wrapped.Step();
+    for (var i = 0; i < RailwayGame.BarbedWindupTicks; i++) wrapped.Step();
     Assert(wrapped.State.Players[0].Health == 0 && wrapped.State.Bodies!.Single().Actor == player.Id);
 });
 
@@ -764,10 +886,12 @@ Check("wire stays on the corpse until a plain bat is upgraded and the result rep
     Assert(WorldInventory.WireSource(host.Map, player, host.State) == null);
     host.Input(1, new(0, 0, 0, false, true));
     Step();
+    for (var i = 0; i < RailwayGame.SwingContactTicks; i++) Step();
     Assert(host.State.Walkers[0].Health == 1);
-    for (var i = 0; i < 3; i++) Step();
+    for (var i = RailwayGame.SwingContactTicks + 1; i < RailwayGame.SwingDurationTicks; i++) Step();
     host.Input(1, new(0, 0, 0, false, true));
     Step();
+    for (var i = 0; i < RailwayGame.SwingContactTicks; i++) Step();
     Assert(host.State.Bodies!.Single().Actor == ~walker.Id);
     Assert(WorldInventory.WireSource(host.Map, player, host.State) is { Health: 0, BarbedWire: true });
 
@@ -1032,7 +1156,9 @@ Check("fallen zombie joints settle, wake under another player's feet and replica
         Assert(guest.Apply(game.Step()));
         Assert(guest.State.Bodies!.Single().Pose.SequenceEqual(game.State.Bodies!.Single().Pose));
     }
-    game.Input(1,new(0,0,0,false,true)); Step();
+    game.Input(1,new(0,0,0,false,true));
+    for (var i = 0; i < RailwayGame.SwingContactTicks; i++) Assert(guest.Apply(game.Step()));
+    Step();
     var falling=game.State.Bodies!.Single();
     Assert(falling.Actor==~0 && game.State.Walkers[0].Health==0 && falling.Point(Joint.Head).Y>1.3f);
     var restored=new RailwayGame(game.State);
@@ -1058,6 +1184,7 @@ Check("player leaves a body, cannot act while dead and returns in a coach after 
     game=new(game.State with { Tick=19,Players=[new(1,at,Health:1)],Walkers=[new(0,at.Offset(0,35),2)] });
     var guest=new RailwayGame(game.State);
     Assert(guest.Apply(game.Step()));
+    for (var i=0;i<RailwayGame.WalkerWindupTicks;i++) Assert(guest.Apply(game.Step()));
     Assert(game.State.Players[0].Health==0 && game.State.Bodies!.Single().Actor==1);
     var restored=new RailwayGame(game.State);
     for(var i=1;i<=30;i++)
@@ -1070,7 +1197,7 @@ Check("player leaves a body, cannot act while dead and returns in a coach after 
     }
     var alive=game.State.Players[0];
     Assert(alive.Health==3 && game.Map.Shelters.Any(s=>s.Kind==ShelterKind.Coach && s.Bounds.Contains(alive.Position)));
-    Assert(game.State.Bodies!.Length==1 && game.State.Bodies[0].Born==20 && game.Map.CanStand(alive.Position));
+    Assert(game.State.Bodies!.Length==1 && game.State.Bodies[0].Born==20+RailwayGame.WalkerWindupTicks && game.Map.CanStand(alive.Position));
 });
 
 var failures = 0;

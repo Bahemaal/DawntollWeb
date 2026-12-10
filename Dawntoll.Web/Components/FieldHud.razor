@@ -108,7 +108,8 @@ else
             return Prompt(Nearby);
         if (Field == FieldAction.Tame) return "Приручить волка за 1 порцию мяса";
         if (Field == FieldAction.Heal) return "Покормить собаку за 1 порцию мяса";
-        if (Player.LastSwingTick != 0 && Frame.Tick + 1 - Player.LastSwingTick < 4) return null;
+        if (Player.LastSwingTick != 0 && Frame.Tick + 1 - Player.LastSwingTick < RailwayGame.SwingDurationTicks) return null;
+        if (Nearby.Kind == InteractionKind.Attack) return "Ударить заражённого";
         var (walker, animal) = WorldInventory.MeleeTarget(Game.Map, Player, Held?.Kind, Frame.Walkers, Frame.Life?.Animals);
         if (walker != null) return "Ударить заражённого";
         return animal?.Kind switch
