@@ -1,6 +1,7 @@
 import { createShadowTarget } from './spatial/shadow-map.js';
 import { lampShadows } from './spatial/lamp-shadows.js';
 import { lampCasters } from './spatial/lamp-casters.js';
+import { writeHandPose } from './spatial/hand-pose.js';
 import { bakeTile } from './materials/procedural-texture.js';
 import { cameraPlanes, lightPlanes, terrainBatches } from './spatial/terrain.js';
 import { frameBudget } from './spatial/frame-budget.js';
@@ -105,7 +106,11 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
   const skyLighting=skyUniforms(skyProgram), surfaceLighting=skyUniforms(program);
   const depthKey = gl.getUniformLocation(depthProgram, 'keyDirection');
   const depthLens = gl.getUniformLocation(depthProgram, 'lens');
-  const hand = gl.getUniformLocation(program, 'hand');
+  const hand = gl.getUniformLocation(program,'inHand');
+  const handTransform=gl.getUniformLocation(program,'handToWorld');
+  const shadowHand=gl.getUniformLocation(depthProgram,'inHand');
+  const shadowHandTransform=gl.getUniformLocation(depthProgram,'handToWorld');
+  const handPose=new Float32Array(16);
   function instances(layer) {
     if (!layer.count) return;
     gl.bindVertexArray(layer.vao);
@@ -124,6 +129,11 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
     draw(figures);
     draw(distant);
     if (includeLocal) { draw(localBody); draw(self); }
+    if (includeLocal && heldCandle.count) {
+      gl.uniform1i(shadowHand,1);
+      instances(heldCandle);
+      gl.uniform1i(shadowHand,0);
+    }
     gl.vertexAttrib3f(9,0,0,0);
     gl.uniform4f(projection,aspect,blend,dawn,departure);
     draw(freightCandles);
@@ -199,6 +209,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       }
       const ratio=Math.min(devicePixelRatio,preview ? 1 : 2)*budget.begin();
       const width=Math.max(1,Math.round(canvas.clientWidth*ratio)),height=Math.max(1,Math.round(canvas.clientHeight*ratio));
+      writeHandPose(handPose,x,y,z,dx,dz,cp,sp,width/height,swing);
       if(canvas.width!==width || canvas.height!==height) {canvas.width=width;canvas.height=height;}
       for (let i=0; i<anchors.length; i+=7) {
         const label=labels.get(anchors[i]);
@@ -216,6 +227,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
         }
       }
       gl.useProgram(depthProgram);
+      gl.uniformMatrix4fv(shadowHandTransform,false,handPose);
       const foliageChanged=materials.bindDepth();
       gl.uniform3f(depthKey,lightX,lightY,lightZ);
       const now=performance.now();
@@ -230,7 +242,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       gl.uniform3f(shadowWindow,shadowX,shadowY,radius);
       world(depthLens,width/height,blend,dawn,departure,true,lightPlanes(lightX,lightY,lightZ,shadowX,shadowY,radius));
       nearShadows.end();
-      lamps.update(x,y,z,blend,departure,now,foliageChanged,(planes,face,lx,ly,lz,range)=>{
+      lamps.update(x,y,z,blend,departure,time,handPose,now,foliageChanged,(planes,face,lx,ly,lz,range)=>{
         if(face===0) {
           for(const layer of [actors,candles,figures,distant,localBody,self,scenery,foundation])
             casters.prepare(layer,lx,ly,lz,range,blend);
@@ -252,7 +264,8 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       gl.uniform3f(surfaceKey,lightX,lightY,lightZ);
       setSky(surfaceLighting);
       gl.uniform3f(nearWindow,shadowX,shadowY,radius);
-      gl.uniform2f(hand,0,0);
+      gl.uniformMatrix4fv(handTransform,false,handPose);
+      gl.uniform1i(hand,0);
       world(lens,width/height,blend,dawn,departure,false,cameraPlanes(x,y,z,dx,dz,cp,sp,width/height));
       gl.depthFunc(gl.LEQUAL);
       gl.depthMask(false);
@@ -269,7 +282,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
         gl.useProgram(program);
         gl.clear(gl.DEPTH_BUFFER_BIT);
         gl.uniform4f(lens,width/height,0,dawn,0);
-        gl.uniform2f(hand,1,swing);
+        gl.uniform1i(hand,1);
         instances(heldItem);
         instances(heldCandle);
       }

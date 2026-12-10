@@ -17,7 +17,7 @@ vec3 rotateModel(vec3 p) {
     p.xy=vec2(p.x*c-p.y*s,p.x*s+p.y*c);
     c=cos(shape.z); s=sin(shape.z);
     p.yz=vec2(p.y*c-p.z*s,p.y*s+p.z*c);
-    float yaw=shape.x+finish.y*lens.y;
+    float yaw=shape.x+(int(finish.x)==SURFACE_Flame ? 0. : finish.y*lens.y);
     c=cos(yaw); s=sin(yaw);
     p.xz=vec2(p.x*c+p.z*s,-p.x*s+p.z*c);
     return p;

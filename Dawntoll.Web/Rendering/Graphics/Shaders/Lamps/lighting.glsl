@@ -4,6 +4,7 @@ const int lampCapacity=24;
 uniform int lampCount;
 uniform vec4 lamps[lampCapacity];
 uniform float lampPower[lampCapacity];
+uniform vec3 lampShadowOrigins[lampCapacity];
 
 float lampVisibility(int index,vec3 delta,float radius,float cosine) {
     vec3 a=abs(delta);
@@ -37,7 +38,7 @@ vec3 lamplight(vec3 n,vec3 diffuse,vec3 eye,float sheen) {
         float flux=lampPower[i]*edge*edge/(.85+distance2);
         if(radius>8.) flux*=mix(1.,.28,smoothstep(.22,.85,-direction.y));
         float reflection=pow(max(dot(n,normalize(direction+eye)),0.),32.)*sheen;
-        sum+=(diffuse+reflection)*vec3(1.,.386,.105)*facing*flux*lampVisibility(i,-delta,radius,facing);
+        sum+=(diffuse+reflection)*vec3(1.,.386,.105)*facing*flux*lampVisibility(i,world-lampShadowOrigins[i],radius,facing);
     }
     return sum;
 }

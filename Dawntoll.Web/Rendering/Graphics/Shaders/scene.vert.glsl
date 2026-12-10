@@ -12,7 +12,9 @@ out float ballast;
 out vec3 organicNormal;
 uniform vec3 camera;
 uniform vec4 rotation;
-uniform vec2 hand;
+uniform bool inHand;
+uniform mat4 handToWorld;
+uniform vec3 flameMotion[24];
 uniform vec3 nearWindow;
 out vec3 world;
 out vec3 material;
@@ -31,13 +33,11 @@ void main() {
     vec3 r=vec3(rotation.y,0,-rotation.x);
     vec3 u=cross(f,r);
     world=position();
-    if(hand.x>.5) {
-        vec3 model=world*.59;
-        float a=hand.y*.85;
-        model.xy=mat2(cos(a),sin(a),-sin(a),cos(a))*model.xy;
-        model+=vec3((.235-.06*hand.y)*lens.x,-.32+.045*hand.y,.79);
-        world=camera+r*model.x+u*model.y+f*model.z;
+    if(int(finish.x)==SURFACE_Flame) {
+        float height=vertex.y+1.;
+        world+=flameMotion[int(finish.y)]*vec3(height*height,height,height*height);
     }
+    if(inHand) world=(handToWorld*vec4(world,1)).xyz;
     vec3 p=world-camera;
     float depth=dot(p,f);
     gl_Position=vec4(dot(p,r)*1.6/lens.x,dot(p,u)*1.6,depth*1.00045-.15,depth);
@@ -46,6 +46,7 @@ void main() {
     ballast=trackWeight;
     sprigUV=cardUV;
     organicNormal=dot(roundNormal,roundNormal)>.1 ? normalize(rotateModel(roundNormal/max(scale,vec3(.001)))) : vec3(0);
+    if(inHand) organicNormal=mat3(handToWorld)*organicNormal/.59;
     surface=int(finish.x);
     coating=fract(finish.x);
     modelPoint=vertex*scale;
