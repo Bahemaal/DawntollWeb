@@ -164,7 +164,9 @@ Check("dogs hunt wounded game, kill walkers, take damage and can die", () =>
     var idle = new RailwayGame(setup);
     for (var i = 0; i < 15; i++) idle.Step();
     Assert(idle.State.Walkers[0].Health == 3 && idle.State.Life!.Animals[dog.Id].LastAttackTick == 0);
-    var combat = new RailwayGame(setup with { Walkers = [walker with { Health = 2 }] });
+    var combat = new RailwayGame(setup with {
+        Players = [setup.Players[0] with { Position = origin.Offset(35, 0) }],
+        Walkers = [walker with { Health = 2 }] });
     combat.Input(1, new(0, 0, 90, false, true));
     for (var i = 0; i <= RailwayGame.SwingContactTicks; i++) combat.Step();
     Assert(combat.State.Players[0].Quarry == new HuntTarget(walker.Id, true));
