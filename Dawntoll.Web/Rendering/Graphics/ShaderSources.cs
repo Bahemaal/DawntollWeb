@@ -6,6 +6,7 @@ internal static class ShaderSources
         .Select(surface => $"#define SURFACE_{surface} {(int)surface}"));
 
     public static readonly string ProceduralTile = Read("Cache/tile.frag.glsl");
+    public static readonly string StarField = Read("Cache/stars.frag.glsl");
     public static readonly string SceneVertex = Read("scene.vert.glsl");
     public static readonly string SceneFragment = Read("scene.frag.glsl");
     public static readonly string SkyVertex = Read("sky.vert.glsl");

@@ -1,12 +1,12 @@
 import { createShadowTarget } from './spatial/shadow-map.js';
-import { bakeProceduralTile } from './materials/bake.js';
+import { bakeTile } from './materials/procedural-texture.js';
 import { cameraPlanes, lightPlanes, terrainBatches } from './spatial/terrain.js';
 import { frameBudget } from './spatial/frame-budget.js';
 import { touchControls } from './touch.js';
 import { materialDevice } from './materials/device.js';
 import { environmentDevice } from './materials/environment.js';
 
-function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, vertices, skyVertex, skyFragment, shadowVertex, shadowFragment, bodyVertices, bodyIndices, distantIndices, tileSource) {
+function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, vertices, skyVertex, skyFragment, shadowVertex, shadowFragment, bodyVertices, bodyIndices, distantIndices, tileSource, starsSource) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, preserveDrawingBuffer: preview });
   if (!gl) throw Error('Для сцены требуется WebGL 2.');
   function compile(vertex, fragment) {
@@ -26,7 +26,8 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
   const program = compile(vertexSource, fragmentSource);
   const skyProgram = compile(skyVertex, skyFragment);
   const depthProgram = compile(shadowVertex, shadowFragment);
-  const proceduralTile=bakeProceduralTile(gl,compile,skyVertex,tileSource,[skyProgram,program]);
+  const proceduralTile=bakeTile(gl,compile,skyVertex,tileSource,[skyProgram,program],'proceduralTile',5,1024,1024);
+  const starField=bakeTile(gl,compile,skyVertex,starsSource,[skyProgram],'starField',6,2048,1024);
   const shadows = createShadowTarget(gl, preview || canvas.clientWidth < 600 ? 1024 : 2048);
   const nearShadows = createShadowTarget(gl, 1024);
   const budget = frameBudget(gl, preview);
@@ -92,9 +93,12 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
   const skyRotation = gl.getUniformLocation(skyProgram, 'rotation');
   const sky = gl.getUniformLocation(skyProgram, 'sky');
   const streamTime = gl.getUniformLocation(program, 'streamTime');
-  const surfaceSun = gl.getUniformLocation(program, 'sunlight');
-  const skySun = gl.getUniformLocation(skyProgram, 'sunlight');
-  const depthSun = gl.getUniformLocation(depthProgram, 'sunlight');
+  const surfaceKey = gl.getUniformLocation(program, 'keyDirection');
+  function skyUniforms(target) {
+    return ['solarDirection','lunarDirection','skyPhase'].map(name=>gl.getUniformLocation(target,name));
+  }
+  const skyLighting=skyUniforms(skyProgram), surfaceLighting=skyUniforms(program);
+  const depthKey = gl.getUniformLocation(depthProgram, 'keyDirection');
   const depthLens = gl.getUniformLocation(depthProgram, 'lens');
   const hand = gl.getUniformLocation(program, 'hand');
   function instances(layer) {
@@ -168,7 +172,13 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       upload(self,local,instanceStride,gl.DYNAMIC_DRAW);
     },
     equip(bytes) { upload(heldItem, bytes, instanceStride, gl.DYNAMIC_DRAW); },
-    draw(x,y,z,dx,dz,cp,sp,blend,dawn,time,seed,turn,departure,sunX,sunY,sunZ,swing,shadowX,shadowY,radius) {
+    draw(x,y,z,dx,dz,cp,sp,blend,dawn,time,seed,turn,departure,lightX,lightY,lightZ,swing,shadowX,shadowY,radius,
+         solarX,solarY,solarZ,moonX,moonY,moonZ,daylight,gold,sunPower,moonPower) {
+      function setSky([sun,moon,phase]) {
+        gl.uniform3f(sun,solarX,solarY,solarZ);
+        gl.uniform3f(moon,moonX,moonY,moonZ);
+        gl.uniform4f(phase,daylight,gold,sunPower,moonPower);
+      }
       if (screen && turn !== previousTurn) {
         screen.style.setProperty('--map-turn', turn + 'rad');
         previousTurn = turn;
@@ -193,7 +203,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       }
       gl.useProgram(depthProgram);
       const foliageChanged=materials.bindDepth();
-      gl.uniform3f(depthSun,sunX,sunY,sunZ);
+      gl.uniform3f(depthKey,lightX,lightY,lightZ);
       const now=performance.now();
       if(foliageChanged || now-lastFarShadow>=100) {
         shadows.begin();
@@ -204,7 +214,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       }
       nearShadows.begin();
       gl.uniform3f(shadowWindow,shadowX,shadowY,radius);
-      world(depthLens,width/height,blend,dawn,departure,true,lightPlanes(sunX,sunY,sunZ,shadowX,shadowY,radius));
+      world(depthLens,width/height,blend,dawn,departure,true,lightPlanes(lightX,lightY,lightZ,shadowX,shadowY,radius));
       nearShadows.end();
       shadows.bind(0);
       nearShadows.bind(1);
@@ -216,7 +226,8 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       gl.uniform3f(camera,x,y,z);
       gl.uniform4f(rotation,dx,dz,cp,sp);
       gl.uniform1f(streamTime,time);
-      gl.uniform3f(surfaceSun,sunX,sunY,sunZ);
+      gl.uniform3f(surfaceKey,lightX,lightY,lightZ);
+      setSky(surfaceLighting);
       gl.uniform3f(nearWindow,shadowX,shadowY,radius);
       gl.uniform2f(hand,0,0);
       world(lens,width/height,blend,dawn,departure,false,cameraPlanes(x,y,z,dx,dz,cp,sp,width/height));
@@ -225,7 +236,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       gl.bindVertexArray(null);
       gl.useProgram(skyProgram);
       environment.bind(skyProgram);
-      gl.uniform3f(skySun,sunX,sunY,sunZ);
+      setSky(skyLighting);
       gl.uniform4f(skyRotation,dx,dz,cp,sp);
       gl.uniform4f(sky,width/height,dawn,time,seed);
       gl.drawArrays(gl.TRIANGLES,0,3);
@@ -248,6 +259,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       gl.deleteBuffer(buffer);
       budget.dispose();
       gl.deleteTexture(proceduralTile);
+      gl.deleteTexture(starField);
       gl.deleteBuffer(distantElements);
       gl.deleteBuffer(bodyElements);
       gl.deleteBuffer(bodyMesh);

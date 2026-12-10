@@ -5,7 +5,7 @@ layout(location=4) in vec3 scale;
 layout(location=6) in vec4 shape;
 layout(location=8) in vec2 finish;
 uniform vec4 lens;
-uniform vec3 sunlight;
+uniform vec3 keyDirection;
 uniform bool useMaterials;
 uniform highp int faceLayer, walkerfaceLayer;
 bool coveredDetail(int kind) {
@@ -35,7 +35,7 @@ vec3 position() {
     return origin+travel*lens.y+rotateModel(p)+vec3(0,0,lens.w);
 }
 vec3 lightClip(vec3 p,vec3 window) {
-    vec3 right=normalize(vec3(sunlight.z,0,-sunlight.x));
-    vec3 up=cross(sunlight,right);
-    return vec3((vec2(dot(p,right),dot(p,up))-window.xy)/window.z,-dot(p,sunlight)/200.);
+    vec3 right=normalize(vec3(keyDirection.z,0,-keyDirection.x));
+    vec3 up=cross(keyDirection,right);
+    return vec3((vec2(dot(p,right),dot(p,up))-window.xy)/window.z,-dot(p,keyDirection)/200.);
 }

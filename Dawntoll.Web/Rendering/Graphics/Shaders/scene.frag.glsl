@@ -15,7 +15,7 @@ uniform highp sampler2DShadow shadowMap;
 uniform highp sampler2DShadow nearMap;
 uniform vec3 nearWindow;
 uniform vec3 camera;
-uniform vec3 sunlight;
+uniform vec3 keyDirection;
 #include "Shared/environment.glsl"
 uniform vec4 lens;
 out vec4 pixel;
@@ -40,9 +40,9 @@ float filteredShadow(highp sampler2DShadow depths,vec2 uv,vec2 slope) {
 }
 float visibility(vec3 face) {
     if(any(lessThan(shadowCoord,vec3(0))) || any(greaterThan(shadowCoord,vec3(1)))) return 1.;
-    vec3 right=normalize(vec3(sunlight.z,0,-sunlight.x));
-    vec3 up=cross(sunlight,right);
-    float incidence=dot(face,sunlight);
+    vec3 right=normalize(vec3(keyDirection.z,0,-keyDirection.x));
+    vec3 up=cross(keyDirection,right);
+    float incidence=dot(face,keyDirection);
     vec2 slope=vec2(dot(face,right),dot(face,up))/200.;
     slope/=abs(incidence)>.025 ? incidence : (incidence<0. ? -.025 : .025);
     vec2 border=min(nearCoord,1.-nearCoord);
@@ -81,20 +81,24 @@ void main() {
         albedo=mix(albedo,vec3(.23,.115,.073)*(1.+grime),stain*.84+coverage*.08);
         roughness=mix(max(.24,roughness),.91,stain);
     }
-    float facing=max(dot(n,sunlight),0.);
+    float facing=max(dot(n,keyDirection),0.);
     float visible=visibility(normalize(face));
     float sun=facing*visible;
     float skyFill=.5+.5*n.y;
-    vec3 ambient=mix(vec3(.34,.14,.12),vec3(.60,.33,.40),skyFill);
-    vec3 direct=5.8*sunSpectrum(lens.z);
+    vec3 shade=mix(vec3(.34,.14,.12),vec3(.34,.16,.075),skyPhase.y);
+    vec3 skyFillColor=mix(vec3(.60,.33,.40),vec3(.95,.60,.27),skyPhase.y);
+    vec3 ambient=mix(vec3(.036,.054,.096)*(.5+.5*skyFill),mix(shade,skyFillColor,skyFill),skyPhase.x);
+    vec3 direct=directLight();
     vec3 diffuse=pow(max(albedo,vec3(.001)),vec3(1.8));
-    vec3 linear=diffuse*(ambient*mix(.48,.66,visible)+sun*direct);
+    float openSky=mix(1.,visible,max(skyPhase.z,skyPhase.w));
+    float fill=mix(mix(.48,.36,skyPhase.y),mix(.66,.88,skyPhase.y),openSky);
+    vec3 linear=diffuse*(ambient*fill+sun*direct);
     vec3 view=normalize(camera-world);
     if(surface==SURFACE_Needles) {
-        float transmission=.16*smoothstep(.15,.95,-dot(view,sunlight))*visible;
+        float transmission=.16*smoothstep(.15,.95,-dot(view,keyDirection))*visible;
         linear+=diffuse*direct*transmission;
     }
-    vec3 halfway=normalize(view+sunlight);
+    vec3 halfway=normalize(view+keyDirection);
     float silver=1.-smoothstep(.035,.18,max(material.r,max(material.g,material.b))-min(material.r,min(material.g,material.b)));
     float highlight=pow(max(dot(n,halfway),0.),mix(24.,85.,silver));
     float sheen=finishKind==SURFACE_Cloth ? .008 : finishKind==SURFACE_Skin ? .022 : metalSurface(surface) ? mix(.12,.52,silver) : .035;
@@ -106,20 +110,21 @@ void main() {
     if(metalSurface(surface) && roughness>=0.) {
         vec3 reflection=reflect(-view,n);
         vec3 sky=skySource.z>.5 ? environmentColor(reflection,2.+roughness*7.) :
-             clearDawnSky(reflection,max(dot(reflection,sunlight),0.),lens.z);
+             clearDawnSky(reflection,max(dot(reflection,solarDirection),0.),lens.z);
         vec3 reflected=dawnAir(sky,reflection,lens.z);
         float fresnel=.08+.46*pow(1.-max(dot(view,n),0.),5.);
         linear=mix(linear,pow(reflected,vec3(2.2)),fresnel*(1.-roughness*.7));
     }
     float rim=pow(1.-max(dot(view,n),0.),4.)*skyFill;
-    linear+=rim*vec3(.022,.020,.030);
+    linear+=rim*vec3(.022,.020,.030)*mix(.18,1.,skyPhase.x);
     vec3 color=pow(linear,vec3(.52));
     if(coating>.5) color=mix(color,vec3(.91,.21,.13),(coating-.5)*.81);
     vec3 ray=normalize(world-camera);
-    float glow=pow(max(dot(ray,sunlight),0.),4.);
-    vec3 haze=mix(vec3(.76,.40,.37),vec3(1.,.57,.35),glow);
+    float glow=pow(max(dot(ray,solarDirection),0.),4.);
+    vec3 haze=mix(mix(vec3(.76,.40,.37),vec3(1.,.57,.35),glow),
+                  mix(vec3(.83,.56,.24),vec3(1.,.81,.36),glow),skyPhase.y);
     float fog=1.-exp(-max(0.,distanceToEye-8.)*mix(.007,.011,glow));
-    if(skySource.z>.5 && fog>0.) {
+    if(skySource.z>.5 && skyPhase.x>0. && fog>0.) {
         haze=environmentColor(normalize(vec3(ray.x,.055,ray.z)),5.);
     }
     pixel=vec4(mix(color,dawnAir(haze,ray,lens.z),fog),1.);

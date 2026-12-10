@@ -137,15 +137,17 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
     {
         Animate(gpu,interval,now,eye);
         var dawn=Math.Min(1,interval.Tick/RailwayGame.SunriseTick);
-        var sunlight=ValleyLight.Direction(dawn);
-        var right=Vector3.Normalize(new Vector3(sunlight.Z,0,-sunlight.X));
+        var light=ValleyLight.At(dawn);
+        var shadowDirection=light.ShadowDirection;
+        var right=Vector3.Normalize(new Vector3(shadowDirection.Z,0,-shadowDirection.X));
         var focus=eye+new Vector3(MathF.Sin(yaw),0,MathF.Cos(yaw))*12;
         const float radius=20;
         const float texel=2*radius/1024;
         var shadowX=MathF.Round(Vector3.Dot(focus,right)/texel)*texel;
-        var shadowY=MathF.Round(Vector3.Dot(focus,Vector3.Cross(sunlight,right))/texel)*texel;
+        var shadowY=MathF.Round(Vector3.Dot(focus,Vector3.Cross(shadowDirection,right))/texel)*texel;
         gpu.InvokeVoid("draw",eye.X,eye.Y,eye.Z,MathF.Sin(yaw),MathF.Cos(yaw),MathF.Cos(pitch),MathF.Sin(pitch),interval.Blend,dawn,
-            interval.Tick*.1f, (interval.End.Seed % 8191)*.031f, -yaw, departure,sunlight.X,sunlight.Y,sunlight.Z,swing,shadowX,shadowY,radius);
+            interval.Tick*.1f, (interval.End.Seed % 8191)*.031f, -yaw, departure,shadowDirection.X,shadowDirection.Y,shadowDirection.Z,swing,shadowX,shadowY,radius,
+            light.Sun.X,light.Sun.Y,light.Sun.Z,light.Moon.X,light.Moon.Y,light.Moon.Z,light.Daylight,light.Gold,light.SunPower,light.MoonPower);
     }
 
     public void Flyover(IJSInProcessObjectReference gpu, WorldFrame frame, double now, Vector3 eye, Vector3 focus)

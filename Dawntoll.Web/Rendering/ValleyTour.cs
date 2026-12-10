@@ -49,7 +49,7 @@ public sealed class ValleyTour
     private float FlightAltitude(float setback)
     {
         var altitude = 9f;
-        var sun = ValleyLight.Direction(0);
+        var sun = ValleyLight.At(.70f).Sun;
         for (var i = 0; i < 16; i++)
         {
             var eye = FlightPath(MathF.Tau*i/16,setback);
@@ -84,8 +84,8 @@ public sealed class ValleyTour
         var eye = new Vector3(path.X,_altitude+1-MathF.Cos(phase),path.Y);
         var train = Vector3.Normalize(new Vector3(0,1.5f,-4)-eye);
         var dawn = Math.Min(1,(float)_game.State.Tick/RailwayGame.SunriseTick);
-        var sun = ValleyLight.Direction(dawn);
-        var look = Vector3.Normalize(Vector3.Lerp(train,sun,.48f));
+        var sun = ValleyLight.At(dawn).Sun;
+        var look = Vector3.Normalize(Vector3.Lerp(train,Vector3.Normalize(new Vector3(sun.X,Math.Max(.14f,sun.Y),sun.Z)),.48f));
         _renderer.Flyover(gpu,_game.State,now,eye,eye+look);
     }
 }
