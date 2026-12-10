@@ -1,6 +1,7 @@
 import { createShadowTarget } from './spatial/shadow-map.js';
 import { bakeProceduralTile } from './materials/bake.js';
 import { cameraPlanes, lightPlanes, terrainBatches } from './spatial/terrain.js';
+import { frameBudget } from './spatial/frame-budget.js';
 import { touchControls } from './touch.js';
 import { materialDevice } from './materials/device.js';
 import { environmentDevice } from './materials/environment.js';
@@ -28,6 +29,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
   const proceduralTile=bakeProceduralTile(gl,compile,skyVertex,tileSource,[skyProgram,program]);
   const shadows = createShadowTarget(gl, preview || canvas.clientWidth < 600 ? 1024 : 2048);
   const nearShadows = createShadowTarget(gl, 1024);
+  const budget = frameBudget(gl, preview);
   gl.useProgram(program);
   const materials = materialDevice(gl, program, depthProgram, preview);
   const environment = environmentDevice(gl, program, skyProgram, preview);
@@ -171,7 +173,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
         screen.style.setProperty('--map-turn', turn + 'rad');
         previousTurn = turn;
       }
-      const ratio=Math.min(devicePixelRatio,preview ? 1 : 2);
+      const ratio=Math.min(devicePixelRatio,preview ? 1 : 2)*budget.begin();
       const width=Math.max(1,Math.round(canvas.clientWidth*ratio)),height=Math.max(1,Math.round(canvas.clientHeight*ratio));
       if(canvas.width!==width || canvas.height!==height) {canvas.width=width;canvas.height=height;}
       for (let i=0; i<anchors.length; i+=7) {
@@ -236,6 +238,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
         gl.uniform2f(hand,1,swing);
         instances(heldItem);
       }
+      budget.end();
     },
     dispose() {
       for (const layer of [terrain,foundation,scenery,train,actors,localBody,heldItem,freight,figures,self,distant]) {
@@ -243,6 +246,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
         gl.deleteBuffer(layer.data);
       }
       gl.deleteBuffer(buffer);
+      budget.dispose();
       gl.deleteTexture(proceduralTile);
       gl.deleteBuffer(distantElements);
       gl.deleteBuffer(bodyElements);
