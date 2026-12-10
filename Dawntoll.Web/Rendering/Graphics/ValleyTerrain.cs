@@ -14,6 +14,7 @@ internal sealed partial class ValleyTerrain(ValleyMap map, int seed)
     public (byte[] Vertices, byte[] Indices) Build(Random ridgeRandom)
     {
         Meadow();
+        Water();
         Horizon(ridgeRandom);
         GroundCover(new Random(seed ^ 0x185ea));
         Pines(new Random(seed ^ 0x63ac));
@@ -33,6 +34,23 @@ internal sealed partial class ValleyTerrain(ValleyMap map, int seed)
         _indices.Add(a);
         _indices.Add(b);
         _indices.Add(c);
+    }
+
+    private void Water()
+    {
+        for (var z = -ValleyMap.Limit; z <= ValleyMap.Limit; z += ValleyMap.Cell)
+        {
+            var center = map.River.Center(z);
+            var extent = map.River.Width(z) + 115;
+            uint Bank(int side) => Add(new((float)(center + side * extent) * .01f,
+                Dawntoll.Core.World.Landscape.RiverChannel.Level * .01f, z * .01f),
+                Vector3.UnitY, Vector3.One, Surface.Water, uv:new(side,z*.01f));
+            var left = Bank(-1);
+            var right = Bank(1);
+            if (z == -ValleyMap.Limit) continue;
+            Triangle(left-2,left,right-2);
+            Triangle(right-2,left,right);
+        }
     }
 
     private void Meadow()

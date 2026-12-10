@@ -10,7 +10,7 @@
     </div>
     @if (Held != null)
     {
-        <div class="equipped"><span>@Name(Held)</span><kbd>@(Gamepad ? "A" : "ПКМ")</kbd> Бросить</div>
+        <div class="equipped"><span>@Name(Held)</span>@if (Held.Dirt>0) { <span>Грязь @Held.Dirt/@WorldInventory.MaxDirt</span> }<kbd>@(Gamepad ? "A" : "ПКМ")</kbd> Бросить</div>
     }
 </div>
 @if (Frame.Departed)
@@ -26,7 +26,7 @@ else
         <div class="interaction-prompt">
             @if (action.Kind != InteractionKind.None)
             {
-                <div><kbd>@(action.Kind is InteractionKind.Repair or InteractionKind.Store or InteractionKind.Rebuild ? (Gamepad ? "X" : "ЛКМ") : (Gamepad ? "A" : "ПКМ"))</kbd> @Prompt(action)</div>
+                <div><kbd>@(action.Kind is InteractionKind.Repair or InteractionKind.Store or InteractionKind.Rebuild or InteractionKind.Wash ? (Gamepad ? "X" : "ЛКМ") : (Gamepad ? "A" : "ПКМ"))</kbd> @Prompt(action)</div>
             }
             @if (explainRepair)
             {
@@ -59,6 +59,7 @@ else
     {
         InteractionKind.Repair => "Установить деталь",
         InteractionKind.Rebuild => "Восстановить стену ключом",
+        InteractionKind.Wash => "Смыть грязь в реке",
         InteractionKind.Store => $"Оставить {Name(action.Item!,true)} на складе",
         InteractionKind.Retrieve => $"Взять со склада {Name(action.Item!,true)}",
         InteractionKind.Take => $"Подобрать {Name(action.Item!,true)}",

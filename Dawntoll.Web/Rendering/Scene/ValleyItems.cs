@@ -7,7 +7,7 @@ namespace Dawntoll.Web.Rendering.Scene;
 
 public sealed partial class ValleyRenderer
 {
-    private void Item(ItemKind kind, Vector3 at, float yaw, float roll, float size, Vector3 travel = default, float turn=0, int variant=0, float pitch=0)
+    private void Item(ItemKind kind, Vector3 at, float yaw, float roll, float size, Vector3 travel = default, float turn=0, int variant=0, float pitch=0, int dirt=0)
     {
         var steel = new Vector3(.65f,.73f,.75f);
         var grip = new Vector3(.20f,.17f,.17f);
@@ -17,7 +17,7 @@ public sealed partial class ValleyRenderer
             var b = x*MathF.Sin(roll)+y*MathF.Cos(roll);
             var offset = new Vector3(a,b*MathF.Cos(pitch)-z*MathF.Sin(pitch),b*MathF.Sin(pitch)+z*MathF.Cos(pitch))*size;
             var center = Rotate(offset,yaw);
-            Box(at+center,new Vector3(w,h,d)*size,color,yaw,travel:travel+Rotate(offset,yaw+turn)-center,roll:roll+tilt,material:material,turn:turn,pitch:pitch);
+            Box(at+center,new Vector3(w,h,d)*size,color,yaw,travel:travel+Rotate(offset,yaw+turn)-center,roll:roll+tilt,material:material,turn:turn,pitch:pitch,coating:dirt/32f);
         }
         switch (kind)
         {
@@ -84,7 +84,7 @@ public sealed partial class ValleyRenderer
     private byte[] HeldModel(Supply? item)
     {
         _instances.Clear();
-        if (item != null) Item(item.Kind,Vector3.Zero,-.25f,-.24f,1,variant:item.Id);
+        if (item != null) Item(item.Kind,Vector3.Zero,-.25f,-.24f,1,variant:item.Id,dirt:item.Dirt);
         return InstanceBytes();
     }
 }

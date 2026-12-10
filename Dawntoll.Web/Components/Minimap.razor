@@ -6,6 +6,7 @@
         <g class="radar-bearing">
             <g transform="scale(.024) translate(@(-Center.X) @Center.Z)">
                 <path class="radar-contours" d="@_contours" />
+                <path class="radar-river" d="@_river" />
                 <path class="radar-track" d="@_track" />
                 @foreach (var site in Map.Shelters)
                 {
@@ -44,6 +45,7 @@
     private ValleyMap? _previous;
     private string _contours = "";
 
+    private string _river = "";
     private string _track = "";
     private (int X,int Y,bool Edge) Marker(GroundPoint p)
     {
@@ -62,6 +64,10 @@
         for(var z=-ValleyMap.Limit;z<=ValleyMap.Limit;z+=100)
             path.Append(z==-ValleyMap.Limit ? 'M' : 'L').Append((int)Math.Round(Map.Track.Center(z))).Append(' ').Append(-z);
         _track=path.ToString();
+        path.Clear();
+        for(var z=-ValleyMap.Limit;z<=ValleyMap.Limit;z+=100)
+            path.Append(z==-ValleyMap.Limit ? 'M' : 'L').Append((int)Math.Round(Map.River.Center(z))).Append(' ').Append(-z);
+        _river=path.ToString();
         path.Clear();
         const int stride = 2;
         for (var z = 0; z < ValleyMap.Cells; z += stride)

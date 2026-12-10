@@ -31,6 +31,13 @@
     }
     @if (!Lobby.Solo)
     {
+    @foreach (var mate in Lobby.Game?.State.Players.Where(p=>p.Id!=Lobby.LocalName.Id && p.Health>0) ?? [])
+    {
+        <div @key="mate.Id" data-crewmate="@mate.Id" class="crew-marker" aria-label="@($"{Callsign.Get(mate.Id).Name}, здоровье {mate.Health} из 3")">
+            <strong>@Callsign.Get(mate.Id).Name</strong>
+            <span aria-hidden="true">@for (var i=0; i<3; i++) { <i class="@(mate.Health>i ? "filled" : "")"></i> }</span>
+        </div>
+    }
     <details class="scoreboard" aria-label="Задержка участников до хоста">
         <summary>Экипаж</summary>
         @foreach (var member in Lobby.Members)
@@ -57,7 +64,7 @@
     private string InteractLabel => Lobby.Game is {} game && WorldInventory.Held(game.State.Supplies,Lobby.LocalName.Id)!=null ? "Бросить" : "Подобрать";
     private string StrikeLabel => Lobby.Game is {} game && game.State.Players.FirstOrDefault(p=>p.Id==Lobby.LocalName.Id) is {} player
         ? WorldInventory.Nearby(game.Map,player,game.State.Supplies,game.State.Repaired).Kind switch {
-            InteractionKind.Repair or InteractionKind.Rebuild => "Починить", InteractionKind.Store => "Оставить", _ => "Ударить"
+            InteractionKind.Repair or InteractionKind.Rebuild => "Починить", InteractionKind.Wash => "Вымыть", InteractionKind.Store => "Оставить", _ => "Ударить"
         } : "Ударить";
     private static string Quality(int? ms) => ms switch { null => "unknown", < 80 => "good", < 160 => "fair", _ => "poor" };
     private IJSObjectReference? _module;

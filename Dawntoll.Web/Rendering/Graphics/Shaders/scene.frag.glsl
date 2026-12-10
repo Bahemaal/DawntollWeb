@@ -5,6 +5,7 @@ in vec3 world;
 in vec3 material;
 in vec3 modelPoint;
 flat in int surface;
+flat in float coating;
 in vec3 terrainNormal;
 in vec3 organicNormal;
 in vec3 shadowCoord;
@@ -37,6 +38,7 @@ float soilGrain(vec2 p) {
 #include "Procedural/ground.glsl"
 #include "Procedural/pebbles.glsl"
 #include "Procedural/structures.glsl"
+#include "Water/river.glsl"
 float filteredShadow(sampler2D depths,vec2 uv,vec2 slope) {
     ivec2 size=textureSize(depths,0);
     vec2 center=uv*vec2(size);
@@ -67,6 +69,7 @@ float visibility(vec3 face) {
     return mix(farLight,filteredShadow(nearMap,nearCoord,slope*nearWindow.z),smoothstep(0.,.06,edge));
 }
 void main() {
+    if(surface==SURFACE_Water) { pixel=vec4(riverColor(),1.); return; }
     if(surface==SURFACE_Needles) trimBough();
     vec3 face=cross(dFdx(world),dFdy(world));
     if(dot(face,camera-world)<0.) face=-face;
@@ -85,6 +88,14 @@ void main() {
     float roughness=-1.;
     if(!ground && (!useMaterials || objectLayer(surface)<0)) builtSurface(albedo,roughness);
     scanned(ground,albedo,n,roughness);
+    if(coating>0. && coating<.5) {
+        vec2 uv=vec2(modelPoint.x+modelPoint.z*.71,modelPoint.y-modelPoint.z*.24);
+        float coverage=coating*(32./15.);
+        float grime=soilGrain(uv*16.)*.62+soilGrain(uv*57.)*.24;
+        float stain=smoothstep(.42,.56,coverage*.93+grime);
+        albedo=mix(albedo,vec3(.23,.115,.073)*(1.+grime),stain*.84+coverage*.08);
+        roughness=mix(max(.24,roughness),.91,stain);
+    }
     float facing=max(dot(n,sunlight),0.);
     float visible=visibility(normalize(face));
     float sun=facing*visible;
@@ -117,6 +128,7 @@ void main() {
     float rim=pow(1.-max(dot(view,n),0.),4.)*skyFill;
     linear+=rim*vec3(.022,.020,.030);
     vec3 color=pow(linear,vec3(.52));
+    if(coating>.5) color=mix(color,vec3(.91,.21,.13),(coating-.5)*.81);
     vec3 ray=normalize(world-camera);
     float glow=pow(max(dot(ray,sunlight),0.),4.);
     vec3 haze=mix(vec3(.55,.53,.67),vec3(1.,.67,.43),glow);

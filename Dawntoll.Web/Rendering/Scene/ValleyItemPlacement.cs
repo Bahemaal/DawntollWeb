@@ -29,7 +29,7 @@ public sealed partial class ValleyRenderer
         }
         var start = _instances.Count;
         var scale = item.Stowed ? .77f : item.Kind==ItemKind.WallSection ? 1 : 1.35f;
-        Item(item.Kind,new(point.X*.01f,0,point.Z*.01f),yaw,0,scale,variant:item.Id,pitch:pitch);
+        Item(item.Kind,new(point.X*.01f,0,point.Z*.01f),yaw,0,scale,variant:item.Id,pitch:pitch,dirt:item.Dirt);
         var pieces = _instances.GetRange(start,_instances.Count-start).ToArray();
         _instances.RemoveRange(start,pieces.Length);
         var support = float.NegativeInfinity;

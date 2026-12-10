@@ -28,7 +28,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
     private WorldFrame? _frame;
     private WorldFrame? _start;
     private readonly ValleyPlayback _playback = new();
-    private int? _held;
+    private (int? Id, int Dirt) _held;
     private double _departureTime;
     private float _departure;
     private double _clock;
@@ -42,9 +42,9 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
     public int Heading => ((int)Math.Round(_yaw * 180 / Math.PI) % 360 + 360) % 360;
 
     private void Box(Vector3 center, Vector3 size, Vector3 color, float angle=0, float taper=1, Vector3 travel=default, float roll=0,
-        Surface material=Surface.Plain, float turn=0, float pitch=0)
+        Surface material=Surface.Plain, float turn=0, float pitch=0, float coating=0)
     {
-        _instances.Add(new(center,travel,size,color,new(angle,taper,pitch,roll),new((float)material,turn)));
+        _instances.Add(new(center,travel,size,color,new(angle,taper,pitch,roll),new((float)material+coating,turn)));
     }
 
     private Vector3 Position(GroundPoint p) => new(p.X*.01f,(float)map.WalkingHeight(p)*.01f,p.Z*.01f);
@@ -86,7 +86,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         {
             var hand = new Vector3(.28f,.99f,.38f);
             var from = PlayerPosition(previous)+Rotate(hand,before);
-            Item(held.Kind,from,before,-.20f,1,PlayerPosition(player)+Rotate(hand,yaw)-from,MathF.IEEERemainder(yaw-before,MathF.Tau),held.Id);
+            Item(held.Kind,from,before,-.20f,1,PlayerPosition(player)+Rotate(hand,yaw)-from,MathF.IEEERemainder(yaw-before,MathF.Tau),held.Id,dirt:held.Dirt);
         }
     }
 
@@ -102,6 +102,18 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         }
         if (!ReferenceEquals(frame,_frame) || !ReferenceEquals(interval.Start,_start))
         {
+            if (localId != 0 && frame.Players.Length > 1)
+            {
+                var anchors = new List<float>(7 * (frame.Players.Length-1));
+                foreach (var mate in frame.Players.Where(p=>p.Id!=localId && p.Health>0))
+                {
+                    var previous = interval.Start.Players.FirstOrDefault(p=>p.Id==mate.Id && p.Health>0) ?? mate;
+                    var from = PlayerPosition(previous) + Vector3.UnitY * (1.87f * FallenBody.Stature(mate.Id,frame.Seed));
+                    var travel = PlayerPosition(mate)-PlayerPosition(previous);
+                    anchors.AddRange([mate.Id,from.X,from.Y,from.Z,travel.X,travel.Y,travel.Z]);
+                }
+                gpu.InvokeVoid("markers", (object)anchors.ToArray());
+            }
             var actors = Scene(frame,interval.Start);
             _instances.Clear();
             if (frame.Players.FirstOrDefault(p=>p.Id==localId) is { } local)
@@ -112,7 +124,8 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
                 _instances.AddRange(ItemPose(item));
             gpu.InvokeVoid("upload",actors,body,InstanceBytes());
             var held = localId == 0 ? null : WorldInventory.Held(frame.Supplies,localId);
-            if (held?.Id != _held) { gpu.InvokeVoid("equip",HeldModel(held)); _held=held?.Id; }
+            var appearance = (held?.Id, held?.Dirt ?? 0);
+            if (appearance != _held) { gpu.InvokeVoid("equip",HeldModel(held)); _held=appearance; }
             _frame=frame;
             _start=interval.Start;
         }

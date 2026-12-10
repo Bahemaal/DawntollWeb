@@ -77,6 +77,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
   const lens = gl.getUniformLocation(program, 'lens');
   const skyRotation = gl.getUniformLocation(skyProgram, 'rotation');
   const sky = gl.getUniformLocation(skyProgram, 'sky');
+  const streamTime = gl.getUniformLocation(program, 'streamTime');
   const surfaceSun = gl.getUniformLocation(program, 'sunlight');
   const skySun = gl.getUniformLocation(skyProgram, 'sunlight');
   const depthSun = gl.getUniformLocation(depthProgram, 'sunlight');
@@ -109,6 +110,8 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
   }
   gl.enable(gl.DEPTH_TEST);
   let previousTurn;
+  let anchors = [];
+  const labels = new Map();
   return {
     landscape(ground, indices, objects, rollingStock) {
       upload(terrain, ground, 13, gl.STATIC_DRAW);
@@ -125,6 +128,14 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       upload(localBody, body, instanceStride, gl.DYNAMIC_DRAW);
       upload(freight, cargo, instanceStride, gl.DYNAMIC_DRAW);
     },
+    markers(points) {
+      anchors = points;
+      for (let i=0; i<points.length; i+=7) {
+        const id=points[i];
+        if (!labels.get(id)?.isConnected)
+          labels.set(id,screen.querySelector('[data-crewmate="'+id+'"]'));
+      }
+    },
     poses(others, local) {
       upload(figures,others,instanceStride,gl.DYNAMIC_DRAW);
       upload(self,local,instanceStride,gl.DYNAMIC_DRAW);
@@ -138,6 +149,21 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       const ratio=Math.min(devicePixelRatio,preview ? 1 : 2);
       const width=Math.max(1,Math.round(canvas.clientWidth*ratio)),height=Math.max(1,Math.round(canvas.clientHeight*ratio));
       if(canvas.width!==width || canvas.height!==height) {canvas.width=width;canvas.height=height;}
+      for (let i=0; i<anchors.length; i+=7) {
+        const label=labels.get(anchors[i]);
+        if (!label) continue;
+        const px=anchors[i+1]+anchors[i+4]*blend-x, py=anchors[i+2]+anchors[i+5]*blend-y;
+        const pz=anchors[i+3]+anchors[i+6]*blend-z, forward=px*dx+pz*dz;
+        const depth=forward*cp+py*sp;
+        const nx=(px*dz-pz*dx)*1.6*height/(width*depth);
+        const ny=(py*cp-forward*sp)*1.6/depth;
+        const visible=depth>.15 && Math.abs(nx)<1 && Math.abs(ny)<1;
+        label.style.visibility=visible ? 'visible' : 'hidden';
+        if (visible) {
+          label.style.left=(50+50*nx)+'%';
+          label.style.top=(50-50*ny)+'%';
+        }
+      }
       shadows.begin();
       gl.useProgram(depthProgram);
       materials.bindDepth();
@@ -167,6 +193,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       environment.bind(program);
       gl.uniform3f(camera,x,y,z);
       gl.uniform4f(rotation,dx,dz,cp,sp);
+      gl.uniform1f(streamTime,time);
       gl.uniform3f(surfaceSun,sunX,sunY,sunZ);
       gl.uniform3f(nearWindow,shadowX,shadowY,radius);
       gl.uniform2f(hand,0,0);

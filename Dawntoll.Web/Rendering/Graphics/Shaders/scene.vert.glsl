@@ -19,6 +19,7 @@ out vec3 material;
 out vec3 modelPoint;
 out vec3 localShape;
 flat out int surface;
+flat out float coating;
 out vec3 terrainNormal;
 out vec3 shadowCoord;
 out vec2 nearCoord;
@@ -46,6 +47,7 @@ void main() {
     sprigUV=cardUV;
     organicNormal=dot(roundNormal,roundNormal)>.1 ? normalize(rotateModel(roundNormal/max(scale,vec3(.001)))) : vec3(0);
     surface=int(finish.x);
+    coating=fract(finish.x);
     modelPoint=vertex*scale;
     if(surface==SURFACE_Timber || surface==SURFACE_Cladding) {
         if(scale.y>max(scale.x,scale.z)) modelPoint=modelPoint.yxz;

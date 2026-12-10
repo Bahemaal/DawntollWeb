@@ -61,15 +61,15 @@ public sealed partial class ValleyRenderer
             }
             var old=interval.Start.Bodies is {} prior && body.Id<prior.Length ? prior[body.Id] : body;
             var begin=_instances.Count;
-            Figure(body.Actor,Vector3.Zero,Vector3.Zero,0,0,1,0,false,rig:new(old,body,interval.Blend));
-            if(body.Velocity==null && (ReferenceEquals(old,body) || interval.Blend>=1))
+            Figure(body.Actor,Vector3.Zero,Vector3.Zero,0,0,1,0,false,rig:new(old,body,interval.Blend),hit:body.Actor<0 ? HitStrength(interval.Tick,body.Born) : 0);
+            if(body.Velocity==null && interval.Tick-body.Born>=4 && (ReferenceEquals(old,body) || interval.Blend>=1))
                 _sleeping[body.Id]=(body,_instances.GetRange(begin,_instances.Count-begin).ToArray());
         }
         foreach(var w in interval.End.Walkers)
         {
             if(w.Health==0) continue;
             var old=Array.Find(interval.Start.Walkers,x=>x.Id==w.Id) ?? w;
-            Figure(~w.Id,Position(old.Position),Position(w.Position),old.Heading,w.Heading,interval.Blend,dt,false);
+            Figure(~w.Id,Position(old.Position),Position(w.Position),old.Heading,w.Heading,interval.Blend,dt,false,hit:HitStrength(interval.Tick,w.HitTick),push:new(w.PushX,0,w.PushZ));
         }
         void Player(PlayerState p)
         {
@@ -86,7 +86,10 @@ public sealed partial class ValleyRenderer
         gpu.InvokeVoid("poses",others,InstanceBytes());
     }
 
-    private void Figure(int key,Vector3 from,Vector3 to,int before,int after,float blend,float dt,bool airborne,bool carrying=false,FallenRig? rig=null)
+    private static float HitStrength(float tick, int hit) =>
+        hit > 0 ? Math.Clamp(1 - Math.Max(0,tick-hit)/3.2f,0,1) : 0;
+
+    private void Figure(int key,Vector3 from,Vector3 to,int before,int after,float blend,float dt,bool airborne,bool carrying=false,FallenRig? rig=null,float hit=0,Vector3 push=default)
     {
         var infected=key<0;
         var variant=unchecked((uint)(_costumeSeed*31+key*137));
@@ -115,6 +118,7 @@ public sealed partial class ValleyRenderer
         var height=FallenBody.Stature(key,_costumeSeed);
         var hips=new Vector3(wave*weight*.045f,.84f-Math.Abs(wave)*weight*.036f-limp*.068f,0);
         var shoulder=hips+new Vector3(infected ? badSide*.061f : 0,.52f,infected ? .185f : .012f);
+        if (push.LengthSquared()>0) shoulder+=Rotate(Vector3.Normalize(push),-yaw)*(.14f*hit);
         var head=shoulder+new Vector3(infected ? badSide*.035f : 0,infected ? .214f : .24f,infected ? .135f : .018f);
         var coat=infected ? Jackets[style] : new Vector3(.26f,.39f,.48f);
         var pants=Vector3.Lerp(Iron,coat,.24f);
@@ -130,7 +134,7 @@ public sealed partial class ValleyRenderer
         void Form(Vector3 p,Vector3 size,Vector3 color,Surface material,float pitch=0,float roll=0,float taper=1)
         {
             var angles=rig?.Angles(pitch,roll) ?? new(yaw,pitch,roll);
-            Box(rig?.Position(p*height) ?? root+Rotate(p*height,yaw),size*height,color,angles.X,taper,roll:angles.Z,pitch:angles.Y,material:material);
+            Box(rig?.Position(p*height) ?? root+Rotate(p*height,yaw),size*height,color,angles.X,taper,roll:angles.Z,pitch:angles.Y,material:material,coating:hit>0 ? .5f+hit*.48f : 0);
         }
         void Bone(Vector3 a,Vector3 b,float width,float depth,Vector3 color,Surface material,float taper=1)
         {
