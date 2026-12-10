@@ -50,6 +50,7 @@ else
         ItemKind.Wrench => accusative ? "гаечный ключ" : "Гаечный ключ",
         ItemKind.WireBat => accusative ? "биту с проволокой" : "Бита с проволокой",
         ItemKind.WallSection => accusative ? "обломок стены" : "Обломок стены",
+        ItemKind.Candle => accusative ? "свечу" : "Свеча",
         _ => (item.Id%3,accusative) switch
         {
             (1,true) => "катушку", (1,false) => "Катушка",

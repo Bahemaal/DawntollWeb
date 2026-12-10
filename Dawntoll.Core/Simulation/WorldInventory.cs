@@ -1,7 +1,7 @@
 using Dawntoll.Core.World;
 namespace Dawntoll.Core.Simulation;
 
-public enum ItemKind { Part, Wrench, WireBat, WallSection }
+public enum ItemKind { Part, Wrench, WireBat, WallSection, Candle }
 public enum InteractionKind { None, Take, Repair, Store, Retrieve, Rebuild, Wash }
 
 public readonly record struct Interaction(InteractionKind Kind, Supply? Item = null);
@@ -11,14 +11,19 @@ public static class WorldInventory
     public const int MaxDirt = 15;
     public const int PartCount = 10;
     public const int RackItemCount = PartCount + 2;
-    public const int ItemCount = RackItemCount + 10;
+    public const int FirstCandle = RackItemCount + 10;
+    public const int ItemCount = FirstCandle + 10;
+
+    public static IEnumerable<Supply> Candles(ValleyMap map) =>
+        map.Shelters.Where(s => !s.IsRailcar).Select((s,i) =>
+            new Supply(FirstCandle+i,s.Center.Offset(85,65),true,ItemKind.Candle));
 
     public static Supply[] Stock(ValleyMap map, IEnumerable<Supply> parts)
     {
         var depot = map.Shelters.First(s => s.Kind == ShelterKind.Depot);
         return [..parts, new(10, new(260, 730), true, ItemKind.Wrench),
             new(11, depot.Center, true, ItemKind.WireBat),
-            ..map.Repairs.Select(r=>new Supply(r.Id,r.Fallen,true,ItemKind.WallSection))];
+            ..map.Repairs.Select(r=>new Supply(r.Id,r.Fallen,true,ItemKind.WallSection)), ..Candles(map)];
     }
 
     public static Supply? Held(Supply[] items, int player) =>
@@ -52,7 +57,7 @@ public static class WorldInventory
         }
         if (held is { Dirt: > 0 } && player.Lift == 0 && map.River.BankDistance(player.Position) <= 75)
             return new(InteractionKind.Wash, held);
-        if (held != null && held.Kind != ItemKind.WallSection && map.AtRack(player.Position)) return new(InteractionKind.Store, held);
+        if (held != null && held.Id < RackItemCount && map.AtRack(player.Position)) return new(InteractionKind.Store, held);
         if (held != null) return default;
         Supply? closest = null;
         var best = int.MaxValue;

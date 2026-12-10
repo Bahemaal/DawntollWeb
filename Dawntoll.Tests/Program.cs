@@ -477,6 +477,27 @@ Check("rail bends and damaged wall and roof bays reproduce from the world seed",
     }
 });
 
+Check("each house has a portable candle which survives a throw and checkpoint reload", () =>
+{
+    var game = new RailwayGame([1],23);
+    var frame = game.State;
+    var houses = game.Map.Shelters.Where(s=>!s.IsRailcar).ToArray();
+    var candles = frame.Supplies.Where(s=>s.Kind==ItemKind.Candle).ToArray();
+    Assert(houses.All(h=>candles.Count(c=>h.Bounds.Contains(c.Position))==1));
+    var save = new CrewCheckpoint(SignalCodec.Version,Guid.NewGuid(),true,1,1,false,1,true,[],frame);
+    var prior = save with { World=frame with { Supplies=frame.Supplies.Take(WorldInventory.FirstCandle).ToArray() } };
+    Assert(CrewLobby.Load(prior.ToJson())!.World!.Supplies.SequenceEqual(frame.Supplies));
+    var candle = candles[0];
+    var player = frame.Players[0] with { Position=candle.Position };
+    WorldInventory.Handle(game.Map,player,frame.Supplies);
+    Assert(WorldInventory.Held(frame.Supplies,player.Id)?.Id==candle.Id);
+    WorldInventory.Handle(game.Map,player,frame.Supplies);
+    Assert(frame.Supplies[candle.Id].Flight!=null);
+    var restored = CrewLobby.Load(save.ToJson())!.World!;
+    for (var i=0;i<30;i++) WorldInventory.Advance(game.Map,restored.Supplies);
+    Assert(restored.Supplies[candle.Id] is { Available:true, Carrier:0, Flight:null, Kind:ItemKind.Candle });
+});
+
 Check("old saves keep casualties, inventory and time while adding surviving wall sections", () =>
 {
     var game = new RailwayGame([1],17);
