@@ -4,7 +4,7 @@ namespace Dawntoll.Web.Rendering.Audio;
 
 internal sealed class WalkerFootsteps
 {
-    public const float Radius = 4;
+    public const float Radius = 8;
     private const double StepTailMilliseconds = 650;
     private readonly Step[] _nearest = new Step[2];
     private readonly Voice[] _voices = new Voice[2];

@@ -50,7 +50,7 @@ internal sealed class ValleySound(ValleyMap map,int localId)
 
     private void PlayWalkerFoot(WalkerFootsteps.Step step)
     {
-        var fade=Math.Clamp((WalkerFootsteps.Radius-step.Distance)/2,0,1);
+        var fade=Math.Clamp((WalkerFootsteps.Radius-step.Distance)/(WalkerFootsteps.Radius-2),0,1);
         PlayFoot(step.Position,step.Drag,.34f*fade*fade*(3-2*fade));
     }
 
@@ -131,7 +131,7 @@ internal sealed class ValleySound(ValleyMap map,int localId)
                 Cue(w.Health==0 ? "fall" : "growl",w.Position,.85f);
             }
             if(w.Health>0 && frame.Tick%83==(w.Id*31+(uint)frame.Seed%83)%83 &&
-                Vector2.DistanceSquared(new(w.Position.X*.01f,w.Position.Z*.01f),new(Listener.X,Listener.Z))<9)
+                Vector2.DistanceSquared(new(w.Position.X*.01f,w.Position.Z*.01f),new(Listener.X,Listener.Z))<6*6)
                 Cue("breath",w.Position,.3f,1.45f);
         }
         foreach(var item in frame.Supplies)

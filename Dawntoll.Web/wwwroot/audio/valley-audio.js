@@ -1,6 +1,7 @@
-import { ambientBuffer, soundBuffer } from './synthesis.js';
+import { riverBuffer, soundBuffer } from './synthesis.js';
 
-const audibleRadius=8;
+const actionRadius=16;
+const ambienceRadius=8;
 
 function position(node,x,y,z) {
   if(node.positionX) {
@@ -18,38 +19,32 @@ function mixer(ctx) {
   master.connect(limiter).connect(ctx.destination);
   const sounds=new Map(), voices=new Set();
   const ear=ctx.listener;
-  const air=ctx.createBiquadFilter();
-  air.type='lowpass';
-  air.frequency.value=9000;
-  air.connect(master);
   let eyeX=0,eyeY=0,eyeZ=0,lastTick=-1,lastJoint=0;
-  const panner=()=>{
+  const panner=radius=>{
     const pan=ctx.createPanner();
     pan.panningModel='equalpower';
     pan.distanceModel='linear';
     pan.refDistance=1;
-    pan.maxDistance=audibleRadius;
+    pan.maxDistance=radius;
     pan.rolloffFactor=1;
     return pan;
   };
-  function loop(kind,spatial) {
-    const source=ctx.createBufferSource(), gain=ctx.createGain();
-    gain.gain.value=0;
-    source.buffer=ambientBuffer(ctx,kind,kind==='water'?17281:9301);
-    source.loop=true;
-    source.connect(gain);
-    const pan=spatial?panner():null;
-    if(pan) { pan.rolloffFactor=0; gain.connect(pan).connect(air); }
-    else gain.connect(air);
-    source.start();
-    return {gain:gain.gain,pan};
-  }
-  const wind=loop('wind',false), river=loop('water',true);
-  function play(kind,x,y,z,level,seed) {
-    if(voices.size>=36 || Math.hypot(x-eyeX,y-eyeY,z-eyeZ)>=audibleRadius) return;
+  const river=ctx.createBufferSource(), riverGain=ctx.createGain(), riverPan=panner(ambienceRadius);
+  const riverFilter=ctx.createBiquadFilter();
+  riverFilter.type='lowpass';
+  riverFilter.frequency.value=9000;
+  riverGain.gain.value=0;
+  riverPan.rolloffFactor=0;
+  river.buffer=riverBuffer(ctx);
+  river.loop=true;
+  river.connect(riverGain).connect(riverPan).connect(riverFilter).connect(master);
+  river.start();
+
+  function play(kind,x,y,z,level,seed,radius=actionRadius) {
+    if(voices.size>=36 || Math.hypot(x-eyeX,y-eyeY,z-eyeZ)>=radius) return;
     const variant=(seed>>>0)%4, key=kind+variant;
     if(!sounds.has(key)) sounds.set(key,soundBuffer(ctx,kind,variant));
-    const source=ctx.createBufferSource(), gain=ctx.createGain(), pan=panner();
+    const source=ctx.createBufferSource(), gain=ctx.createGain(), pan=panner(radius);
     source.buffer=sounds.get(key);
     source.playbackRate.value=.95+((seed>>>3)%101)*.001;
     gain.gain.value=level;
@@ -77,17 +72,15 @@ function mixer(ctx) {
     ambience(x,z,inside,departed,tick,seed) {
       const time=ctx.currentTime;
       const distance=Math.hypot(x-eyeX,.18-eyeY,z-eyeZ);
-      const near=Math.max(0,1-distance/audibleRadius);
-      position(river.pan,x,.18,z);
-      air.frequency.setTargetAtTime(inside ? 1350 : 9000,time,.23);
-      river.gain.setTargetAtTime(.47*near*near*(3-2*near)*(inside ? .42 : 1),time,.16);
-      const gust=.66+.19*Math.sin(tick*.037+seed%59)+.15*Math.sin(tick*.079);
-      wind.gain.setTargetAtTime((inside ? .07 : .23)*gust,time,.42);
+      const near=Math.max(0,1-distance/ambienceRadius);
+      position(riverPan,x,.18,z);
+      riverFilter.frequency.setTargetAtTime(inside ? 1350 : 9000,time,.23);
+      riverGain.gain.setTargetAtTime(.47*near*near*(3-2*near)*(inside ? .42 : 1),time,.16);
       if(tick!==lastTick && lastTick>=0) {
-        if(!departed && (tick+(seed>>>0)%109)%109===0) play('metalHit',0,1,-5,.34,tick);
+        if(!departed && (tick+(seed>>>0)%109)%109===0) play('metalHit',0,1,-5,.34,tick,ambienceRadius);
         if(tick>880 && (tick+(seed>>>0)%71)%71===0) {
           const angle=seed%31+Math.floor(tick/71)*2.4;
-          play('bird',eyeX+Math.cos(angle)*5,eyeY+3,eyeZ+Math.sin(angle)*5,inside ? .14 : .28,tick);
+          play('bird',eyeX+Math.cos(angle)*5,eyeY+3,eyeZ+Math.sin(angle)*5,inside ? .14 : .28,tick,ambienceRadius);
         }
       }
       lastTick=tick;

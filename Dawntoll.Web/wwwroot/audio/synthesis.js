@@ -100,8 +100,8 @@ export function soundBuffer(context,kind,variant) {
   return buffer;
 }
 
-export function ambientBuffer(context,kind,seed) {
-  const random=randomStream(seed);
+export function riverBuffer(context) {
+  const random=randomStream(17281);
   const length=rate*4, overlap=rate>>2;
   const samples=new Float32Array(length+overlap);
   let low=0,mid=0,phase=0,frequency=0,bubble=0;
@@ -109,11 +109,9 @@ export function ambientBuffer(context,kind,seed) {
     const n=random()*2-1;
     low+=.022*(n-low);
     mid+=.27*(n-mid);
-    if(kind==='water') {
-      if(random()<.0018) { bubble=.13+.22*random(); frequency=380+1150*random(); phase=0; }
-      phase+=tau*frequency/rate; frequency*=1.00013; bubble*=.997;
-      samples[i]=.68*mid+.32*low+bubble*Math.sin(phase);
-    } else samples[i]=2.1*low+.13*mid;
+    if(random()<.0018) { bubble=.13+.22*random(); frequency=380+1150*random(); phase=0; }
+    phase+=tau*frequency/rate; frequency*=1.00013; bubble*=.997;
+    samples[i]=.68*mid+.32*low+bubble*Math.sin(phase);
   }
   const buffer=context.createBuffer(1,length,rate);
   const data=buffer.getChannelData(0);
