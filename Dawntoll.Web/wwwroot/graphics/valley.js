@@ -2,6 +2,7 @@ import { createShadowTarget } from './spatial/shadow-map.js';
 import { lampShadows } from './spatial/lamp-shadows.js';
 import { lampCasters } from './spatial/lamp-casters.js';
 import { writeHandPose } from './spatial/hand-pose.js';
+import { valleyAudio } from '../audio/valley-audio.js';
 import { bakeTile } from './materials/procedural-texture.js';
 import { cameraPlanes, lightPlanes, terrainBatches } from './spatial/terrain.js';
 import { frameBudget } from './spatial/frame-budget.js';
@@ -9,7 +10,7 @@ import { touchControls } from './touch.js';
 import { materialDevice } from './materials/device.js';
 import { environmentDevice } from './materials/environment.js';
 
-function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, vertices, skyVertex, skyFragment, shadowVertex, shadowFragment, bodyVertices, bodyIndices, distantIndices, tileSource, starsSource) {
+function createPipeline(canvas, screen, preview, sound, vertexSource, fragmentSource, vertices, skyVertex, skyFragment, shadowVertex, shadowFragment, bodyVertices, bodyIndices, distantIndices, tileSource, starsSource) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, preserveDrawingBuffer: preview });
   if (!gl) throw Error('Для сцены требуется WebGL 2.');
   function compile(vertex, fragment) {
@@ -198,6 +199,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
     },
     draw(x,y,z,dx,dz,cp,sp,blend,dawn,time,seed,turn,departure,lightX,lightY,lightZ,swing,shadowX,shadowY,radius,
          solarX,solarY,solarZ,moonX,moonY,moonZ,daylight,gold,sunPower,moonPower) {
+      sound?.listen(x,y,z,dx,dz,cp,sp,departure);
       function setSky([sun,moon,phase]) {
         gl.uniform3f(sun,solarX,solarY,solarZ);
         gl.uniform3f(moon,moonX,moonY,moonZ);
@@ -405,15 +407,19 @@ function controls(canvas, screen, toggle, receiver) {
 }
 
 export function createDevice(canvas, screen, toggle, receiver, ...shaders) {
-  const gpu = createPipeline(canvas,screen,false,...shaders);
-  const input = controls(canvas,screen,toggle,receiver);
-  return {...gpu, input: input.input, dispose() { input.dispose(); gpu.dispose(); }};
+  const sound=valleyAudio(screen);
+  try {
+    const gpu = createPipeline(canvas,screen,false,sound,...shaders);
+    const input = controls(canvas,screen,toggle,receiver);
+    return {...gpu, ambience:sound.ambience, playSounds:sound.playSounds, input:input.input,
+      dispose() { sound.dispose(); input.dispose(); gpu.dispose(); }};
+  } catch(error) { sound.dispose(); throw error; }
 }
 
 export function createFlyover(canvas, still, receiver, ...shaders) {
   canvas.hidden = false;
   still.hidden = true;
-  const gpu = createPipeline(canvas,null,true,...shaders);
+  const gpu = createPipeline(canvas,null,true,null,...shaders);
   let frame, last = -Infinity;
   const render = now => {
     frame = requestAnimationFrame(render);

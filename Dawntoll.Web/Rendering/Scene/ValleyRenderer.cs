@@ -3,6 +3,7 @@ using Dawntoll.Core.World;
 using Dawntoll.Core.World.Actors;
 using Dawntoll.Web.Rendering.Graphics;
 using Dawntoll.Web.Rendering.Scene.Lighting;
+using Dawntoll.Web.Rendering.Audio;
 using System.Numerics;
 using Microsoft.JSInterop;
 
@@ -31,6 +32,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
     private WorldFrame? _frame;
     private WorldFrame? _start;
     private readonly ValleyPlayback _playback = new();
+    private readonly ValleySound? _sound = localId==0 ? null : new(map);
     private (int? Id, int Dirt) _held;
     private double _departureTime;
     private float _departure;
@@ -140,6 +142,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
     private void Draw(IJSInProcessObjectReference gpu, RenderInterval interval, double now, Vector3 eye, float yaw, float pitch, float departure, float swing)
     {
         Animate(gpu,interval,now,eye);
+        _sound?.Update(gpu,interval.End,eye);
         var dawn=Math.Min(1,interval.Tick/RailwayGame.SunriseTick);
         var light=ValleyLight.At(dawn);
         var shadowDirection=light.ShadowDirection;

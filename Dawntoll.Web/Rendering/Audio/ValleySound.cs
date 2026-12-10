@@ -1,0 +1,142 @@
+using System.Numerics;
+using Dawntoll.Core.Simulation;
+using Dawntoll.Core.World;
+using Microsoft.JSInterop;
+
+namespace Dawntoll.Web.Rendering.Audio;
+
+internal sealed class ValleySound(ValleyMap map)
+{
+    private WorldFrame? _previous;
+    private Vector3 _eye;
+    private readonly List<string> _sounds=[];
+    private readonly List<float> _positions=[];
+
+    private void Cue(string sound,GroundPoint p,float gain=1,float height=.12f)
+    {
+        var at=new Vector3(p.X*.01f,(float)map.WalkingHeight(p)*.01f+height,p.Z*.01f);
+        if(Vector3.DistanceSquared(at,_eye)>42*42) return;
+        _sounds.Add(sound);
+        _positions.AddRange([at.X,at.Y,at.Z,gain]);
+    }
+
+    private string Surface(GroundPoint p)
+    {
+        foreach(var site in map.Shelters)
+        {
+            if(site.Bounds.Contains(p)) return "board";
+            if(site.IsRailcar && p.X>=site.Bounds.Right && p.X<site.Bounds.Right+95 && Math.Abs(p.Z-site.Center.Z)<=75) return "board";
+        }
+        if(map.River.BankDistance(p)<0) return "splash";
+        var rail=map.Track.SupportHeight(p);
+        if(rail>13) return "steel";
+        if(rail>10) return "board";
+        return double.IsFinite(rail) ? "gravel" : "grass";
+    }
+
+    public void Foot(Vector3 at,bool drag,float weight)
+    {
+        var p=new GroundPoint((int)(at.X*100),(int)(at.Z*100));
+        if(Vector3.DistanceSquared(at,_eye)>24*24) return;
+        Cue(Surface(p),p,weight);
+        if(drag) Cue("scuff",p,.55f*weight);
+    }
+
+    private void Swing(PlayerState player,WorldFrame frame)
+    {
+        var bat=WorldInventory.Held(frame.Supplies,player.Id)?.Kind==ItemKind.WireBat;
+        Cue(bat ? "batSwing" : "swing",player.Position,1,1);
+        var reach=bat ? 230 : 170;
+        if(frame.Walkers.Any(w=>w.HitTick==player.LastSwingTick && player.Position.DistanceSquared(w.Position)<(reach+60)*(reach+60))) return;
+        var yaw=player.Heading*Math.PI/180;
+        var dx=Math.Sin(yaw);
+        var dz=Math.Cos(yaw);
+        for(var distance=12;distance<=reach;distance+=12)
+        {
+            var point=player.Position.Offset(dx*distance,dz*distance);
+            if(map.CanStand(point,4)) continue;
+            var railcar=Array.Exists(map.Shelters,s=>s.IsRailcar && s.Bounds.Contains(point,4));
+            Cue(railcar ? "metalHit" : "woodHit",point,.83f,1);
+            return;
+        }
+    }
+
+    private GroundPoint WaterNear(GroundPoint p)
+    {
+        if(map.River.BankDistance(p)<=0) return p;
+        var best=new GroundPoint((int)map.River.Center(p.Z),p.Z);
+        var distance=p.DistanceSquared(best);
+        for(var z=Math.Max(-ValleyMap.Limit,p.Z-2000);z<=Math.Min(ValleyMap.Limit,p.Z+2000);z+=100)
+        {
+            var center=map.River.Center(z);
+            var width=map.River.Width(z);
+            var sample=new GroundPoint((int)Math.Clamp((double)p.X,center-width,center+width),z);
+            var d=p.DistanceSquared(sample);
+            if(d<distance) { best=sample; distance=d; }
+        }
+        return best;
+    }
+
+    public void Update(IJSInProcessObjectReference device,WorldFrame frame,Vector3 eye)
+    {
+        _eye=eye;
+        var old=_previous;
+        if(old?.Tick!=frame.Tick)
+        {
+            var p=new GroundPoint((int)(eye.X*100),(int)(eye.Z*100));
+            var water=WaterNear(p);
+            var sheltered=map.Shelters.Any(s=>s.HasRoof(p));
+            device.InvokeVoid("ambience",water.X*.01f,water.Z*.01f,sheltered,frame.Departed,frame.Tick,frame.Seed);
+            if(old!=null && frame.Tick>old.Tick && frame.Tick-old.Tick<=6)
+                Changes(old,frame);
+            _previous=frame;
+        }
+        if(_sounds.Count==0) return;
+        device.InvokeVoid("playSounds",_sounds.ToArray(),_positions.ToArray(),frame.Tick);
+        _sounds.Clear();
+        _positions.Clear();
+    }
+
+    private void Changes(WorldFrame old,WorldFrame frame)
+    {
+        foreach(var p in frame.Players)
+        {
+            var prior=Array.Find(old.Players,a=>a.Id==p.Id);
+            if(prior==null) continue;
+            if(p.LastSwingTick>old.Tick) Swing(p,frame);
+            if(p.Health<prior.Health) Cue("hurt",p.Position,1,1.3f);
+            if(p.Health==0 && prior.Health>0) Cue("fall",p.Position);
+            if(p.Health>0 && prior.Health==0) Cue("breath",p.Position,.9f,1.4f);
+            if(prior.Lift>0 && p.Lift==0 && p.Health>0) Cue(Surface(p.Position),p.Position,1.38f);
+            if(prior.Lift==0 && p.Lift>0) Cue("scuff",p.Position,.65f);
+        }
+        foreach(var w in frame.Walkers)
+        {
+            if(w.HitTick>old.Tick)
+            {
+                Cue("impact",w.Position,1,1.1f);
+                Cue(w.Health==0 ? "fall" : "growl",w.Position,.85f);
+            }
+            if(w.Health>0 && frame.Tick%83==(w.Id*31+(uint)frame.Seed%83)%83 &&
+                Math.Abs(w.Position.X*.01f-_eye.X)<12 && Math.Abs(w.Position.Z*.01f-_eye.Z)<12)
+                Cue("breath",w.Position,.64f,1.45f);
+        }
+        foreach(var item in frame.Supplies)
+        {
+            var prior=(uint)item.Id<(uint)old.Supplies.Length && old.Supplies[item.Id].Id==item.Id
+                ? old.Supplies[item.Id] : Array.Find(old.Supplies,s=>s.Id==item.Id);
+            if(prior==null || prior==item) continue;
+            if(item.Carrier!=0 && prior.Carrier!=item.Carrier) Cue("take",prior.Position,.75f);
+            if(item.Flight!=null && prior.Flight==null) Cue("toss",item.Position,.8f,1);
+            if(item.Flight==null && prior.Flight!=null && item.Available)
+                Cue(map.River.BankDistance(item.Position)<0 ? "splash" : item.Kind switch {
+                    ItemKind.WallSection or ItemKind.WireBat => "woodHit",ItemKind.Candle => "clink",_ => "metalHit" },item.Position);
+            if(item.Stowed && !prior.Stowed) Cue("clink",item.Position);
+            if(item.FittedAt>old.Tick) Cue("woodHit",map.Repairs[item.Id-WorldInventory.RackItemCount].Socket);
+            if(item.Dirt<prior.Dirt && item.Carrier!=0 && Array.Find(frame.Players,p=>p.Id==item.Carrier) is {} owner)
+                Cue("wash",owner.Position);
+        }
+        if(frame.Repaired>old.Repaired) Cue("repair",RailwayGame.Train,1,1);
+        if(frame.Departed && !old.Departed) Cue("whistle",RailwayGame.Train,1,2.4f);
+    }
+}

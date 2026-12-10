@@ -94,7 +94,10 @@ public sealed partial class ValleyRenderer
         var cycle=infected ? 1.03f+style*.055f : 1.8f;
         if(moving)
         {
-            gait.Phase=(gait.Phase+distance/cycle)%1;
+            var nextPhase=gait.Phase+distance/cycle;
+            if((int)(nextPhase*2)!=(int)(gait.Phase*2))
+                _sound?.Foot(root,infected && nextPhase%1<.5f,infected ? .63f : 1f);
+            gait.Phase=nextPhase%1;
             gait.Direction=advance/distance;
         }
         gait.Weight=float.Lerp(gait.Weight,moving ? 1f : 0f,1-MathF.Exp(-dt*12));

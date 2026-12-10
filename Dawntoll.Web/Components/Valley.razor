@@ -10,7 +10,7 @@
         ? WorldInventory.Nearby(game.Map,local,game.State.Supplies,game.State.Repaired) : default;
 }
 <section class="game panel" aria-label="Горная долина">
-    <div class="panel-title"><h3>Горный перегон</h3></div>
+    <div class="panel-title"><h3>Горный перегон</h3><label><input type="checkbox" data-game-sound checked /> Звук</label></div>
     <div class="game-screen" @ref="_screen">
     <canvas tabindex="0" @ref="_canvas" aria-label="Игровая сцена. Нажмите для управления"></canvas>
     <material-switch hidden></material-switch>
