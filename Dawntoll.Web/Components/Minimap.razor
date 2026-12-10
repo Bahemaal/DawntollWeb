@@ -1,12 +1,14 @@
 @using System.Text
 <svg class="minimap" viewBox="-64 -64 128 128" role="img" aria-label="Миникарта. Вы в центре, красные точки обозначают врагов, бирюзовые треугольники союзников, охристые ромбы предметы">
-    <defs><clipPath id="radar-rim"><circle r="60" /></clipPath></defs>
+    <defs><clipPath id="radar-rim"><circle r="57" /></clipPath></defs>
     <circle class="radar-base" r="62" />
     <g clip-path="url(#radar-rim)">
         <g class="radar-bearing">
             <g transform="scale(.024) translate(@(-Center.X) @Center.Z)">
-                <path class="radar-contours" d="@_contours" />
+                <path class="radar-foothills" d="@_foothills" />
+                <path class="radar-heights" d="@_heights" />
                 <path class="radar-river" d="@_river" />
+                <path class="radar-ballast" d="@_track" />
                 <path class="radar-track" d="@_track" />
                 @foreach (var site in Map.Shelters)
                 {
@@ -29,10 +31,13 @@
                 var mark=Marker(member.Position);
                 <path class="radar-friend" d="M0 -3.4 L3 2.6 L-3 2.6 Z" transform="translate(@mark.X @mark.Y) rotate(@member.Heading)" />
             }
-            <path class="radar-north" d="M-2 -54 L0 -59 L2 -54 Z" />
         </g>
-        <path class="radar-cone" d="M0 0 L-13 -21 Q0 -27 13 -21 Z" />
         <path class="radar-player" d="M0 -6 L4 4 L0 2 L-4 4 Z" />
+    </g>
+    <g class="radar-bearing" aria-hidden="true">
+        <g transform="translate(0 -59)"><g class="radar-compass">
+            <circle r="5" /><path d="M-2 2.7v-5.4l4 5.4v-5.4" />
+        </g></g>
     </g>
 </svg>
 
@@ -43,7 +48,8 @@
     private const double MapScale = .024;
     private GroundPoint Center => Frame.Players.First(p => p.Id == LocalId).Position;
     private ValleyMap? _previous;
-    private string _contours = "";
+    private string _foothills = "";
+    private string _heights = "";
 
     private string _river = "";
     private string _track = "";
@@ -65,42 +71,43 @@
             path.Append(z==-ValleyMap.Limit ? 'M' : 'L').Append((int)Math.Round(Map.Track.Center(z))).Append(' ').Append(-z);
         _track=path.ToString();
         path.Clear();
-        for(var z=-ValleyMap.Limit;z<=ValleyMap.Limit;z+=100)
-            path.Append(z==-ValleyMap.Limit ? 'M' : 'L').Append((int)Math.Round(Map.River.Center(z))).Append(' ').Append(-z);
-        _river=path.ToString();
-        path.Clear();
-        const int stride = 2;
-        for (var z = 0; z < ValleyMap.Cells; z += stride)
-        for (var x = 0; x < ValleyMap.Cells; x += stride)
-        {
-            var a = (x,z,Map.Corner(x,z));
-            var b = (x+stride,z,Map.Corner(x+stride,z));
-            var c = (x,z+stride,Map.Corner(x,z+stride));
-            var d = (x+stride,z+stride,Map.Corner(x+stride,z+stride));
-            Isolines(path,a,b,c);
-            Isolines(path,b,d,c);
-        }
-        _contours = path.ToString();
+        for(var z=-ValleyMap.Limit;z<=ValleyMap.Limit;z+=ValleyMap.Cell)
+            path.Append(z==-ValleyMap.Limit ? 'M' : 'L').Append((int)Math.Round(Map.River.Center(z)-Map.River.Width(z))).Append(' ').Append(-z);
+        for(var z=ValleyMap.Limit;z>=-ValleyMap.Limit;z-=ValleyMap.Cell)
+            path.Append('L').Append((int)Math.Round(Map.River.Center(z)+Map.River.Width(z))).Append(' ').Append(-z);
+        _river=path.Append('Z').ToString();
+        _foothills=Slopes(140);
+        _heights=Slopes(620);
     }
 
-    private static void Isolines(StringBuilder path, (int X,int Z,int H) a, (int X,int Z,int H) b, (int X,int Z,int H) c)
+    private string Slopes(int elevation)
     {
-        const int interval = 350;
-        var lowest = Math.Min(a.H, Math.Min(b.H,c.H));
-        var highest = Math.Max(a.H, Math.Max(b.H,c.H));
-        for (var level = (lowest / interval + 1) * interval; level <= highest; level += interval)
+        var path = new StringBuilder();
+        for (var side = -1; side <= 1; side += 2)
         {
-            var first = true;
-            void Edge((int X,int Z,int H) p, (int X,int Z,int H) q)
+            var edge = side * ValleyMap.Limit;
+            path.Append('M').Append(edge).Append(' ').Append(ValleyMap.Limit);
+            for (var row = 0; row <= ValleyMap.Cells; row++)
             {
-                if ((p.H < level) == (q.H < level)) return;
-                var fraction = (level-p.H)/(double)(q.H-p.H);
-                var x = (int)Math.Round((p.X+(q.X-p.X)*fraction)*ValleyMap.Cell)-ValleyMap.Limit;
-                var z = (int)Math.Round((p.Z+(q.Z-p.Z)*fraction)*ValleyMap.Cell)-ValleyMap.Limit;
-                path.Append(first ? 'M' : 'L').Append(x).Append(' ').Append(-z);
-                first = false;
+                var z = row * ValleyMap.Cell - ValleyMap.Limit;
+                var cell = (int)Math.Round((Map.Track.Center(z) + ValleyMap.Limit) / ValleyMap.Cell);
+                var x = edge;
+                while (cell + side >= 0 && cell + side <= ValleyMap.Cells)
+                {
+                    var low = Map.Corner(cell,row);
+                    var high = Map.Corner(cell+side,row);
+                    if (low < elevation && high >= elevation)
+                    {
+                        var fraction = (elevation-low)/(double)(high-low);
+                        x = (int)Math.Round((cell + side*fraction)*ValleyMap.Cell) - ValleyMap.Limit;
+                        break;
+                    }
+                    cell += side;
+                }
+                path.Append('L').Append(x).Append(' ').Append(-z);
             }
-            Edge(a,b); Edge(b,c); Edge(c,a);
+            path.Append('L').Append(edge).Append(' ').Append(-ValleyMap.Limit).Append('Z');
         }
+        return path.ToString();
     }
 }

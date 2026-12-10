@@ -5,20 +5,25 @@
   --hud-ink: #fff4dc;
   --hud-line: #b7bfaa;
   --hud-empty: #586661;
-  --hud-health: #e8ad77;
+  --hud-health: #ca322e;
+  --hud-outline: #15110d;
+  --hud-paper: #fff7da;
+  --hud-slot: #e8cd8880;
+  --hud-spent: #552925;
   --damage-edge: #ac1c16c2;
   --death-veil: rgb(10 13 16 / 58%);
-  --map-ground: #32423c;
-  --map-contour: #647568;
-  --map-river: #608f95;
-  --map-track: #8c9383;
-  --map-house: #b6bca7;
-  --map-train: #e7ad72;
-  --map-player: #fff6cf;
-  --map-cone: #fff1bc40;
-  --map-enemy: #ff7464;
-  --map-item: #edb95f;
-  --map-friend: #97d8d1;
+  --map-ground: #799666;
+  --map-foothills: #9d9164;
+  --map-heights: #bbaa7f;
+  --map-river: #80b8b2;
+  --map-ballast: #c1ae84;
+  --map-track: #514a3e;
+  --map-house: #f0dfb8;
+  --map-train: #f4ba74;
+  --map-player: #fffaf0;
+  --map-enemy: #f25948;
+  --map-item: #ffce63;
+  --map-friend: #7edbd1;
   --latency-fair: #805100;
   --ink: #243831;
   --muted: #66716a;
@@ -108,7 +113,7 @@ h1 em { font-style: normal; color: var(--accent); }
 .landscape canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .landscape canvas[hidden] { display: none; }
 material-switch { position: absolute; z-index: 1; inset: .65rem .65rem auto auto; }
-.game-screen material-switch { inset-inline-end: 3.4rem; }
+.game-screen material-switch { inset: var(--tool-top) auto auto calc(var(--tool-left) + 2.4rem); }
 material-switch label { display: flex; align-items: center; gap: .45rem; min-height: 2rem; margin: 0; padding: .35rem .65rem; border: 1px solid var(--line); border-radius: 3px; background: var(--surface); color: var(--ink); cursor: pointer; font-size: .75rem; }
 material-switch input { accent-color: var(--ink); margin: 0; }
 .landscape-caption { position: absolute; inset-block-end: 4%; inset-inline: 4%; display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .75rem; font-size: .625rem; font-weight: 600; color: var(--caption); }
@@ -219,63 +224,81 @@ footer p { letter-spacing: 0; font-size: .75rem; margin: 0; }
 .latency[data-quality=good] { color: var(--success-ink); }
 .latency[data-quality=fair] { color: var(--latency-fair); }
 .latency[data-quality=poor] { color: var(--error-ink); }
-.screen-toggle { display: grid; place-items: center; min-width: 2rem; min-height: 2rem; inset-inline-end: .65rem; background: var(--surface); font-size: .75rem; padding: .35rem .5rem; }
+.screen-toggle { display: grid; place-items: center; min-width: 2rem; min-height: 2rem; inset: var(--tool-top) auto auto var(--tool-left); background: var(--surface); font-size: .75rem; padding: .35rem .5rem; }
 .game-screen:fullscreen :is(.screen-toggle, material-switch) { display: none; }
-.game-screen { isolation: isolate; overflow: hidden; --radar-size: clamp(8.25rem, 21vmin, 14.25rem); }
-.field-hud, .interaction-prompt, .game-screen .scoreboard { color: var(--hud-ink); background: var(--hud-surface); border: 1px solid var(--hud-empty); border-radius: .4rem; }
-.field-hud { max-inline-size: calc(100% - 3.8rem); position: absolute; inset: .65rem auto auto .65rem; padding: .6rem .72rem; font-size: .75rem; pointer-events: none; }
-.field-status { display: grid; grid-template-columns: repeat(2, minmax(0,auto)); gap: .36rem .9rem; }
-.field-status > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .4rem; }
-.field-status span { color: var(--hud-line); }
-.field-status strong { font-variant-numeric: tabular-nums; }
-.field-status .health-hud { position: relative; padding-bottom: .3rem; }
-.health-meter { position: absolute; inset: auto 0 0; display: flex; gap: 2px; }
-.health-meter i { flex: 1; height: 2px; background: var(--hud-empty); }
+.game-screen {
+  isolation: isolate; overflow: hidden; container-type: inline-size;
+  --tool-top: max(.55rem, env(safe-area-inset-top));
+  --tool-left: max(.55rem, env(safe-area-inset-left));
+  --radar-size: clamp(5.5rem, min(15cqw, 26vmin), 16.8rem);
+  --stick-size: clamp(5.25rem, 19vmin, 7rem);
+  --bottom-gap: max(4%, .6rem, env(safe-area-inset-bottom));
+}
+.interaction-prompt, .game-screen .scoreboard { color: var(--hud-ink); background: var(--hud-surface); border: 1px solid var(--hud-empty); border-radius: .4rem; }
+.field-hud {
+  position: absolute; inset: max(4%, .65rem, env(safe-area-inset-top)) max(2%, .65rem, env(safe-area-inset-right)) auto auto;
+  display: grid; grid-template-columns: auto auto; align-items: start; gap: .22em .72em;
+  color: var(--hud-paper); font-size: clamp(.65rem, 1.15cqw, 1.08rem); line-height: 1.1; text-align: right;
+  font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none;
+  paint-order: stroke fill; -webkit-text-stroke: .18em var(--hud-outline);
+}
+.field-status { display: grid; justify-items: end; gap: .16em; }
+.dawn-clock { display: grid; gap: .08em; }
+.dawn-clock strong { font-size: 2em; font-weight: 800; letter-spacing: -.025em; line-height: .96; }
+.health-meter { display: flex; inline-size: 6.3em; block-size: .75em; margin: .14em 0; gap: 1px; border: max(2px, .15em) solid var(--hud-outline); background: var(--hud-outline); }
+.health-meter i { flex: 1; background: var(--hud-spent); }
 .health-meter i.filled { background: var(--hud-health); }
-.dawn-clock strong { color: var(--hud-health); }
-.equipped { display: flex; align-items: center; gap: .35rem; margin-top: .45rem; border-top: 1px solid var(--hud-empty); padding-top: .35rem; }
-.equipped span { margin-right: auto; }
+.item-slot { width: clamp(3rem, 7.3cqw, 8.5rem); aspect-ratio: 1.1; border: clamp(3px,.3cqw,6px) solid var(--hud-outline); border-radius: .42em; background: var(--hud-slot); display: grid; place-items: center; }
+.held-icon { width: 96%; height: 96%; overflow: visible; }
+.equipped { grid-column: 1 / -1; display: grid; gap: .12em; }
+.equipped .throw-key { font-size: .85em; }
 .game-screen kbd { border: 1px solid var(--hud-line); padding: .05rem .3rem; border-radius: .2rem; font: inherit; font-weight: 700; }
-.interaction-prompt { --map-clearance: calc(var(--radar-size) + 1rem); position: absolute; inset-block-end: clamp(2.875rem, 6.5%, 4.5rem); inset-inline: clamp(.5rem, 100% - 44rem, var(--map-clearance)) var(--map-clearance); margin-inline: auto; inline-size: fit-content; padding: .84rem min(3vw, 1.3rem); border-radius: .65rem; font-size: 1.7rem; line-height: 1.15; text-align: center; overflow-wrap: anywhere; pointer-events: none; }
+.interaction-prompt { --map-clearance: calc(var(--radar-size) + 1rem); position: absolute; inset-block-end: clamp(2.875rem, 6.5%, 4.5rem); inset-inline: var(--map-clearance) clamp(.5rem, 100% - 44rem, var(--map-clearance)); margin-inline: auto; inline-size: fit-content; padding: .84rem min(3vw, 1.3rem); border-radius: .65rem; font-size: 1.7rem; line-height: 1.15; text-align: center; overflow-wrap: anywhere; pointer-events: none; }
 .interaction-prompt kbd { padding: .1rem .6rem; border-radius: .4rem; }
 .death-screen { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: .4rem; background: var(--death-veil); color: var(--hud-ink); pointer-events: none; }
 .death-screen strong { font-size: clamp(5rem, 16vmin, 12rem); line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; }
 .interaction-prompt .repair-hint { font-size: clamp(1rem, 2.5vw, 1.25rem); }
 .interaction-prompt div + .repair-hint { margin-block-start: .4rem; }
-.game-screen .scoreboard { inset: auto auto .65rem .65rem; padding: .35rem .55rem; pointer-events: auto; }
+.game-screen .scoreboard { inset: calc(var(--tool-top) + 2.5rem) auto auto var(--tool-left); padding: .35rem .55rem; pointer-events: auto; }
+.game-screen:fullscreen .scoreboard { inset-block-start: var(--tool-top); }
 .game-screen .scoreboard summary { cursor: pointer; }
 .damage-flash { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 26%, var(--damage-edge) 100%); animation: damage-fade .6s ease-out both; }
 @keyframes damage-fade { from { opacity: 1; } to { opacity: 0; } }
-.minimap { position: absolute; inset: auto .65rem .65rem auto; inline-size: var(--radar-size); pointer-events: none; }
+.minimap { position: absolute; inset: auto auto var(--bottom-gap) max(4%, .65rem, env(safe-area-inset-left)); inline-size: var(--radar-size); pointer-events: none; }
 .touch-controls, .touch-instructions { display: none; }
 .game-screen[data-touch] canvas, .touch-controls { touch-action: none; }
 .game-screen[data-touch] .touch-controls:not([hidden]) { display: flex; position: absolute; inset: auto max(.65rem, env(safe-area-inset-right)) max(.65rem, env(safe-area-inset-bottom)) max(.65rem, env(safe-area-inset-left)); align-items: flex-end; justify-content: space-between; pointer-events: none; user-select: none; }
 .walk-stick, .touch-actions button { pointer-events: auto; color: var(--hud-ink); background: var(--hud-surface); border: 1px solid var(--hud-line); }
-.walk-stick { inline-size: clamp(5.25rem, 19vmin, 7rem); aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; }
+.walk-stick { inline-size: var(--stick-size); aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; }
 .walk-stick span { inline-size: 41%; aspect-ratio: 1; border-radius: 50%; background: var(--hud-line); pointer-events: none; }
 .touch-actions { display: grid; gap: .35rem; }
 .touch-actions button { border-radius: .75rem; min-block-size: 2.75rem; padding: .4rem .8rem; font-weight: 700; }
 .touch-actions button:active { background: var(--hud-empty); }
-.game-screen[data-touch] .minimap { inset: 3.2rem .65rem auto auto; inline-size: clamp(3.75rem, 14vmin, 6rem); }
-.game-screen[data-touch] .scoreboard { inset: auto auto 7.9rem .65rem; }
-.game-screen[data-touch] .interaction-prompt { inset-inline: .5rem; inset-block-end: 7rem; font-size: clamp(1rem, 3vmin, 1.5rem); padding: .45rem .7rem; }
+.game-screen[data-touch] .minimap { inset-inline-start: var(--tool-left); inset-block-end: calc(max(.65rem, env(safe-area-inset-bottom)) + var(--stick-size) + .4rem); inline-size: clamp(3.75rem, 15vmin, 6.5rem); }
+.game-screen[data-touch] .interaction-prompt { inset-inline: clamp(4.5rem, 17vmin, 7.5rem) .5rem; inset-block-end: 7rem; font-size: clamp(.95rem, 3vmin, 1.5rem); padding: .45rem .7rem; }
+.game-screen[data-touch] .throw-key { display: none; }
 .game-screen[data-touch] kbd, .game:has([data-touch]) > .instructions { display: none; }
 .game:has([data-touch]) > .touch-instructions { display: block; font-size: .875rem; color: var(--muted); }
-.radar-base { fill: var(--map-ground); stroke: var(--hud-line); stroke-width: 1.4; }
+.radar-base { fill: var(--map-ground); stroke: var(--hud-outline); stroke-width: 5; }
 .radar-bearing { transform: rotate(var(--map-turn, 0rad)); }
-.radar-contours { fill: none; stroke: var(--map-contour); stroke-width: 30; }
+.radar-foothills { fill: var(--map-foothills); }
+.radar-heights { fill: var(--map-heights); }
 .crew-marker { position: absolute; visibility: hidden; pointer-events: none; transform: translate(-50%, -100%); background: var(--hud-surface); color: var(--hud-ink); padding: .18rem .42rem .28rem; border-radius: .24rem; text-align: center; font-size: .75rem; }
 .crew-marker span { display: flex; gap: 2px; margin-block-start: 2px; }
 .crew-marker i { flex: 1; height: 3px; background: var(--hud-empty); }
 .crew-marker i.filled { background: var(--map-friend); }
-.radar-river { fill: none; stroke: var(--map-river); stroke-width: 470; }
+.radar-river { fill: var(--map-river); }
+.radar-ballast { fill: none; stroke: var(--map-ballast); stroke-width: 295; }
 .radar-track { fill: none; stroke: var(--map-track); stroke-width: 60; }
 .radar-car { fill: var(--map-train); }
 .radar-house { fill: var(--map-house); }
-.radar-north, .radar-player { fill: var(--map-player); }
-.radar-cone { fill: var(--map-cone); }
+.radar-player { fill: var(--map-player); stroke: var(--hud-outline); stroke-width: 1.4; stroke-linejoin: round; }
+.radar-compass { fill: var(--hud-outline); transform: rotate(calc(0rad - var(--map-turn, 0rad))); }
+.radar-compass path { fill: none; stroke: var(--map-player); stroke-width: 1.3; stroke-linejoin: round; }
+.radar-enemy, .radar-friend, .radar-item, .radar-house, .radar-car { stroke: var(--hud-outline); stroke-width: .8; }
+.radar-house, .radar-car { stroke-width: 36; }
 .radar-enemy { fill: var(--map-enemy); }
-.radar-item { fill: var(--map-item); stroke: var(--map-ground); stroke-width: .6px; }
+.radar-item { fill: var(--map-item); }
 .radar-friend { fill: var(--map-friend); }
 
 .solo-menu, .archive li, .world-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; }

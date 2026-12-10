@@ -1,16 +1,18 @@
+@using Dawntoll.Web.Components.Hud
+@{ var held = Held; }
 <div class="field-hud">
     <div class="field-status">
-        <div class="health-hud" aria-label="Здоровье @Player.Health из 3">
-            <span>Здоровье</span><strong>@Player.Health/3</strong>
-            <div class="health-meter" aria-hidden="true">@for (var i = 0; i < 3; i++) { <i class="@(i < Player.Health ? "filled" : "")"></i> }</div>
+        <div class="dawn-clock"><span>До рассвета</span><strong>@(Seconds / 60):@((Seconds % 60).ToString("00"))</strong></div>
+        <div class="health-meter" role="meter" aria-label="Здоровье" aria-valuemin="0" aria-valuemax="3" aria-valuenow="@Player.Health" title="Здоровье @Player.Health/3">
+            @for (var i = 0; i < 3; i++) { <i class="@(i < Player.Health ? "filled" : "")"></i> }
         </div>
-        <div class="dawn-clock"><span>До рассвета</span><strong>@Seconds с</strong></div>
-        <div><span>Ремонт</span><strong>@Frame.Repaired/@RailwayGame.RepairCost</strong></div>
-        <div><span>В вагоне</span><strong>@Frame.Supplies.Count(s => s.Stowed)</strong></div>
+        <span>Ремонт <b>@Frame.Repaired/@RailwayGame.RepairCost</b></span>
+        <span>В вагоне <b>@Frame.Supplies.Count(s => s.Stowed)</b></span>
     </div>
-    @if (Held != null)
+    <div class="item-slot" role="img" aria-label="@(held == null ? "Пустая рука" : Name(held))"><HeldIcon Item="held" /></div>
+    @if (held != null)
     {
-        <div class="equipped"><span>@Name(Held)</span>@if (Held.Dirt>0) { <span>Грязь @Held.Dirt/@WorldInventory.MaxDirt</span> }<kbd>@(Gamepad ? "A" : "ПКМ")</kbd> Бросить</div>
+        <div class="equipped"><strong>@Name(held)</strong>@if (held.Dirt>0) { <span>Грязь @held.Dirt/@WorldInventory.MaxDirt</span> }<span class="throw-key"><kbd>@(Gamepad ? "A" : "ПКМ")</kbd> Бросить</span></div>
     }
 </div>
 @if (Frame.Departed)
