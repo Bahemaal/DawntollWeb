@@ -3,6 +3,7 @@ using Dawntoll.Core.Multiplayer;
 using Dawntoll.Core.Networking;
 using Dawntoll.Core.Simulation;
 using Dawntoll.Core.World;
+using Dawntoll.Core.World.Landscape;
 using System.Text.Json;
 
 var checks = new List<(string Name, Func<Task> Run)>();
@@ -20,6 +21,30 @@ async Task RejectAsync(string code, Func<Task> run)
     catch (ConnectionException error) { Assert(error.Code == code, $"Expected {code}, got {error.Code}"); return; }
     throw new Exception($"Expected {code}");
 }
+
+Check("crew spawn sees the rising sun above terrain, buildings and trees", () =>
+{
+    for (var seed = 0; seed < 32; seed++)
+    {
+        var map = new ValleyMap(seed * 7919 - 41);
+        foreach (var progress in new[] { 0f, .5f, 1f })
+        foreach (var startX in new[] { 350, 650 })
+        {
+            var origin = new GroundPoint(startX, 940);
+            var sun = DawnPass.Sun(progress);
+            for (var depth = 100; depth <= ValleyMap.Limit + origin.Z; depth += 100)
+            {
+                var p = origin.Offset(depth * sun.X / -sun.Z, -depth);
+                var bottom = 165 + map.GroundHeight(origin) + depth * (sun.Y / -sun.Z - .024f);
+                Assert(map.GroundHeight(p) < bottom, $"Sun behind hill at {p} in seed {seed}");
+                Assert(!map.Forest.Trees.Any(tree => tree.Position.DistanceSquared(p) < 120*120 &&
+                    map.GroundHeight(tree.Position) + tree.Height >= bottom), $"Sun behind tree in seed {seed}");
+                Assert(!map.Shelters.Any(site => site.Bounds.Contains(p) &&
+                    site.FloorHeight + site.WallHeight + 80 >= bottom), $"Sun behind building in seed {seed}");
+            }
+        }
+    }
+});
 
 Check("typed links round trip across project domains", () =>
 {

@@ -89,7 +89,8 @@ internal sealed partial class ValleyTerrain(ValleyMap map, int seed)
                 var erosion = SurfaceNoise.Sample(ridgeSeed, x * 43 + t * 1.8f, z * 43 - t);
                 var height = 3 + shoulder * (8 + broad * 25 + ridge * 8 + erosion * 3);
                 var radius = 150 + 55 * layer + t * 25 + broad * 11 + ridge * (5 - t * 3);
-                return new(x * radius, -2 + t * height + t * layer * 8, z * radius);
+                var summit = Dawntoll.Core.World.Landscape.DawnPass.Height(x * radius, z * radius, t * (height + layer * 8));
+                return new(x * radius, summit - 2, z * radius);
             }
             for (var col = 0; col <= segments; col++)
             for (var row = 0; row <= bands; row++)

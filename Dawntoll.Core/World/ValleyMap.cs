@@ -153,7 +153,7 @@ public sealed class ValleyMap
                 var distance = Math.Max(Math.Max(b.Left - x, x - b.Right), Math.Max(b.Back - z, z - b.Front));
                 height *= SurfaceNoise.Fade(Math.Clamp((distance - 180) / 700f, 0, 1));
             }
-            _heights[ix, iz] = (int)Math.Round(height);
+            _heights[ix, iz] = (int)Math.Round(Landscape.DawnPass.Height(x * .01f, z * .01f, (float)height * .01f) * 100);
         }
         Forest = new(this,seed);
     }

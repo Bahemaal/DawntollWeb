@@ -88,7 +88,7 @@ void main() {
     vec3 direct=mix(vec3(1.0,.48,.21),vec3(1.,.72,.42),lens.z)*1.46;
     if(useMaterials || skySource.z>.5) {
         ambient=mix(vec3(.24,.25,.27),vec3(.55,.64,.78),skyFill);
-        direct=mix(vec3(1.24,.88,.62),vec3(1.32,1.14,.91),lens.z);
+        direct=mix(vec3(1.56,.77,.32),vec3(1.52,1.02,.61),lens.z);
     }
     vec3 linear=pow(max(albedo,vec3(.001)),vec3(1.8))*(ambient*.68+sun*direct);
     vec3 view=normalize(camera-world);
@@ -106,7 +106,8 @@ void main() {
     }
     linear+=sun*highlight*sheen*direct;
     if(skySource.z>.5 && surface==SURFACE_Metal && roughness>=0.) {
-        vec3 reflected=environmentColor(reflect(-view,n),2.+roughness*7.);
+        vec3 reflection=reflect(-view,n);
+        vec3 reflected=dawnAir(environmentColor(reflection,2.+roughness*7.),reflection,lens.z);
         float fresnel=.08+.46*pow(1.-max(dot(view,n),0.),5.);
         linear=mix(linear,pow(reflected,vec3(2.2)),fresnel*(1.-roughness*.7));
     }
@@ -121,5 +122,5 @@ void main() {
         haze=environmentColor(normalize(vec3(ray.x,.055,ray.z)),5.);
         fog=1.-exp(-max(0.,distanceToEye-8.)*.0047);
     }
-    pixel=vec4(mix(color,haze,fog),1.);
+    pixel=vec4(mix(color,dawnAir(haze,ray,lens.z),fog),1.);
 }

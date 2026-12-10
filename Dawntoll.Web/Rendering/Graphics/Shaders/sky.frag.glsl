@@ -22,10 +22,7 @@ void main() {
     float glow=max(dot(ray,sunlight),0.);
     if(skySource.z>.5) {
         vec3 photo=environmentColor(ray,0.);
-        float dusk=1.-dawn;
-        photo*=mix(vec3(1.),vec3(.98,.89,.86),dusk*.56);
-        float disk=smoothstep(.999969,.999987,glow);
-        pixel=vec4(mix(photo,vec3(1.,.945,.79),disk*.92),1.);
+        pixel=vec4(solarGlow(dawnAir(photo,ray,dawn),ray),1.);
         return;
     }
     float belt=exp(-pow((ray.y-.105)/.19,2.));
@@ -35,7 +32,6 @@ void main() {
     color=mix(color,vec3(.91,.51,.55),.32*belt*(1.-pow(glow,3.)));
     color=mix(color,vec3(1.,.62,.29),.66*pow(glow,8.));
     color+=vec3(.29,.22,.11)*pow(glow,68.);
-    color=mix(color,vec3(1.,.94,.72),smoothstep(.9988,.99915,glow));
     if(ray.y>.006) {
         vec2 p=ray.xz/(ray.y+.16)*vec2(1.5,2.8)+vec2(sky.z*.015+sky.w,sky.w*.47);
         float cloud=noise(p)*.59+noise(p*2.7)*.28+noise(p*6.2)*.13;
@@ -45,5 +41,5 @@ void main() {
         vapor+=vec3(.28,.18,.10)*rim*pow(glow,3.);
         color=mix(color,vapor,density*.83);
     }
-    pixel=vec4(color,1);
+    pixel=vec4(solarGlow(dawnAir(color,ray,dawn),ray),1.);
 }

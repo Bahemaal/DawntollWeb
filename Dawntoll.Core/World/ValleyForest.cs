@@ -19,6 +19,7 @@ public sealed class ValleyForest
             for (var j = 0; j < 5; j++)
             {
                 var p = grove.Offset(random.Next(-440,441),random.Next(-440,441));
+                if (p.Z < 1300 && p.Z > -6500 && Landscape.DawnPass.Opening(p.X * .01f, p.Z * .01f) > .98f) continue;
                 if (map.Track.Clearance(p)<460 || Math.Abs(p.X)<800 && p.Z is > -1600 and < 1500 ||
                     !map.OpenGround(p,200) || map.GroundHeight(p)>1600 || Blocks(p,85)) continue;
                 var height = random.Next(240,591);
