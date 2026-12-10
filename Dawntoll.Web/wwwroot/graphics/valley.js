@@ -1,4 +1,6 @@
 import { createShadowTarget } from './spatial/shadow-map.js';
+import { lampShadows } from './spatial/lamp-shadows.js';
+import { lampCasters } from './spatial/lamp-casters.js';
 import { bakeTile } from './materials/procedural-texture.js';
 import { cameraPlanes, lightPlanes, terrainBatches } from './spatial/terrain.js';
 import { frameBudget } from './spatial/frame-budget.js';
@@ -30,6 +32,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
   const starField=bakeTile(gl,compile,skyVertex,starsSource,[skyProgram],'starField',6,2048,1024);
   const shadows = createShadowTarget(gl, preview || canvas.clientWidth < 600 ? 1024 : 2048);
   const nearShadows = createShadowTarget(gl, 1024);
+  const lamps=lampShadows(gl,program,depthProgram,preview);
   const budget = frameBudget(gl, preview);
   gl.useProgram(program);
   const materials = materialDevice(gl, program, depthProgram, preview);
@@ -74,7 +77,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       attr(8,2,instanceStride,16,1);
     }
     gl.bindVertexArray(null);
-    return { vao, data, count: 0, rounded, vertices: rounded ? (distant ? distantIndices.length : bodyIndices.length) : vertices.length/4 };
+    return { vao, data, count: 0, rounded, distant, vertices: rounded ? (distant ? distantIndices.length : bodyIndices.length) : vertices.length/4 };
   }
   const terrain = batch(true), scenery = batch(false), train = batch(false), actors = batch(false);
   const figures=batch(false,true), self=batch(false,true), distant=batch(false,true,true);
@@ -82,10 +85,12 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
   const groundBatches=terrainBatches(gl);
   const groundIndices = gl.createBuffer();
   const localBody = batch(false), heldItem = batch(false), freight = batch(false);
+  const candles=batch(false,true), heldCandle=batch(false,true), freightCandles=batch(false,true);
   function upload(target, bytes, stride, usage) {
     gl.bindBuffer(gl.ARRAY_BUFFER, target.data);
     gl.bufferData(gl.ARRAY_BUFFER, bytes, usage);
     target.count = bytes.byteLength / (4 * stride);
+    if(stride===instanceStride) target.instances=new Float32Array(bytes.buffer,bytes.byteOffset,bytes.byteLength/4);
   }
   const camera = gl.getUniformLocation(program, 'camera');
   const rotation = gl.getUniformLocation(program, 'rotation');
@@ -107,23 +112,26 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
     if (layer.rounded) gl.drawElementsInstanced(gl.TRIANGLES,layer.vertices,gl.UNSIGNED_BYTE,0,layer.count);
     else gl.drawArraysInstanced(gl.TRIANGLES, 0, layer.vertices, layer.count);
   }
-  function world(projection, aspect, blend, dawn, departure, includeLocal, planes=null) {
+  const casters=lampCasters(gl,batch,instances,instanceStride);
+  function world(projection, aspect, blend, dawn, departure, includeLocal, planes=null,draw=instances) {
     gl.uniform4f(projection,aspect,blend,dawn,0);
     gl.vertexAttrib3f(7,0,0,0);
     gl.vertexAttrib3f(9,0,0,0);
     if (!includeLocal) { gl.enable(gl.CULL_FACE); gl.frontFace(gl.CCW); }
-    instances(actors);
+    draw(actors);
     if (!includeLocal) gl.frontFace(gl.CW);
-    instances(figures);
-    instances(distant);
-    if (includeLocal) { instances(localBody); instances(self); }
+    draw(candles);
+    draw(figures);
+    draw(distant);
+    if (includeLocal) { draw(localBody); draw(self); }
     gl.vertexAttrib3f(9,0,0,0);
     gl.uniform4f(projection,aspect,blend,dawn,departure);
+    draw(freightCandles);
     if (!includeLocal) gl.frontFace(gl.CCW);
-    instances(train);
-    instances(freight);
+    draw(train);
+    draw(freight);
     gl.uniform4f(projection,aspect,blend,dawn,0);
-    instances(scenery);
+    draw(scenery);
     if (!includeLocal) gl.disable(gl.CULL_FACE);
     gl.bindVertexArray(terrain.vao);
     gl.vertexAttrib3f(2,0,0,0);
@@ -134,7 +142,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
     gl.vertexAttrib2f(8,0,0);
     groundBatches.draw(planes,terrain.count);
     gl.vertexAttrib3f(7,0,0,0);
-    instances(foundation);
+    draw(foundation);
   }
   gl.enable(gl.DEPTH_TEST);
   let lastFarShadow=-Infinity;
@@ -172,6 +180,12 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       upload(self,local,instanceStride,gl.DYNAMIC_DRAW);
     },
     equip(bytes) { upload(heldItem, bytes, instanceStride, gl.DYNAMIC_DRAW); },
+    lamplight(lights,world,hand,rolling) {
+      lamps.upload(lights);
+      upload(candles,world,instanceStride,gl.DYNAMIC_DRAW);
+      upload(heldCandle,hand,instanceStride,gl.DYNAMIC_DRAW);
+      upload(freightCandles,rolling,instanceStride,gl.DYNAMIC_DRAW);
+    },
     draw(x,y,z,dx,dz,cp,sp,blend,dawn,time,seed,turn,departure,lightX,lightY,lightZ,swing,shadowX,shadowY,radius,
          solarX,solarY,solarZ,moonX,moonY,moonZ,daylight,gold,sunPower,moonPower) {
       function setSky([sun,moon,phase]) {
@@ -216,12 +230,21 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       gl.uniform3f(shadowWindow,shadowX,shadowY,radius);
       world(depthLens,width/height,blend,dawn,departure,true,lightPlanes(lightX,lightY,lightZ,shadowX,shadowY,radius));
       nearShadows.end();
+      lamps.update(x,y,z,blend,departure,now,foliageChanged,(planes,face,lx,ly,lz,range)=>{
+        if(face===0) {
+          for(const layer of [actors,candles,figures,distant,localBody,self,scenery,foundation])
+            casters.prepare(layer,lx,ly,lz,range,blend);
+          for(const layer of [train,freight,freightCandles]) casters.prepare(layer,lx,ly,lz-departure,range,blend);
+        }
+        world(depthLens,1,blend,dawn,departure,true,planes,casters.draw);
+      });
       shadows.bind(0);
       nearShadows.bind(1);
       gl.viewport(0,0,width,height);
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.useProgram(program);
       materials.bind();
+      lamps.bind();
       environment.bind(program);
       gl.uniform3f(camera,x,y,z);
       gl.uniform4f(rotation,dx,dz,cp,sp);
@@ -242,17 +265,18 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       gl.drawArrays(gl.TRIANGLES,0,3);
       gl.depthMask(true);
       gl.depthFunc(gl.LESS);
-      if (heldItem.count) {
+      if (heldItem.count || heldCandle.count) {
         gl.useProgram(program);
         gl.clear(gl.DEPTH_BUFFER_BIT);
         gl.uniform4f(lens,width/height,0,dawn,0);
         gl.uniform2f(hand,1,swing);
         instances(heldItem);
+        instances(heldCandle);
       }
       budget.end();
     },
     dispose() {
-      for (const layer of [terrain,foundation,scenery,train,actors,localBody,heldItem,freight,figures,self,distant]) {
+      for (const layer of [terrain,foundation,scenery,train,actors,localBody,heldItem,freight,figures,self,distant,candles,heldCandle,freightCandles]) {
         gl.deleteVertexArray(layer.vao);
         gl.deleteBuffer(layer.data);
       }
@@ -271,6 +295,8 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       gl.deleteProgram(depthProgram);
       shadows.dispose();
       nearShadows.dispose();
+      lamps.dispose();
+      casters.dispose();
     }
   };
 }

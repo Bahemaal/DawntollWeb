@@ -25,5 +25,5 @@ vec3 riverColor() {
     vec3 nightBed=vec3(.17,.23,.36)+moonSpectrum*.26*skyPhase.w;
     vec3 water=mix(bed*mix(nightBed,vec3(1.),skyPhase.x),dawnAir(sky,ray,lens.z),fresnel);
     vec3 glint=pow(sunSpectrum(),vec3(.52))*skyPhase.z+moonSpectrum*skyPhase.w;
-    return water+glint*pow(max(dot(ray,keyDirection),0.),150.)*.86;
+    return water+glint*pow(max(dot(ray,keyDirection),0.),150.)*.86+lamplight(n,bed*.16,eye,.42);
 }

@@ -18,12 +18,12 @@ export function createShadowTarget(gl, size) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.bindTexture(gl.TEXTURE_2D, null);
   return {
-    begin() {
+    begin(clear=true) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, target);
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(.5, 2);
       gl.viewport(0, 0, size, size);
-      gl.clear(gl.DEPTH_BUFFER_BIT);
+      if(clear) gl.clear(gl.DEPTH_BUFFER_BIT);
     },
     end() {
       gl.disable(gl.POLYGON_OFFSET_FILL);

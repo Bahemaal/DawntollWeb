@@ -28,6 +28,7 @@ out vec4 pixel;
 #include "Procedural/ground.glsl"
 #include "Procedural/pebbles.glsl"
 #include "Procedural/structures.glsl"
+#include "Lamps/lighting.glsl"
 #include "Water/river.glsl"
 float filteredShadow(highp sampler2DShadow depths,vec2 uv,vec2 slope) {
     vec2 offset=.54/vec2(textureSize(depths,0));
@@ -53,6 +54,12 @@ float visibility(vec3 face) {
     return mix(farLight,filteredShadow(nearMap,nearCoord,slope*nearWindow.z),smoothstep(0.,.06,edge));
 }
 void main() {
+    if(surface==SURFACE_LanternGlass || surface==SURFACE_Flame) {
+        float core=surface==SURFACE_Flame ? 1.-smoothstep(-.30,.82,localShape.y) :
+            1.-smoothstep(.18,1.,abs(localShape.y)*.78+min(abs(localShape.x),abs(localShape.z))*.29);
+        pixel=vec4(mix(vec3(1.,.59,.18),vec3(1.,.96,.72),core),1.);
+        return;
+    }
     if(surface==SURFACE_Water) { pixel=vec4(riverColor(),1.); return; }
     if(surface==SURFACE_Needles) trimBough();
     vec3 face=cross(dFdx(world),dFdy(world));
@@ -109,6 +116,7 @@ void main() {
         sheen*=mix(1.65,.3,roughness);
     }
     linear+=sun*highlight*sheen*direct;
+    linear+=lamplight(n,diffuse,view,sheen);
     if(metalSurface(surface) && roughness>=0.) {
         vec3 reflection=reflect(-view,n);
         vec3 sky=skySource.z>.5 ? environmentColor(reflection,2.+roughness*7.) :

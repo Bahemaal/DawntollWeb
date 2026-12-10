@@ -25,6 +25,11 @@ vec3 rotateModel(vec3 p) {
 vec3 position() {
     vec3 p=vertex*scale;
     int kind=int(finish.x);
+    if(kind==SURFACE_CandlePillar) {
+        float radial=length(vertex.xz);
+        p.xz*=min(2.8,1./max(radial,.001));
+        p.y=sign(vertex.y)*pow(abs(vertex.y),.85)*scale.y;
+    }
     if(useMaterials && ((kind==SURFACE_Face && faceLayer>=0) || (kind==SURFACE_WalkerFace && walkerfaceLayer>=0))) {
         vec2 ridge=vec2(vertex.x*5.2,(vertex.y+.12)*2.5);
         float bridge=exp(-dot(ridge,ridge));

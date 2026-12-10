@@ -2,6 +2,7 @@ using Dawntoll.Core.Simulation;
 using Dawntoll.Core.World;
 using Dawntoll.Core.World.Actors;
 using Dawntoll.Web.Rendering.Graphics;
+using Dawntoll.Web.Rendering.Scene.Lighting;
 using System.Numerics;
 using Microsoft.JSInterop;
 
@@ -24,7 +25,8 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         return vertices.ToArray();
     }
 
-    private readonly record struct Instance(Vector3 Origin,Vector3 Travel,Vector3 Scale,Vector3 Pigment,Vector4 Shape,Vector2 Finish);
+    internal readonly record struct Instance(Vector3 Origin,Vector3 Travel,Vector3 Scale,Vector3 Pigment,Vector4 Shape,Vector2 Finish);
+    private Lantern[] _lanterns = [];
     private readonly List<Instance> _instances = new(4096);
     private WorldFrame? _frame;
     private WorldFrame? _start;
@@ -58,7 +60,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         _instances.Clear();
         foreach (var item in frame.Supplies.Where(s=>s.FittedAt>0))
             Rebuilding(item,start.Tick,frame.Tick);
-        foreach(var s in frame.Supplies.Where(s=>s.Available && !s.Stowed))
+        foreach(var s in frame.Supplies.Where(s=>s.Available && !s.Stowed && s.Kind!=ItemKind.Candle))
         {
             var previous=start.Supplies.FirstOrDefault(p=>p.Id==s.Id) ?? s;
             LooseItem(s,previous);
@@ -97,6 +99,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         var frame = interval.End;
         if (_frame == null)
         {
+            _lanterns=ValleyLanterns.Place(map,frame.Seed);
             var random = new Random(frame.Seed ^ 0x7d13);
             var terrain = new ValleyTerrain(map, frame.Seed).Build(random);
             gpu.InvokeVoid("landscape", terrain.Vertices, terrain.Indices, Scenery(), RollingStock(), Foundation());
@@ -124,6 +127,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
             foreach (var item in frame.Supplies.Where(s => s.Stowed))
                 _instances.AddRange(ItemPose(item));
             gpu.InvokeVoid("upload",actors,body,InstanceBytes());
+            CandleScene.Upload(gpu,map,_lanterns,localId,interval.Start,frame);
             var held = localId == 0 ? null : WorldInventory.Held(frame.Supplies,localId);
             var appearance = (held?.Id, held?.Dirt ?? 0);
             if (appearance != _held) { gpu.InvokeVoid("equip",HeldModel(held)); _held=appearance; }

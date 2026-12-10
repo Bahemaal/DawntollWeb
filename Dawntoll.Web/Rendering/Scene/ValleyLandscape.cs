@@ -19,6 +19,7 @@ public sealed partial class ValleyRenderer
     {
         _instances.Clear();
         Rails();
+        foreach (var lamp in _lanterns.Where(l=>!l.OnTrain)) _instances.AddRange(lamp.Housing());
         foreach (var site in map.Shelters.Where(s => !s.IsRailcar)) Structure(site);
         return InstanceBytes();
     }
@@ -49,6 +50,7 @@ public sealed partial class ValleyRenderer
     {
         _instances.Clear();
         foreach (var car in map.Shelters.Where(s => s.IsRailcar)) Structure(car);
+        foreach (var lamp in _lanterns.Where(l=>l.OnTrain)) _instances.AddRange(lamp.Housing());
         return InstanceBytes();
     }
 
