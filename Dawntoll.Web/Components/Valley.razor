@@ -118,6 +118,8 @@
     private RailwayGame? _landscape;
     private WorldFrame? _landscapeFrame;
     private int? _renderSeed;
+    private Task? _loading;
+    private (int Origin,RailwayGame World,ValleyRenderer Renderer)? _ready;
     private ElementReference _canvas;
     private ElementReference _screen;
     private ElementReference _toggle;
@@ -149,18 +151,34 @@
         if (_view == null || Lobby.Game == null) return;
         var game=Lobby.Game;
         var frame=game.State;
-        var seed=frame.Voyage.Phase==VoyagePhase.Travel ? DepartureFilm.Landscape(frame) : frame.Seed;
-        if (_renderSeed != seed)
+        var riding=frame.Voyage.Phase is VoyagePhase.Travel or VoyagePhase.Victory;
+        var shot=riding ? DepartureFilm.Shot(frame) : 0;
+        var seed=DepartureFilm.Landscape(frame,shot);
+        if (_ready is {} stale && stale.Origin!=frame.Seed && stale.World.State.Seed!=frame.Seed) _ready=null;
+        if (_ready is {} ready && (_renderSeed!=seed && ready.World.State.Seed==seed ||
+            riding && ready.Renderer.FilmShot<=shot && ready.Renderer.FilmShot>_renderer!.FilmShot))
         {
-            _landscape=seed==frame.Seed ? null : new RailwayGame([],seed,frame.Layout);
+            _view.InvokeVoid("activateLandscape",ready.World.State.Seed);
+            _renderSeed=ready.World.State.Seed;
+            _renderer=ready.Renderer;
+            _landscape=ready.World;
             _landscapeFrame=null;
-            _renderer=new(Lobby.LocalName.Id,frame.Players.First(p=>p.Id==Lobby.LocalName.Id).Heading,_landscape?.Map ?? game.Map);
+            _ready=null;
+        }
+        if (!riding && _renderSeed!=seed)
+        {
+            _renderer=new(Lobby.LocalName.Id,frame.Players.First(p=>p.Id==Lobby.LocalName.Id).Heading,game.Map);
             _renderSeed=seed;
         }
-        if (frame.Voyage.Phase==VoyagePhase.Repair && _landscape!=null)
+        if (!riding)
         {
             _landscape=null;
-            _renderer=new(Lobby.LocalName.Id,frame.Players.First(p=>p.Id==Lobby.LocalName.Id).Heading,game.Map);
+            _renderer!.FilmShot=0;
+        }
+        if ((riding || frame.Voyage.Phase is VoyagePhase.Hold or VoyagePhase.Boarding) &&
+            _renderer!.FilmShot<3 && _ready==null && (_loading==null || _loading.IsCompleted))
+        {
+            _loading=PrepareShotAsync(game,Math.Max(shot,_renderer.FilmShot+1),_stop.Token);
         }
         if (_landscape!=null)
         {
@@ -172,6 +190,24 @@
         if (_hasFrame) return;
         _hasFrame = true;
         StateHasChanged();
+    }
+
+    private async Task PrepareShotAsync(RailwayGame game,int shot,CancellationToken cancel)
+    {
+        try
+        {
+            var origin=game.State;
+            var seed=DepartureFilm.Landscape(origin,shot);
+            var map=await ValleyMap.PrepareAsync(seed,origin.Layout,cancel);
+            var stage=new RailwayGame(origin.Players.Select(p=>p.Id),seed,origin.Layout,map);
+            var renderer=new ValleyRenderer(Lobby.LocalName.Id,stage.State.Players.First(p=>p.Id==Lobby.LocalName.Id).Heading,map) { FilmShot=shot };
+            await renderer.StageAsync(_view!,seed,cancel);
+            if (cancel.IsCancellationRequested || game.State.Seed!=origin.Seed && game.State.Seed!=seed) return;
+            if (shot==3) game.PrepareArrival(stage);
+            _ready=(origin.Seed,stage,renderer);
+        }
+        catch (OperationCanceledException) when(cancel.IsCancellationRequested) { }
+        catch (JSException error) { if (!cancel.IsCancellationRequested) _error=error.Message; }
     }
     private readonly CancellationTokenSource _stop = new();
     private Task? _loop;
@@ -231,6 +267,7 @@
     {
         _stop.Cancel();
         if (_loop != null) await _loop;
+        if (_loading != null) await _loading;
         if (_view != null) { await _view.InvokeVoidAsync("dispose"); await _view.DisposeAsync(); }
         if (_module != null) await _module.DisposeAsync();
         _receiver?.Dispose();

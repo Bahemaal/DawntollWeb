@@ -19,7 +19,7 @@ function mixer(ctx) {
   master.connect(limiter).connect(ctx.destination);
   const sounds=new Map(), voices=new Set();
   const ear=ctx.listener;
-  let eyeX=0,eyeY=0,eyeZ=0,lastTick=-1,lastJoint=0,lastStroke=0;
+  let eyeX=0,eyeY=0,eyeZ=0,lastTick=-1,lastStroke=0;
   const panner=radius=>{
     const pan=ctx.createPanner();
     pan.panningModel='equalpower';
@@ -29,6 +29,9 @@ function mixer(ctx) {
     pan.rolloffFactor=1;
     return pan;
   };
+  const exhaustPan=panner(70);
+  exhaustPan.rolloffFactor=.55;
+  exhaustPan.connect(master);
   const river=ctx.createBufferSource(), riverGain=ctx.createGain(), riverPan=panner(ambienceRadius);
   const riverFilter=ctx.createBiquadFilter();
   riverFilter.type='lowpass';
@@ -107,31 +110,41 @@ function mixer(ctx) {
     source.start();
   }
   return {
-    listen(x,y,z,dx,dz,cp,sp,departure) {
+    listen(x,y,z,dx,dz,cp,sp,departure,distance,speed) {
       eyeX=x; eyeY=y; eyeZ=z;
       position(ear,x,y,z);
-      const joint=Math.floor(departure/1.6);
-      if(joint>lastJoint) play('wheels',x,y-1.6,z,.82,joint);
-      lastJoint=joint;
-      const stroke=Math.floor(departure/.9);
-      if(stroke>lastStroke) play('exhaust',0,2.7,departure+4.9,.87,stroke,52);
-      lastStroke=stroke;
+      position(exhaustPan,0,2.7,departure+4.9);
+      if (distance===0) lastStroke=0;
+      if (speed>.001) {
+        const spacing=Math.PI*.57/2;
+        lastStroke=Math.max(lastStroke,Math.floor(distance/spacing)-1);
+        const horizon=distance+speed*.65;
+        while ((lastStroke+1)*spacing<=horizon) {
+          const stroke=++lastStroke, key='exhaust'+(stroke%4);
+          if(!sounds.has(key)) sounds.set(key,soundBuffer(ctx,'exhaust',stroke%4));
+          const pulse=ctx.createBufferSource();
+          pulse.buffer=sounds.get(key);
+          pulse.connect(exhaustPan);
+          pulse.onended=()=>pulse.disconnect();
+          pulse.start(ctx.currentTime+Math.max(0,(stroke*spacing-distance)/speed));
+        }
+      }
       if(ear.forwardX) {
         ear.forwardX.value=dx*cp; ear.forwardY.value=sp; ear.forwardZ.value=-dz*cp;
         ear.upX.value=-dx*sp; ear.upY.value=cp; ear.upZ.value=dz*sp;
       } else ear.setOrientation(dx*cp,sp,-dz*cp,-dx*sp,cp,dz*sp);
     },
     ambience(x,z,inside,departed,tick,seed,droneX,droneY,droneZ,flying,pilot,travel,climb) {
-      rotors(droneX,droneY,droneZ,flying,pilot,travel,climb);
+      rotors(droneX,droneY,droneZ,flying && !departed,pilot,travel,climb);
       const time=ctx.currentTime;
       const distance=Math.hypot(x-eyeX,.18-eyeY,z-eyeZ);
-      const near=Math.max(0,1-distance/ambienceRadius);
+      const near=departed ? 0 : Math.max(0,1-distance/ambienceRadius);
       position(riverPan,x,.18,z);
       riverFilter.frequency.setTargetAtTime(inside ? 1350 : 9000,time,.23);
       riverGain.gain.setTargetAtTime(.47*near*near*(3-2*near)*(inside ? .42 : 1),time,.16);
       if(tick!==lastTick && lastTick>=0) {
         if(!departed && (tick+(seed>>>0)%109)%109===0) play('metalHit',0,1,-5,.34,tick,ambienceRadius);
-        if(tick>880 && (tick+(seed>>>0)%71)%71===0) {
+        if(!departed && tick>880 && (tick+(seed>>>0)%71)%71===0) {
           const angle=seed%31+Math.floor(tick/71)*2.4;
           play('bird',eyeX+Math.cos(angle)*5,eyeY+3,eyeZ+Math.sin(angle)*5,inside ? .14 : .28,tick,ambienceRadius);
         }
@@ -141,7 +154,7 @@ function mixer(ctx) {
     playSounds(names,points,tick) {
       names.forEach((name,i)=>{
         const k=i*4;
-        play(name,points[k],points[k+1],points[k+2],points[k+3],tick*71+i*13+Math.round(points[k]*17));
+        play(name,points[k],points[k+1],points[k+2],points[k+3],tick*71+i*13+Math.round(points[k]*17),name==='signalHorn' ? 350 : actionRadius);
       });
     }
   };
@@ -182,7 +195,7 @@ export function valleyAudio(screen) {
   if(navigator.userActivation?.hasBeenActive) enable();
   function active() { return ctx?.state==='running' && toggle.checked && !document.hidden; }
   return {
-    listen(x,y,z,dx,dz,cp,sp,departure) { if(active()) bus.listen(x,y,z,dx,dz,cp,sp,departure); },
+    listen(...pose) { if(active()) bus.listen(...pose); },
     ambience(...state) { if(active()) bus.ambience(...state); },
     playSounds(...batch) { if(active()) bus.playSounds(...batch); },
     dispose() {

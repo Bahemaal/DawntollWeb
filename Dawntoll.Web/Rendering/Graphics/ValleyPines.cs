@@ -4,10 +4,11 @@ namespace Dawntoll.Web.Rendering.Graphics;
 
 internal sealed partial class ValleyTerrain
 {
-    private void Pines(Random random)
+    private IEnumerable<int> Pines(Random random)
     {
         foreach (var pine in map.Forest.Trees)
         {
+            yield return pine.Height;
             var root = new Vector3(pine.Position.X, (float)map.GroundHeight(pine.Position), pine.Position.Z) * .01f;
             var h = pine.Height * .01f;
             var radius = pine.Radius * .01f;

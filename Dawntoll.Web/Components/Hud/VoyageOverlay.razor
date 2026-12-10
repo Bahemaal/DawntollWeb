@@ -8,6 +8,19 @@
         <button class="secondary" @onclick="Leave">Вернуться в меню</button>
     </div>
 }
+else if (Run.Phase == VoyagePhase.Victory)
+{
+    <div class="voyage-result victory" role="status">
+        <small>Перегон @Run.Level пройден</small><strong>Победа</strong>
+        <table><thead><tr><th>Экипаж</th><th>Смерти</th></tr></thead><tbody>
+        @foreach (var member in Frame.Players)
+        {
+            <tr><td>@Callsign.Get(member.Id).Name</td><td>@(Frame.Bodies?.Count(b=>b.Actor==member.Id) ?? 0)</td></tr>
+        }
+        </tbody></table>
+        <span>Перегон @(Run.Level+1) через @((Voyage.VictoryTicks+Run.Since-Frame.Tick+9)/10) с</span>
+    </div>
+}
 else if (Run.Cinematic)
 {
     <div class="film-caption">
@@ -26,11 +39,7 @@ else
 {
     <div class="voyage-objective">
         <small>Перегон @Run.Level</small>
-        @if (Run.Leg > 0 && Frame.Tick - Run.Arrival < 50)
-        {
-            <strong>Победа · перегон @Run.Leg пройден</strong>
-        }
-        else if (Run.Phase == VoyagePhase.Hold)
+        @if (Run.Phase == VoyagePhase.Hold)
         {
             <strong>Выживите всем экипажем</strong>
             <span>До отправления @Clock · в любой точке карты</span>

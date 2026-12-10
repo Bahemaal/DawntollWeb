@@ -214,6 +214,14 @@ footer p { letter-spacing: 0; font-size: .75rem; margin: 0; }
 
 .game-screen { position: relative; }
 .game-screen:fullscreen { inline-size: 100%; block-size: 100%; background: var(--surface); }
+#game-viewport:empty { display: contents; }
+#game-viewport:fullscreen { background: var(--surface); }
+#game-viewport:fullscreen .game-screen { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
+#game-viewport:fullscreen .game-screen canvas { block-size: 100%; }
+#game-viewport:fullscreen :is(.screen-toggle,material-switch) { display:none; }
+.victory table { border-collapse:collapse; min-inline-size:min(18rem,75vw); }
+.victory :is(th,td) { text-align:start; padding:.25em .6em; }
+.victory :is(th,td):last-child { text-align:end; font-variant-numeric:tabular-nums; }
 .game-screen:fullscreen canvas { block-size: 100%; }
 .scoreboard, .screen-toggle { position: absolute; inset-block-start: .65rem; }
 .scoreboard { inset-inline-start: .65rem; padding: .5rem .65rem; border-radius: 3px; background: var(--surface); font-size: .75rem; pointer-events: none; }

@@ -5,34 +5,45 @@ using Dawntoll.Core.World;
 
 namespace Dawntoll.Web.Rendering.Scene.Train;
 
-internal sealed class DepartureFilm(ValleyMap map)
+internal sealed partial class DepartureFilm(ValleyMap map)
 {
     private readonly Dictionary<int,BoardingRun> _runs=[];
     public static int Shot(WorldFrame frame) =>
-        Math.Clamp((frame.Tick-frame.Voyage.Since)/Voyage.ShotTicks,0,3);
+        frame.Voyage.Phase==VoyagePhase.Victory ? 3 : Math.Clamp((frame.Tick-frame.Voyage.Since)/Voyage.ShotTicks,0,3);
 
-    public static int Landscape(WorldFrame frame) => Shot(frame) switch
+    public static int Landscape(WorldFrame frame,int shot) => shot switch
     {
         0 => frame.Seed,
         3 => Voyage.RouteSeed(frame.Seed,4),
         var index => Voyage.RouteSeed(frame.Seed,index)
     };
 
-    public static float Distance(WorldFrame frame, float tick)
+    public static float WheelDistance(WorldFrame frame, float tick)
     {
         var elapsed = Math.Max(0,tick-frame.Voyage.Since);
         if (frame.Voyage.Phase == VoyagePhase.Boarding) return elapsed*.018f;
-        if (frame.Voyage.Phase != VoyagePhase.Travel) return 0;
-        var shot=Shot(frame);
-        var local=Math.Clamp(elapsed-shot*Voyage.ShotTicks,0,Voyage.ShotTicks);
-        if (shot==0)
-            return frame.Players.Length*Voyage.BoardingTicks*.018f+local*(.018f+.0035f*local);
-        if (shot==3)
-        {
-            var remaining=1-local/Voyage.ShotTicks;
-            return -10*remaining*remaining;
-        }
-        return -10+local*.33f;
+        if (!frame.Voyage.Cinematic) return 0;
+        if (frame.Voyage.Phase==VoyagePhase.Victory) elapsed=Voyage.TravelTicks;
+        return frame.Players.Length*Voyage.BoardingTicks*.018f+RouteDistance(elapsed);
+    }
+
+    private static float RouteDistance(float ticks)
+    {
+        const float span=Voyage.ShotTicks, cruise=.27f;
+        var acceleration=Math.Clamp(ticks/span,0,1);
+        var braking=Math.Clamp(ticks/span-3,0,1);
+        return span*(.018f*acceleration+(cruise-.018f)*.5f*acceleration*acceleration
+            +cruise*(Math.Clamp(ticks/span-1,0,2)+braking-.5f*braking*braking));
+    }
+
+    public static float Distance(WorldFrame frame,float tick,int? activeShot=null)
+    {
+        if (!frame.Voyage.Cinematic || frame.Voyage.Phase==VoyagePhase.Boarding) return WheelDistance(frame,tick);
+        if (frame.Voyage.Phase==VoyagePhase.Victory) return 0;
+        var shot=activeShot ?? Shot(frame);
+        if (shot==0) return WheelDistance(frame,tick);
+        var start=shot==3 ? Voyage.TravelTicks : (shot+.5f)*Voyage.ShotTicks;
+        return RouteDistance(tick-frame.Voyage.Since)-RouteDistance(start);
     }
 
     public Vector3 Actor(WorldFrame frame, int index, float tick)
@@ -63,7 +74,7 @@ internal sealed class DepartureFilm(ValleyMap map)
         return Vector3.Lerp(approach,door,leap)+Vector3.UnitY*(4*leap*(1-leap)*1.48f);
     }
 
-    public (Vector3 Eye, Vector3 Focus) Camera(WorldFrame frame, float tick)
+    public (Vector3 Eye, Vector3 Focus) Camera(WorldFrame frame, float tick,int shot)
     {
         Vector3 eye, focus;
         if (frame.Voyage.Phase==VoyagePhase.Boarding)
@@ -80,15 +91,19 @@ internal sealed class DepartureFilm(ValleyMap map)
         }
         else
         {
-            var shot=Shot(frame);
-            var t=Math.Clamp((tick-frame.Voyage.Since-shot*Voyage.ShotTicks)/Voyage.ShotTicks,0,1);
-            focus=new(0,1.35f,Distance(frame,tick)+1.4f);
-            eye=focus+(shot switch {
-                0 => new Vector3(4+5*t,1+3*t,7-10*t),
-                1 => new Vector3(-16+4*t,9+4*t,-11+20*t),
-                2 => new Vector3(12+7*t,3+6*t,12-18*t),
-                _ => new Vector3(-9-4*t,4+4*t,11-4*t)
-            });
+            var t=frame.Voyage.Phase==VoyagePhase.Victory ? 1 : Math.Clamp((tick-frame.Voyage.Since-shot*Voyage.ShotTicks)/Voyage.ShotTicks,0,1);
+            var ease=t*t*(3-2*t);
+            focus=new(0,1.35f,Distance(frame,tick,shot)+1.4f);
+            var sky=shot==1 ? map.Sky.Moon(.05f) : map.Sky.Sun(.62f);
+            var bearing=Vector3.Normalize(new(sky.X,0,sky.Z));
+            var side=new Vector3(bearing.Z,0,-bearing.X);
+            eye=shot switch {
+                0 => focus+new Vector3(5+3*ease,1.15f+3*ease,9-9*ease),
+                1 => focus-bearing*(15+2*ease)+side*(3-5*ease)+Vector3.UnitY*(2.5f+1.6f*ease),
+                2 => focus-bearing*(19-2*ease)+side*(5-8*ease)+Vector3.UnitY*(4-2*ease),
+                _ => focus+new Vector3(-7-4*ease,22-9*ease,8-8*ease)
+            };
+            if (shot is 1 or 2) focus+=bearing*3.4f+Vector3.UnitY*(shot==1 ? 2.6f : 1.2f);
         }
         eye.Y=Math.Max(eye.Y,(float)map.GroundHeight(new((int)(eye.X*100),(int)(eye.Z*100)))*.01f+1.1f);
         return (eye,focus);

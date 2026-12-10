@@ -37,6 +37,7 @@ public sealed partial class ValleyRenderer
         _instances.Clear();
         _distantFigures.Clear();
         bool Distant(Vector3 point) => Vector3.DistanceSquared(eye,point)>24*24;
+        _film.AdvanceBoarding(interval.End,interval.Tick);
         foreach(var body in interval.End.Bodies ?? [])
         {
             if(body.Actor<0 && body.Born>interval.Tick) continue;
@@ -61,6 +62,12 @@ public sealed partial class ValleyRenderer
             if (w.Health>0 && (old.Health==0 || old.Position.DistanceSquared(w.Position)>300*300)) old=w;
             if((interval.Tick<interval.End.Tick ? old.Health : w.Health)==0) continue;
             var at=Position(w.Position);
+            if (_film.Fall(w.Id,interval.Tick) is {} fall)
+            {
+                Figure(~w.Id,Vector3.Zero,Vector3.Zero,0,0,1,0,false,rig:fall,
+                    output:Distant(at) ? _distantFigures : _instances,barbedWire:w.BarbedWire);
+                continue;
+            }
             var impact=interval.Tick>=w.HitTick ? w : old;
             Figure(~w.Id,Position(old.Position),at,old.Heading,w.Heading,interval.Blend,dt,false,
                 hit:HitStrength(interval.Tick,impact.HitTick),push:new(impact.PushX,0,impact.PushZ),
@@ -78,7 +85,9 @@ public sealed partial class ValleyRenderer
                 var previous=_film.Actor(interval.End,index,interval.Tick-.1f);
                 var bearing=at==previous ? p.Heading : (int)(MathF.Atan2(at.X-previous.X,at.Z-previous.Z)*180/MathF.PI);
                 var elapsed=(interval.Tick-interval.End.Voyage.Since)/Dawntoll.Core.Simulation.Voyages.Voyage.BoardingTicks-index;
-                Figure(p.Id,previous,at,bearing,bearing,1,dt,elapsed is >=.77f and <1,sprinting:elapsed is >=0 and <.77f);
+                var held=WorldInventory.Held(interval.End.Supplies,p.Id);
+                Figure(p.Id,previous,at,bearing,bearing,1,dt,elapsed is >=.77f and <1,carrying:held!=null,
+                    sprinting:elapsed is >=0 and <.77f,sweep:_film.Sweep(p.Id,interval.Tick),held:held);
                 return;
             }
             var old=Array.Find(interval.Start.Players,x=>x.Id==p.Id) ?? p;
@@ -89,8 +98,9 @@ public sealed partial class ValleyRenderer
         foreach(var p in interval.End.Players) if(p.Id!=localId) Player(p);
         WildlifePose(interval, eye, dt);
         Rotors(interval, dt);
-        var distance=Train.DepartureFilm.Distance(interval.End,interval.Tick);
-        Train.SteamEngine.Motion(_instances,distance,interval.End.Voyage.Cinematic ? (interval.Tick-interval.End.Voyage.Since)*.1f : -1);
+        var distance=Train.DepartureFilm.Distance(interval.End,interval.Tick,FilmShot);
+        Train.SteamEngine.Motion(_instances,distance,Train.DepartureFilm.WheelDistance(interval.End,interval.Tick),
+            interval.End.Voyage.Cinematic ? interval.Tick*.1f : -1);
         CopyPose(_instances,ref _nearPose);
         _instances.Clear();
         if(Array.Find(interval.End.Players,p=>p.Id==localId) is { } self) Player(self);
@@ -119,7 +129,7 @@ public sealed partial class ValleyRenderer
 
     private void Figure(int key,Vector3 from,Vector3 to,int before,int after,float blend,float dt,bool airborne,
         bool carrying=false,FallenRig? rig=null,float hit=0,Vector3 push=default,List<Instance>? output=null,bool barbedWire=false,
-        (float Windup,float Strike) attack=default,bool sprinting=false)
+        (float Windup,float Strike) attack=default,bool sprinting=false,float sweep=0,Supply? held=null)
     {
         var infected=key<0;
         var variant=ActorAppearance.Seed(key,_costumeSeed);
@@ -141,7 +151,7 @@ public sealed partial class ValleyRenderer
             var contact=(int)(nextPhase*2)!=(int)(gait.Phase*2);
             _sound?.Foot(key,root,contact,infected && nextPhase%1<.5f);
             gait.Phase=nextPhase%1;
-            gait.Direction=advance/distance;
+            if(distance>.0001f) gait.Direction=advance/distance;
         }
         gait.Weight=float.Lerp(gait.Weight,moving ? 1f : 0f,1-MathF.Exp(-dt*12));
         var weight=gait.Weight;
@@ -323,6 +333,13 @@ public sealed partial class ValleyRenderer
                 elbow=arm+new Vector3(.055f,-.265f,.091f);
                 wrist=new(.28f,.99f,.38f);
             }
+            if(side>0 && sweep>0)
+            {
+                elbow=Vector3.Lerp(elbow,arm+new Vector3(.14f,-.08f,.24f),sweep);
+                wrist=Vector3.Lerp(wrist,arm+new Vector3(-.25f,.025f,.46f),sweep);
+            }
+            if(side>0 && held!=null)
+                Item(held.Kind,root+Rotate(wrist*height,yaw),yaw-sweep*1.15f,-.2f+sweep,1,variant:held.Id,dirt:held.Dirt);
             Bind(arm,elbow,left ? Joint.LeftShoulder : Joint.RightShoulder,left ? Joint.LeftElbow : Joint.RightElbow);
             Bone(arm,elbow,.083f,.085f,coat,outerwear);
             Bind(elbow,wrist,left ? Joint.LeftElbow : Joint.RightElbow,left ? Joint.LeftHand : Joint.RightHand);

@@ -45,10 +45,10 @@ internal static class SteamEngine
                 new(.12f,.10f,.13f),Iron*(.48f+random.NextSingle()*.34f),random.NextSingle(),random.NextSingle());
     }
 
-    public static void Motion(List<Instance> parts, float distance, float steamTime)
+    public static void Motion(List<Instance> parts, float distance, float wheelDistance, float steamTime)
     {
         const float radius = .57f;
-        var rotation = distance/radius;
+        var rotation = wheelDistance/radius;
         for (var side=-1; side<=1; side+=2)
         {
             var turn = rotation + (side>0 ? MathF.PI/2 : 0);

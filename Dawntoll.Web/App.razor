@@ -7,7 +7,9 @@
       <ValleyFlyover Seed="_previewSeed" Paused="Session.Started" />
     </section>
 
-    @if (Session.Started) { <Valley Lobby="Session" Gamepad="LocalGamepad" Leave="LeaveAsync" /> }
+    <div id="game-viewport">
+        @if (Session.Started) { <Valley Lobby="Session" Gamepad="LocalGamepad" Leave="LeaveAsync" /> }
+    </div>
     @if (Session.Solo)
     {
       <section class="world-actions" aria-label="Одиночный рейс">

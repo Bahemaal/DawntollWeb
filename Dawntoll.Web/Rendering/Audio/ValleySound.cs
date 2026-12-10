@@ -10,6 +10,7 @@ internal sealed class ValleySound(ValleyMap map,int localId)
     private readonly WalkerFootsteps _walkers = new();
     private WorldFrame? _previous;
     public Vector3 Listener { private get; set; }
+    public bool Riding { private get; set; }
     private readonly List<string> _sounds=[];
     private readonly List<float> _positions=[];
 
@@ -36,6 +37,7 @@ internal sealed class ValleySound(ValleyMap map,int localId)
 
     public void Foot(int actor,Vector3 at,bool contact,bool drag)
     {
+        if(Riding) return;
         if(actor<0)
             _walkers.Observe(actor,at,Vector3.Distance(at,Listener),contact,drag);
         else if(actor==localId && contact)
@@ -64,7 +66,7 @@ internal sealed class ValleySound(ValleyMap map,int localId)
     {
         var weapon=WorldInventory.Held(frame.Supplies,player.Id);
         if(weapon?.Id!=itemId || player.Health==0) return;
-        var reach=weapon.Kind is ItemKind.Bat or ItemKind.WireBat ? 230 : 170;
+        const int reach=RailwayGame.PlayerReach;
         if(frame.Walkers.Any(w=>w.HitTick==tick && player.Position.DistanceSquared(w.Position)<(reach+60)*(reach+60))) return;
         var yaw=player.Heading*Math.PI/180;
         var dx=Math.Sin(yaw);
@@ -116,6 +118,8 @@ internal sealed class ValleySound(ValleyMap map,int localId)
             device.InvokeVoid("ambience",water.X*.01f,water.Z*.01f,sheltered,frame.Departed,frame.Tick,frame.Seed,
                 drone.Position.X*.01f,drone.Elevation*.01f,drone.Position.Z*.01f,drone.Pilot != 0,drone.Pilot == localId,
                 travel,climb);
+            if(old!=null && old.Repaired<RailwayGame.RepairCost && frame.Repaired==RailwayGame.RepairCost)
+                Cue("signalHorn",RailwayGame.Train,1,2.4f);
             if(old!=null && frame.Tick>old.Tick && frame.Tick-old.Tick<=6)
                 Changes(old,frame);
             _previous=frame;
@@ -128,6 +132,7 @@ internal sealed class ValleySound(ValleyMap map,int localId)
 
     private void Changes(WorldFrame old,WorldFrame frame)
     {
+        if (frame.Voyage.Cinematic && old.Voyage.Cinematic) return;
         foreach(var p in frame.Players)
         {
             var prior=Array.Find(old.Players,a=>a.Id==p.Id);

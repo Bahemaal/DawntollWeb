@@ -63,11 +63,11 @@ export function soundBuffer(context,kind,variant) {
       rustle(0,1.35,3900,.68,.09);
       rustle(.22,.96,1350,.38,.16);
       break;
-    case 'wheels':
-      for(const at of [0,.115]) {
-        ring(at,68,.22,.71,-.18);
-        rustle(at,.19,620,.58);
-        metal(at+.008,193,.21);
+    case 'signalHorn':
+      for (const [at,hz,duration] of [[0,330,.32],[.41,392,.32],[.84,494,.88]]) {
+        ring(at,hz,duration,.65);
+        ring(at,hz*1.5,duration,.36);
+        rustle(at,duration,1250,.19,.12);
       }
       break;
     case 'splash': rustle(0,.32,2500,.84); bubbles(.018,17,.21); break;

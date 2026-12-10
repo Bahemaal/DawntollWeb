@@ -4,7 +4,7 @@ import { lampCasters } from './spatial/lamp-casters.js';
 import { writeHandPose } from './spatial/hand-pose.js';
 import { valleyAudio } from '../audio/valley-audio.js';
 import { bakeTile } from './materials/procedural-texture.js';
-import { cameraPlanes, lightPlanes, terrainBatches } from './spatial/terrain.js';
+import { cameraPlanes, lightPlanes, partitionAhead, terrainBatches } from './spatial/terrain.js';
 import { frameBudget } from './spatial/frame-budget.js';
 import { touchControls } from './touch.js';
 import { materialDevice } from './materials/device.js';
@@ -69,11 +69,15 @@ async function createPipeline(canvas, screen, preview, sound, vertexSource, frag
     gl.bindVertexArray(null);
     return { vao, data, count: 0, rounded, distant, vertices: rounded ? (distant ? distantIndices.length : bodyIndices.length) : vertices.length/4 };
   }
-  const terrain = batch(true), scenery = batch(false), train = batch(false), actors = batch(false);
+  let terrain = batch(true), scenery = batch(false), train = batch(false);
+  const actors = batch(false);
   const figures=batch(false,true), self=batch(false,true), distant=batch(false,true,true);
-  const foundation=batch(false);
-  const groundBatches=terrainBatches(gl);
-  const groundIndices = gl.createBuffer();
+  let foundation=batch(false), groundBatches=terrainBatches(gl), groundIndices=gl.createBuffer();
+  let staged=null;
+  function releaseLandscape(layers,indices) {
+    for (const layer of layers) { gl.deleteVertexArray(layer.vao); gl.deleteBuffer(layer.data); }
+    gl.deleteBuffer(indices);
+  }
   const localBody = batch(false), heldItem = batch(false), freight = batch(false);
   const candles=batch(false,true), heldCandle=batch(false,true), freightCandles=batch(false,true);
   function upload(target, bytes, stride, usage) {
@@ -151,6 +155,38 @@ async function createPipeline(canvas, screen, preview, sound, vertexSource, frag
   let anchors = [];
   const labels = new Map();
   return {
+    async stageLandscape(seed,ground,indices,objects,rollingStock,base) {
+      const partition=await partitionAhead(ground,indices);
+      const floor=batch(true), walls=batch(false), cars=batch(false), slab=batch(false);
+      const batches=terrainBatches(gl), elements=gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER,floor.data);
+      gl.bufferData(gl.ARRAY_BUFFER,ground.byteLength,gl.STATIC_DRAW);
+      const chunk=2*1024*1024;
+      for (let offset=0;offset<ground.length;offset+=chunk) {
+        gl.bindBuffer(gl.ARRAY_BUFFER,floor.data);
+        gl.bufferSubData(gl.ARRAY_BUFFER,offset,ground.subarray(offset,offset+chunk));
+        await new Promise(resolve=>setTimeout(resolve,0));
+      }
+      gl.bindVertexArray(floor.vao);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,elements);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,batches.prepare(ground,indices,partition),gl.STATIC_DRAW);
+      gl.bindVertexArray(null);
+      floor.count=partition.elements.length;
+      upload(walls,objects,instanceStride,gl.STATIC_DRAW);
+      upload(cars,rollingStock,instanceStride,gl.STATIC_DRAW);
+      upload(slab,base,instanceStride,gl.STATIC_DRAW);
+      if(staged) releaseLandscape(staged.layers,staged.elements);
+      staged={seed,layers:[floor,walls,cars,slab],batches,elements};
+    },
+    activateLandscape(seed) {
+      if(staged?.seed!==seed) throw Error('Сцена ещё загружается');
+      releaseLandscape([terrain,scenery,train,foundation],groundIndices);
+      [terrain,scenery,train,foundation]=staged.layers;
+      groundBatches=staged.batches;
+      groundIndices=staged.elements;
+      staged=null;
+      lastFarShadow=-Infinity;
+    },
     landscape(ground, indices, objects, rollingStock, base) {
       upload(foundation,base,instanceStride,gl.STATIC_DRAW);
       upload(terrain, ground, 13, gl.STATIC_DRAW);
@@ -188,8 +224,8 @@ async function createPipeline(canvas, screen, preview, sound, vertexSource, frag
       upload(freightCandles,rolling,instanceStride,gl.DYNAMIC_DRAW);
     },
     draw(x,y,z,dx,dz,cp,sp,blend,dawn,time,seed,turn,departure,lightX,lightY,lightZ,swing,shadowX,shadowY,radius,
-         solarX,solarY,solarZ,moonX,moonY,moonZ,daylight,gold,sunPower,moonPower,fpv) {
-      sound?.listen(x,y,z,dx,dz,cp,sp,departure);
+         solarX,solarY,solarZ,moonX,moonY,moonZ,daylight,gold,sunPower,moonPower,fpv,wheelDistance,speed) {
+      sound?.listen(x,y,z,dx,dz,cp,sp,departure,wheelDistance,speed);
       function setSky([sun,moon,phase]) {
         gl.uniform3f(sun,solarX,solarY,solarZ);
         gl.uniform3f(moon,moonX,moonY,moonZ);
@@ -285,6 +321,7 @@ async function createPipeline(canvas, screen, preview, sound, vertexSource, frag
       budget.end();
     },
     dispose() {
+      if(staged) releaseLandscape(staged.layers,staged.elements);
       for (const layer of [terrain,foundation,scenery,train,actors,localBody,heldItem,freight,figures,self,distant,candles,heldCandle,freightCandles]) {
         gl.deleteVertexArray(layer.vao);
         gl.deleteBuffer(layer.data);
