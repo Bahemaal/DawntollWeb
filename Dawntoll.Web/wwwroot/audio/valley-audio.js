@@ -40,6 +40,45 @@ function mixer(ctx) {
   river.connect(riverGain).connect(riverPan).connect(riverFilter).connect(master);
   river.start();
 
+  const motorPan=panner(32);
+  motorPan.connect(master);
+  let motor=null;
+  function rotors(x,y,z,flying,pilot) {
+    const time=ctx.currentTime;
+    if (!flying) {
+      if (!motor) return;
+      const {gain, voices}=motor;
+      gain.gain.setTargetAtTime(0,time,.065);
+      for (const voice of voices) {
+        voice.frequency.setTargetAtTime(40,time,.09);
+        voice.stop(time+.35);
+      }
+      motor=null;
+      return;
+    }
+    position(motorPan,pilot ? eyeX : x,pilot ? eyeY : y,pilot ? eyeZ : z);
+    if (!motor) {
+      const gain=ctx.createGain();
+      gain.gain.value=0;
+      gain.connect(motorPan);
+      const voices=[108,114].map((rate,i)=>{
+        const voice=ctx.createOscillator();
+        voice.type='triangle';
+        voice.frequency.value=35+i*2;
+        voice.frequency.setTargetAtTime(rate,time,.13);
+        voice.connect(gain);
+        voice.onended=()=>{
+          voice.disconnect();
+          if (i===1) gain.disconnect();
+        };
+        voice.start();
+        return voice;
+      });
+      motor={gain,voices};
+    }
+    motor.gain.gain.setTargetAtTime(pilot ? .0475 : .095,time,.11);
+  }
+
   function play(kind,x,y,z,level,seed,radius=actionRadius) {
     if(voices.size>=36 || Math.hypot(x-eyeX,y-eyeY,z-eyeZ)>=radius) return;
     const variant=(seed>>>0)%4, key=kind+variant;
@@ -69,7 +108,8 @@ function mixer(ctx) {
         ear.upX.value=-dx*sp; ear.upY.value=cp; ear.upZ.value=dz*sp;
       } else ear.setOrientation(dx*cp,sp,-dz*cp,-dx*sp,cp,dz*sp);
     },
-    ambience(x,z,inside,departed,tick,seed) {
+    ambience(x,z,inside,departed,tick,seed,droneX,droneY,droneZ,flying,pilot) {
+      rotors(droneX,droneY,droneZ,flying,pilot);
       const time=ctx.currentTime;
       const distance=Math.hypot(x-eyeX,.18-eyeY,z-eyeZ);
       const near=Math.max(0,1-distance/ambienceRadius);

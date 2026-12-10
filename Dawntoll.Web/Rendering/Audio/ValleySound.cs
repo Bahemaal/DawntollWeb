@@ -98,7 +98,9 @@ internal sealed class ValleySound(ValleyMap map,int localId)
             var p=new GroundPoint((int)(Listener.X*100),(int)(Listener.Z*100));
             var water=WaterNear(p);
             var sheltered=map.Shelters.Any(s=>s.HasRoof(p));
-            device.InvokeVoid("ambience",water.X*.01f,water.Z*.01f,sheltered,frame.Departed,frame.Tick,frame.Seed);
+            var drone = frame.Life!.Drone;
+            device.InvokeVoid("ambience",water.X*.01f,water.Z*.01f,sheltered,frame.Departed,frame.Tick,frame.Seed,
+                drone.Position.X*.01f,drone.Elevation*.01f,drone.Position.Z*.01f,drone.Pilot != 0,drone.Pilot == localId);
             if(old!=null && frame.Tick>old.Tick && frame.Tick-old.Tick<=6)
                 Changes(old,frame);
             _previous=frame;

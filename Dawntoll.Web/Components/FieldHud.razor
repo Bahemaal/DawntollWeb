@@ -39,11 +39,11 @@ else
         <div class="interaction-prompt">
             @if (left != null)
             {
-                <div><kbd>@(Gamepad ? "X" : "ЛКМ")</kbd> @left</div>
+                <div class="action-row"><kbd>@(Gamepad ? "X" : "ЛКМ")</kbd><span>@left</span></div>
             }
             @if (right != null)
             {
-                <div><kbd>@(Gamepad ? "A" : "ПКМ")</kbd> @right</div>
+                <div class="action-row"><kbd>@(Gamepad ? "A" : "ПКМ")</kbd><span>@right</span></div>
             }
             @if (Field == FieldAction.PackFull) { <div class="repair-hint">У вас уже три собаки</div> }
             @if (explainRepair)

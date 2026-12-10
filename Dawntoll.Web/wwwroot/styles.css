@@ -249,12 +249,12 @@ footer p { letter-spacing: 0; font-size: .75rem; margin: 0; }
 .held-icon { width: 96%; height: 96%; overflow: visible; }
 .equipped { grid-column: 1 / -1; display: grid; gap: .12em; }
 .game-screen kbd { border: 1px solid var(--hud-line); padding: .05rem .3rem; border-radius: .2rem; font: inherit; font-weight: 700; }
-.interaction-prompt { --map-clearance: calc(var(--radar-size) + 1rem); position: absolute; inset-block-end: clamp(2.875rem, 6.5%, 4.5rem); inset-inline: var(--map-clearance) clamp(.5rem, 100% - 44rem, var(--map-clearance)); margin-inline: auto; inline-size: fit-content; padding: .84rem min(3vw, 1.3rem); border-radius: .65rem; font-size: 1.7rem; line-height: 1.15; text-align: center; overflow-wrap: anywhere; pointer-events: none; }
-.interaction-prompt kbd { padding: .1rem .6rem; border-radius: .4rem; }
+.interaction-prompt { display: grid; gap: .45em; --map-clearance: calc(var(--radar-size) + 1rem); position: absolute; inset-block-end: clamp(2.875rem, 6.5%, 4.5rem); inset-inline: var(--map-clearance) clamp(.5rem, 100% - 44rem, var(--map-clearance)); margin-inline: auto; inline-size: fit-content; padding: .84rem min(3vw, 1.3rem); border-radius: .65rem; font-size: 1.7rem; line-height: 1.15; text-align: center; overflow-wrap: anywhere; pointer-events: none; }
+.interaction-prompt .action-row { display: flex; align-items: center; justify-content: center; gap: .5em; }
+.interaction-prompt kbd { display: inline-block; flex: none; line-height: 1.15; padding: .1rem .6rem; border-radius: .4rem; }
 .death-screen { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: .4rem; background: var(--death-veil); color: var(--hud-ink); pointer-events: none; }
 .death-screen strong { font-size: clamp(5rem, 16vmin, 12rem); line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; }
 .interaction-prompt .repair-hint { font-size: clamp(1rem, 2.5vw, 1.25rem); }
-.interaction-prompt div + .repair-hint { margin-block-start: .4rem; }
 .fpv-status { font-size: clamp(.85rem, 2.2vw, 1.15rem); }
 .fpv-reticle { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); color: var(--hud-ink); text-shadow: 0 0 .25rem #000; pointer-events: none; }
 .game-screen[data-touch] .interaction-prompt kbd { display: none; }
