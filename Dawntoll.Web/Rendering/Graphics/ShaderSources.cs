@@ -5,6 +5,7 @@ internal static class ShaderSources
     private static readonly string SurfaceIds = string.Join('\n', Enum.GetValues<Surface>()
         .Select(surface => $"#define SURFACE_{surface} {(int)surface}"));
 
+    public static readonly string ProceduralTile = Read("Cache/tile.frag.glsl");
     public static readonly string SceneVertex = Read("scene.vert.glsl");
     public static readonly string SceneFragment = Read("scene.frag.glsl");
     public static readonly string SkyVertex = Read("sky.vert.glsl");

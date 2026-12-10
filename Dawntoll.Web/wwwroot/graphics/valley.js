@@ -1,9 +1,11 @@
 import { createShadowTarget } from './shadows.js';
+import { bakeProceduralTile } from './materials/bake.js';
+import { cameraPlanes, lightPlanes, terrainBatches } from './spatial/terrain.js';
 import { touchControls } from './touch.js';
 import { materialDevice } from './materials/device.js';
 import { environmentDevice } from './materials/environment.js';
 
-function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, vertices, skyVertex, skyFragment, shadowVertex, shadowFragment, bodyVertices) {
+function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, vertices, skyVertex, skyFragment, shadowVertex, shadowFragment, bodyVertices, bodyIndices, tileSource) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, preserveDrawingBuffer: preview });
   if (!gl) throw Error('Для сцены требуется WebGL 2.');
   function compile(vertex, fragment) {
@@ -23,6 +25,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
   const program = compile(vertexSource, fragmentSource);
   const skyProgram = compile(skyVertex, skyFragment);
   const depthProgram = compile(shadowVertex, shadowFragment);
+  const proceduralTile=bakeProceduralTile(gl,compile,skyVertex,tileSource,[skyProgram,program]);
   const shadows = createShadowTarget(gl, preview || canvas.clientWidth < 600 ? 1024 : 2048);
   const nearShadows = createShadowTarget(gl, 1024);
   gl.useProgram(program);
@@ -42,6 +45,9 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
   const bodyMesh = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER,bodyMesh);
   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(bodyVertices),gl.STATIC_DRAW);
+  const bodyElements=gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,bodyElements);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,bodyIndices,gl.STATIC_DRAW);
   const instanceStride = 18;
   function batch(ground, rounded=false) {
     const vao = gl.createVertexArray();
@@ -55,16 +61,17 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       const stride=rounded ? 7 : 4;
       attr(0,3,stride,0);
       attr(1,1,stride,3);
-      if (rounded) attr(9,3,stride,4);
+      if (rounded) { attr(9,3,stride,4); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,bodyElements); }
       gl.bindBuffer(gl.ARRAY_BUFFER, data);
       for (let i=0; i<5; i++) attr(i+2, i===4 ? 4 : 3, instanceStride, i*3, 1);
       attr(8,2,instanceStride,16,1);
     }
     gl.bindVertexArray(null);
-    return { vao, data, count: 0, vertices: rounded ? bodyVertices.length/7 : vertices.length/4 };
+    return { vao, data, count: 0, rounded, vertices: rounded ? bodyIndices.length : vertices.length/4 };
   }
   const terrain = batch(true), scenery = batch(false), train = batch(false), actors = batch(false);
   const figures=batch(false,true), self=batch(false,true);
+  const groundBatches=terrainBatches(gl);
   const groundIndices = gl.createBuffer();
   const localBody = batch(false), heldItem = batch(false), freight = batch(false);
   function upload(target, bytes, stride, usage) {
@@ -84,10 +91,12 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
   const depthLens = gl.getUniformLocation(depthProgram, 'lens');
   const hand = gl.getUniformLocation(program, 'hand');
   function instances(layer) {
+    if (!layer.count) return;
     gl.bindVertexArray(layer.vao);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, layer.vertices, layer.count);
+    if (layer.rounded) gl.drawElementsInstanced(gl.TRIANGLES,layer.vertices,gl.UNSIGNED_BYTE,0,layer.count);
+    else gl.drawArraysInstanced(gl.TRIANGLES, 0, layer.vertices, layer.count);
   }
-  function world(projection, aspect, blend, dawn, departure, includeLocal) {
+  function world(projection, aspect, blend, dawn, departure, includeLocal, planes=null) {
     gl.uniform4f(projection,aspect,blend,dawn,0);
     gl.bindVertexArray(terrain.vao);
     gl.vertexAttrib3f(2,0,0,0);
@@ -96,7 +105,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
     gl.vertexAttrib4f(6,0,1,0,0);
     gl.vertexAttrib1f(1,1);
     gl.vertexAttrib2f(8,0,0);
-    gl.drawElements(gl.TRIANGLES,terrain.count,gl.UNSIGNED_INT,0);
+    groundBatches.draw(planes,terrain.count);
     gl.vertexAttrib3f(7,0,0,0);
     gl.vertexAttrib3f(9,0,0,0);
     instances(scenery);
@@ -109,6 +118,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
     instances(freight);
   }
   gl.enable(gl.DEPTH_TEST);
+  let lastFarShadow=-Infinity;
   let previousTurn;
   let anchors = [];
   const labels = new Map();
@@ -117,7 +127,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       upload(terrain, ground, 13, gl.STATIC_DRAW);
       gl.bindVertexArray(terrain.vao);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, groundIndices);
-      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, groundBatches.prepare(ground, indices), gl.STATIC_DRAW);
       terrain.count = indices.byteLength / 4;
       gl.bindVertexArray(null);
       upload(scenery, objects, instanceStride, gl.STATIC_DRAW);
@@ -164,30 +174,25 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
           label.style.top=(50-50*ny)+'%';
         }
       }
-      shadows.begin();
       gl.useProgram(depthProgram);
-      materials.bindDepth();
+      const foliageChanged=materials.bindDepth();
       gl.uniform3f(depthSun,sunX,sunY,sunZ);
-      gl.uniform3f(shadowWindow,0,0,160);
-      world(depthLens,width/height,blend,dawn,departure,true);
-      shadows.end();
+      const now=performance.now();
+      if(foliageChanged || now-lastFarShadow>=100) {
+        shadows.begin();
+        gl.uniform3f(shadowWindow,0,0,160);
+        world(depthLens,width/height,blend,dawn,departure,true);
+        shadows.end();
+        lastFarShadow=now;
+      }
       nearShadows.begin();
       gl.uniform3f(shadowWindow,shadowX,shadowY,radius);
-      world(depthLens,width/height,blend,dawn,departure,true);
+      world(depthLens,width/height,blend,dawn,departure,true,lightPlanes(sunX,sunY,sunZ,shadowX,shadowY,radius));
       nearShadows.end();
       shadows.bind(0);
       nearShadows.bind(1);
       gl.viewport(0,0,width,height);
       gl.clear(gl.DEPTH_BUFFER_BIT);
-      gl.disable(gl.DEPTH_TEST);
-      gl.bindVertexArray(null);
-      gl.useProgram(skyProgram);
-      environment.bind(skyProgram);
-      gl.uniform3f(skySun,sunX,sunY,sunZ);
-      gl.uniform4f(skyRotation,dx,dz,cp,sp);
-      gl.uniform4f(sky,width/height,dawn,time,seed);
-      gl.drawArrays(gl.TRIANGLES,0,3);
-      gl.enable(gl.DEPTH_TEST);
       gl.useProgram(program);
       materials.bind();
       environment.bind(program);
@@ -197,8 +202,20 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       gl.uniform3f(surfaceSun,sunX,sunY,sunZ);
       gl.uniform3f(nearWindow,shadowX,shadowY,radius);
       gl.uniform2f(hand,0,0);
-      world(lens,width/height,blend,dawn,departure,false);
+      world(lens,width/height,blend,dawn,departure,false,cameraPlanes(x,y,z,dx,dz,cp,sp,width/height));
+      gl.depthFunc(gl.LEQUAL);
+      gl.depthMask(false);
+      gl.bindVertexArray(null);
+      gl.useProgram(skyProgram);
+      environment.bind(skyProgram);
+      gl.uniform3f(skySun,sunX,sunY,sunZ);
+      gl.uniform4f(skyRotation,dx,dz,cp,sp);
+      gl.uniform4f(sky,width/height,dawn,time,seed);
+      gl.drawArrays(gl.TRIANGLES,0,3);
+      gl.depthMask(true);
+      gl.depthFunc(gl.LESS);
       if (heldItem.count) {
+        gl.useProgram(program);
         gl.clear(gl.DEPTH_BUFFER_BIT);
         gl.uniform4f(lens,width/height,0,dawn,0);
         gl.uniform2f(hand,1,swing);
@@ -211,6 +228,8 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
         gl.deleteBuffer(layer.data);
       }
       gl.deleteBuffer(buffer);
+      gl.deleteTexture(proceduralTile);
+      gl.deleteBuffer(bodyElements);
       gl.deleteBuffer(bodyMesh);
       gl.deleteBuffer(groundIndices);
       materials.dispose();

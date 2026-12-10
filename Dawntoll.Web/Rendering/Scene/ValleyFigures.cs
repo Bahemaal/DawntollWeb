@@ -23,14 +23,18 @@ public sealed partial class ValleyRenderer
     private int _costumeSeed;
     private static readonly Vector3[] Jackets = [new(.29f,.34f,.23f),new(.39f,.24f,.20f),new(.24f,.31f,.37f),new(.49f,.42f,.26f),new(.25f,.28f,.29f)];
 
-    public static float[] BodyMesh()
+    private const int Rings=7, Sides=12;
+    public static float[] BodyVertices { get; } = MakeBodyVertices();
+    public static byte[] BodyIndices { get; } = MakeBodyIndices();
+
+    private static float[] MakeBodyVertices()
     {
-        const int rings=7, sides=12;
-        var mesh=new List<float>(sides*(rings-1)*42);
-        void Vertex(int ring,int side)
+        var mesh=new List<float>((Rings+1)*Sides*7);
+        for(var ring=0;ring<=Rings;ring++)
+        for(var side=0;side<Sides;side++)
         {
-            var latitude=MathF.PI*(ring/(float)rings-.5f);
-            var longitude=MathF.Tau*side/sides;
+            var latitude=MathF.PI*(ring/(float)Rings-.5f);
+            var longitude=MathF.Tau*side/Sides;
             var c=Math.Max(0,MathF.Cos(latitude));
             var y=MathF.Sin(latitude);
             var r=MathF.Pow(c,.74f);
@@ -38,13 +42,20 @@ public sealed partial class ValleyRenderer
                 MathF.CopySign(MathF.Pow(Math.Abs(y),1.26f),y),MathF.Pow(c,1.26f)*MathF.Cos(longitude)));
             mesh.AddRange([r*MathF.Sin(longitude),MathF.CopySign(MathF.Pow(Math.Abs(y),.74f),y),r*MathF.Cos(longitude),1,normal.X,normal.Y,normal.Z]);
         }
-        for(var r=0;r<rings;r++)
-        for(var s=0;s<sides;s++)
-        {
-            if(r>0) { Vertex(r,s); Vertex(r,s+1); Vertex(r+1,s); }
-            if(r<rings-1) { Vertex(r,s+1); Vertex(r+1,s+1); Vertex(r+1,s); }
-        }
         return mesh.ToArray();
+    }
+
+    private static byte[] MakeBodyIndices()
+    {
+        var indices=new List<byte>();
+        static byte Index(int ring,int side) => (byte)(ring*Sides+side%Sides);
+        for(var r=0;r<Rings;r++)
+        for(var s=0;s<Sides;s++)
+        {
+            if(r>0) indices.AddRange([Index(r,s),Index(r,s+1),Index(r+1,s)]);
+            if(r<Rings-1) indices.AddRange([Index(r,s+1),Index(r+1,s+1),Index(r+1,s)]);
+        }
+        return indices.ToArray();
     }
 
     private void Animate(IJSInProcessObjectReference gpu,RenderInterval interval,double now)

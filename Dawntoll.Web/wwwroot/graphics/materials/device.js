@@ -93,6 +93,7 @@ export function materialDevice(gl, program, depthProgram, preview) {
       if (details !== nextDetails) gl.deleteTexture(nextDetails);
     }
   }
+  let lastDepthPack;
   const stop = subscribe((pack, on) => {
     enabled = on;
     if (pack && on && requested !== pack && slots.some(name => pack[name]))
@@ -100,8 +101,12 @@ export function materialDevice(gl, program, depthProgram, preview) {
   });
   return {
     bindDepth() {
-      gl.uniform1i(cutout, !!ready && enabled ? 1 : 0);
-      bind(2, colors);
+      const current=enabled ? ready : null;
+      gl.uniform1i(cutout,current ? 1 : 0);
+      bind(2,colors);
+      const changed=current!==lastDepthPack;
+      lastDepthPack=current;
+      return changed;
     },
     bind() {
       gl.uniform1i(active, !!ready && enabled ? 1 : 0);

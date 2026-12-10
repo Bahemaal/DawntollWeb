@@ -11,25 +11,15 @@ in vec3 organicNormal;
 in vec3 shadowCoord;
 in vec2 nearCoord;
 in float distanceToEye;
-uniform sampler2D shadowMap;
-uniform sampler2D nearMap;
+uniform highp sampler2DShadow shadowMap;
+uniform highp sampler2DShadow nearMap;
 uniform vec3 nearWindow;
 uniform vec3 camera;
 uniform vec3 sunlight;
 #include "Shared/environment.glsl"
 uniform vec4 lens;
 out vec4 pixel;
-float grain(vec2 cell) {
-    vec3 p=fract(vec3(cell.xyx)*vec3(.1031,.1030,.0973));
-    p+=dot(p,p.yzx+33.33);
-    return fract((p.x+p.y)*p.z);
-}
-float soilGrain(vec2 p) {
-    vec2 cell=floor(p), t=fract(p);
-    t=t*t*(3.-2.*t);
-    return mix(mix(grain(cell),grain(cell+vec2(1,0)),t.x),
-               mix(grain(cell+vec2(0,1)),grain(cell+1.),t.x),t.y)-.5;
-}
+#include "Cache/grain.glsl"
 #include "surface-ids"
 #include "Procedural/detail.glsl"
 #include "Shared/materials.glsl"
@@ -39,20 +29,14 @@ float soilGrain(vec2 p) {
 #include "Procedural/pebbles.glsl"
 #include "Procedural/structures.glsl"
 #include "Water/river.glsl"
-float filteredShadow(sampler2D depths,vec2 uv,vec2 slope) {
-    ivec2 size=textureSize(depths,0);
-    vec2 center=uv*vec2(size);
-    ivec2 nearest=ivec2(floor(center));
-    float sum=0., total=0.;
-    for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) {
-        ivec2 cell=clamp(nearest+ivec2(x,y),ivec2(0),size-1);
-        vec2 delta=vec2(cell)+.5-center;
-        vec2 weight=max(vec2(0.),1.5-abs(delta));
-        float depth=shadowCoord.z+dot(slope,delta/vec2(size))-.00012;
-        sum+=weight.x*weight.y*step(depth,texelFetch(depths,cell,0).r);
-        total+=weight.x*weight.y;
-    }
-    return sum/total;
+float filteredShadow(highp sampler2DShadow depths,vec2 uv,vec2 slope) {
+    vec2 offset=.54/vec2(textureSize(depths,0));
+    vec2 diagonal=vec2(offset.x,-offset.y);
+    float depth=shadowCoord.z-.00012;
+    return .25*(texture(depths,vec3(uv+offset,depth+dot(slope,offset)))+
+                texture(depths,vec3(uv-offset,depth-dot(slope,offset)))+
+                texture(depths,vec3(uv+diagonal,depth+dot(slope,diagonal)))+
+                texture(depths,vec3(uv-diagonal,depth-dot(slope,diagonal))));
 }
 float visibility(vec3 face) {
     if(any(lessThan(shadowCoord,vec3(0))) || any(greaterThan(shadowCoord,vec3(1)))) return 1.;

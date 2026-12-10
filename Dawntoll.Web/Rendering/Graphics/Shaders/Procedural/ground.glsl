@@ -1,4 +1,4 @@
-#include "Procedural/litter.glsl"
+uniform sampler2D proceduralTile;
 
 vec3 stoneColor(vec3 p,float distance) {
     vec2 face=vec2(dot(p,vec3(.81,.17,.56)),dot(p,vec3(-.33,.91,.20)));
@@ -14,7 +14,7 @@ void valleyGround(inout vec3 color,vec3 normal) {
     float moisture=filteredGrain(p*.35);
     float slope=1.-clamp(normal.y,0.,1.);
     float stone=smoothstep(.16,.76,slope*1.8+world.y*.035+.07*moisture);
-    vec3 terrain=meadowColor(p,moisture)*mix(vec3(1.),color*2.2,.09);
+    vec3 terrain=texture(proceduralTile,p*.25).rgb*mix(vec3(1.),color*2.2,.09);
     if(stone>0.) terrain=mix(terrain,stoneColor(world,distanceToEye),stone);
     float snow=smoothstep(.57,.84,min(color.r,color.g))*smoothstep(.28,.92,normal.y+moisture*.35);
     terrain=mix(terrain,vec3(.82,.83,.80)*(1.+moisture*.055),snow);
