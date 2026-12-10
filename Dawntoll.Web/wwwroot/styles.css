@@ -221,7 +221,7 @@ footer p { letter-spacing: 0; font-size: .75rem; margin: 0; }
 .latency[data-quality=fair] { color: var(--latency-fair); }
 .latency[data-quality=poor] { color: var(--error-ink); }
 .screen-toggle { display: grid; place-items: center; min-width: 2rem; min-height: 2rem; inset-inline-end: .65rem; background: var(--surface); font-size: .75rem; padding: .35rem .5rem; }
-.game-screen:fullscreen .screen-toggle { display: none; }
+.game-screen:fullscreen :is(.screen-toggle, material-switch) { display: none; }
 .game-screen { isolation: isolate; overflow: hidden; --radar-size: clamp(8.25rem, 21vmin, 14.25rem); }
 .field-hud, .interaction-prompt, .game-screen .scoreboard { color: var(--hud-ink); background: var(--hud-surface); border: 1px solid var(--hud-empty); border-radius: .4rem; }
 .field-hud { max-inline-size: calc(100% - 3.8rem); position: absolute; inset: .65rem auto auto .65rem; padding: .6rem .72rem; font-size: .75rem; pointer-events: none; }
