@@ -1,8 +1,8 @@
 export const slots = ['ground', 'cliff', 'wood', 'bark', 'metal', 'rust', 'masonry', 'fabric', 'foliage', 'roof', 'ballast', 'snow', 'skin', 'face', 'walkerface', 'workwear', 'leather'];
 const formats = ['webp', 'jpg', 'png'];
 
-async function fetchFile(url, signal) {
-  const response = await fetch(url, { signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
+async function fetchFile(url, signal, method = 'GET') {
+  const response = await fetch(url, { method, signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
   if (response.status === 404 || response.status === 410) return null;
   if (!response.ok) throw Error('Resource request failed');
   return response;
@@ -25,14 +25,25 @@ async function readMap(base, slot, map, catalog, signal) {
   return null;
 }
 
-export async function readSource(base, signal) {
+export async function inspectSource(base, signal) {
   const index = await fetchFile(new URL('catalog.json', base), signal);
-  let catalog;
   if (index && !index.headers.get('Content-Type')?.includes('text/html')) {
     const paths = await index.json();
     if (!Array.isArray(paths)) throw Error('Invalid material catalog');
-    catalog = new Set(paths);
+    const catalog = new Set(paths);
+    return [...slots, 'sky'].some(slot => formats.some(ext => catalog.has(slot + '/color.' + ext))) ? { base, catalog } : null;
   }
+  for (const slot of [...slots, 'sky']) {
+    const found = await Promise.all(formats.map(async ext => {
+      const response = await fetchFile(new URL(slot + '/color.' + ext, base), signal, 'HEAD');
+      return response && !response.headers.get('Content-Type')?.includes('text/html');
+    }));
+    if (found.some(Boolean)) return { base };
+  }
+  return null;
+}
+
+export async function readSource({ base, catalog }, signal) {
   const result = {};
   const pending = [...slots, 'sky'].values();
   async function loadSlots() {
