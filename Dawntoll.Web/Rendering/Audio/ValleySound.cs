@@ -5,17 +5,17 @@ using Microsoft.JSInterop;
 
 namespace Dawntoll.Web.Rendering.Audio;
 
-internal sealed class ValleySound(ValleyMap map)
+internal sealed class ValleySound(ValleyMap map,int localId)
 {
+    private readonly WalkerFootsteps _walkers = new();
     private WorldFrame? _previous;
-    private Vector3 _eye;
+    public Vector3 Listener { private get; set; }
     private readonly List<string> _sounds=[];
     private readonly List<float> _positions=[];
 
     private void Cue(string sound,GroundPoint p,float gain=1,float height=.12f)
     {
         var at=new Vector3(p.X*.01f,(float)map.WalkingHeight(p)*.01f+height,p.Z*.01f);
-        if(Vector3.DistanceSquared(at,_eye)>42*42) return;
         _sounds.Add(sound);
         _positions.AddRange([at.X,at.Y,at.Z,gain]);
     }
@@ -34,12 +34,24 @@ internal sealed class ValleySound(ValleyMap map)
         return double.IsFinite(rail) ? "gravel" : "grass";
     }
 
-    public void Foot(Vector3 at,bool drag,float weight)
+    public void Foot(int actor,Vector3 at,bool contact,bool drag)
+    {
+        if(actor<0)
+            _walkers.Observe(actor,at,Vector3.Distance(at,Listener),contact,drag);
+        else if(actor==localId && contact)
+            PlayFoot(at,false,.62f);
+    }
+
+    private void PlayFoot(Vector3 at,bool drag,float gain)
     {
         var p=new GroundPoint((int)(at.X*100),(int)(at.Z*100));
-        if(Vector3.DistanceSquared(at,_eye)>24*24) return;
-        Cue(Surface(p),p,weight);
-        if(drag) Cue("scuff",p,.55f*weight);
+        Cue(drag ? "scuff" : Surface(p),p,gain);
+    }
+
+    private void PlayWalkerFoot(WalkerFootsteps.Step step)
+    {
+        var fade=Math.Clamp((WalkerFootsteps.Radius-step.Distance)/2,0,1);
+        PlayFoot(step.Position,step.Drag,.34f*fade*fade*(3-2*fade));
     }
 
     private void Swing(PlayerState player,WorldFrame frame)
@@ -77,13 +89,13 @@ internal sealed class ValleySound(ValleyMap map)
         return best;
     }
 
-    public void Update(IJSInProcessObjectReference device,WorldFrame frame,Vector3 eye)
+    public void Update(IJSInProcessObjectReference device,WorldFrame frame,double now)
     {
-        _eye=eye;
+        foreach(var step in _walkers.FinishFrame(now)) PlayWalkerFoot(step);
         var old=_previous;
         if(old?.Tick!=frame.Tick)
         {
-            var p=new GroundPoint((int)(eye.X*100),(int)(eye.Z*100));
+            var p=new GroundPoint((int)(Listener.X*100),(int)(Listener.Z*100));
             var water=WaterNear(p);
             var sheltered=map.Shelters.Any(s=>s.HasRoof(p));
             device.InvokeVoid("ambience",water.X*.01f,water.Z*.01f,sheltered,frame.Departed,frame.Tick,frame.Seed);
@@ -107,8 +119,9 @@ internal sealed class ValleySound(ValleyMap map)
             if(p.Health<prior.Health) Cue("hurt",p.Position,1,1.3f);
             if(p.Health==0 && prior.Health>0) Cue("fall",p.Position);
             if(p.Health>0 && prior.Health==0) Cue("breath",p.Position,.9f,1.4f);
-            if(prior.Lift>0 && p.Lift==0 && p.Health>0) Cue(Surface(p.Position),p.Position,1.38f);
-            if(prior.Lift==0 && p.Lift>0) Cue("scuff",p.Position,.65f);
+            if(p.Id!=localId) continue;
+            if(prior.Lift>0 && p.Lift==0 && p.Health>0) Cue(Surface(p.Position),p.Position,.85f);
+            if(prior.Lift==0 && p.Lift>0) Cue("scuff",p.Position,.38f);
         }
         foreach(var w in frame.Walkers)
         {
@@ -118,8 +131,8 @@ internal sealed class ValleySound(ValleyMap map)
                 Cue(w.Health==0 ? "fall" : "growl",w.Position,.85f);
             }
             if(w.Health>0 && frame.Tick%83==(w.Id*31+(uint)frame.Seed%83)%83 &&
-                Math.Abs(w.Position.X*.01f-_eye.X)<12 && Math.Abs(w.Position.Z*.01f-_eye.Z)<12)
-                Cue("breath",w.Position,.64f,1.45f);
+                Vector2.DistanceSquared(new(w.Position.X*.01f,w.Position.Z*.01f),new(Listener.X,Listener.Z))<9)
+                Cue("breath",w.Position,.3f,1.45f);
         }
         foreach(var item in frame.Supplies)
         {

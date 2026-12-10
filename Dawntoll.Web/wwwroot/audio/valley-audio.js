@@ -1,5 +1,7 @@
 import { ambientBuffer, soundBuffer } from './synthesis.js';
 
+const audibleRadius=8;
+
 function position(node,x,y,z) {
   if(node.positionX) {
     node.positionX.value=x;
@@ -24,9 +26,10 @@ function mixer(ctx) {
   const panner=()=>{
     const pan=ctx.createPanner();
     pan.panningModel='equalpower';
-    pan.refDistance=2;
-    pan.maxDistance=42;
-    pan.rolloffFactor=1.15;
+    pan.distanceModel='linear';
+    pan.refDistance=1;
+    pan.maxDistance=audibleRadius;
+    pan.rolloffFactor=1;
     return pan;
   };
   function loop(kind,spatial) {
@@ -43,7 +46,7 @@ function mixer(ctx) {
   }
   const wind=loop('wind',false), river=loop('water',true);
   function play(kind,x,y,z,level,seed) {
-    if(voices.size>=36 || Math.hypot(x-eyeX,y-eyeY,z-eyeZ)>42) return;
+    if(voices.size>=36 || Math.hypot(x-eyeX,y-eyeY,z-eyeZ)>=audibleRadius) return;
     const variant=(seed>>>0)%4, key=kind+variant;
     if(!sounds.has(key)) sounds.set(key,soundBuffer(ctx,kind,variant));
     const source=ctx.createBufferSource(), gain=ctx.createGain(), pan=panner();
@@ -74,7 +77,7 @@ function mixer(ctx) {
     ambience(x,z,inside,departed,tick,seed) {
       const time=ctx.currentTime;
       const distance=Math.hypot(x-eyeX,.18-eyeY,z-eyeZ);
-      const near=Math.max(0,1-distance/18);
+      const near=Math.max(0,1-distance/audibleRadius);
       position(river.pan,x,.18,z);
       air.frequency.setTargetAtTime(inside ? 1350 : 9000,time,.23);
       river.gain.setTargetAtTime(.47*near*near*(3-2*near)*(inside ? .42 : 1),time,.16);
@@ -84,7 +87,7 @@ function mixer(ctx) {
         if(!departed && (tick+(seed>>>0)%109)%109===0) play('metalHit',0,1,-5,.34,tick);
         if(tick>880 && (tick+(seed>>>0)%71)%71===0) {
           const angle=seed%31+Math.floor(tick/71)*2.4;
-          play('bird',eyeX+Math.cos(angle)*9,eyeY+3,eyeZ+Math.sin(angle)*9,inside ? .24 : .52,tick);
+          play('bird',eyeX+Math.cos(angle)*5,eyeY+3,eyeZ+Math.sin(angle)*5,inside ? .14 : .28,tick);
         }
       }
       lastTick=tick;
