@@ -54,13 +54,22 @@ function cancelDownload(source) {
 function discover(address) {
   const probe = new AbortController();
   const source = { address, probe };
-  const timeout = setTimeout(() => probe.abort(), 15000);
-  inspectSource(address, probe.signal).then(descriptor => {
-    if (probe.signal.aborted) return;
-    source.descriptor = descriptor;
-    notify();
-    load(source);
-  }).catch(() => {}).finally(() => clearTimeout(timeout));
+  async function inspect() {
+    for (let attempt=0; attempt<2 && !probe.signal.aborted; attempt++) {
+      const timeout=AbortSignal.timeout(20000);
+      try {
+        const descriptor=await inspectSource(address,AbortSignal.any([probe.signal,timeout]));
+        if (probe.signal.aborted) return;
+        source.descriptor=descriptor;
+        notify();
+        load(source);
+        return;
+      } catch {
+        if (probe.signal.aborted) return;
+      }
+    }
+  }
+  inspect();
   return source;
 }
 
