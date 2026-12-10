@@ -388,10 +388,10 @@ Check("single-slot interactions, weapon hits and ownership replicate", () =>
     items = host.State.Supplies.ToArray();
     items[11] = items[11] with { Position = start.Offset(0,60) };
     WorldInventory.Handle(host.Map,player,items);
-    Assert(WorldInventory.Held(items,1)?.Kind == ItemKind.WireBat && items[10].Available);
+    Assert(WorldInventory.Held(items,1)?.Kind == ItemKind.Bat && items[10].Available);
     var enemy = new[] { new Walker(2,start.Offset(0,140),2) };
     WorldInventory.Swing(host.Map,player,items,enemy,10);
-    Assert(enemy[0].Health == 0);
+    Assert(enemy[0].Health == 1);
     WorldInventory.Handle(host.Map,player,items);
     items[0] = items[0] with { Position = start };
     WorldInventory.Handle(host.Map,player,items);
@@ -444,6 +444,72 @@ Check("river banks, impact and all fifteen grime stages survive replication", ()
             Assert(!valley.Shelters.Any(site=>site.Bounds.Contains(center,(int)valley.River.Width(z)+80)));
         }
     }
+});
+
+Check("barbed walkers move slower and deal double damage", () =>
+{
+    var game = new RailwayGame([1], 8);
+    var spawn = game.State.Walkers;
+    Assert(spawn.Any(w => w.BarbedWire) && spawn.Any(w => !w.BarbedWire));
+    Assert(spawn.SequenceEqual(new RailwayGame([1], 8).State.Walkers));
+
+    var player = new PlayerState(1, new(380, 920), Health: 3);
+    var walker = new Walker(2, player.Position.Offset(0, 140), 2);
+    var frame = game.State with { Tick = 20, Players = [player], Walkers = [walker] };
+    var regular = new RailwayGame(frame);
+    var wrapped = new RailwayGame(frame with { Walkers = [walker with { BarbedWire = true }] });
+    regular.Step();
+    wrapped.Step();
+    Assert(walker.Position.DistanceSquared(regular.State.Walkers[0].Position) >
+        walker.Position.DistanceSquared(wrapped.State.Walkers[0].Position));
+
+    walker = walker with { Position = player.Position.Offset(0, 60), BarbedWire = true };
+    wrapped = new RailwayGame(frame with { Walkers = [walker] });
+    wrapped.Step();
+    Assert(wrapped.State.Players[0].Health == 1);
+    wrapped = new RailwayGame(frame with { Players = [player with { Health = 1 }], Walkers = [walker] });
+    wrapped.Step();
+    Assert(wrapped.State.Players[0].Health == 0 && wrapped.State.Bodies!.Single().Actor == player.Id);
+});
+
+Check("wire stays on the corpse until a plain bat is upgraded and the result replicates", () =>
+{
+    var initial = new RailwayGame([1], 8);
+    var depot = initial.Map.Shelters.First(s => s.Kind == ShelterKind.Depot);
+    var bat = initial.State.Supplies.Single(s => s.Kind == ItemKind.Bat);
+    Assert(bat.Position == depot.Center && bat.Available);
+
+    var player = new PlayerState(1, new(380, 920));
+    var walker = new Walker(2, player.Position.Offset(0, 100), 2, BarbedWire: true);
+    var items = initial.State.Supplies.Select(s => s == bat ? s with { Carrier = 1, Available = false } : s).ToArray();
+    var host = new RailwayGame(initial.State with { Players = [player], Walkers = [walker], Supplies = items });
+    var guest = new RailwayGame(host.State);
+    void Step()
+    {
+        Assert(guest.Apply(host.Step()));
+        Assert(guest.State.Walkers.SequenceEqual(host.State.Walkers));
+        Assert(guest.State.Supplies.SequenceEqual(host.State.Supplies));
+    }
+
+    Assert(WorldInventory.WireSource(host.Map, player, host.State) == null);
+    host.Input(1, new(0, 0, 0, false, true));
+    Step();
+    Assert(host.State.Walkers[0].Health == 1);
+    for (var i = 0; i < 3; i++) Step();
+    host.Input(1, new(0, 0, 0, false, true));
+    Step();
+    Assert(host.State.Bodies!.Single().Actor == ~walker.Id);
+    Assert(WorldInventory.WireSource(host.Map, player, host.State) is { Health: 0, BarbedWire: true });
+
+    var saved = new CrewCheckpoint(SignalCodec.Version, Guid.NewGuid(), true, 1, 1, false, 1, true, [], host.State);
+    Assert(CrewLobby.Load(saved.ToJson())?.World?.Walkers[0].BarbedWire == true);
+    host.Input(1, new(0, 0, 0, true, false));
+    Step();
+    Assert(WorldInventory.Held(host.State.Supplies, player.Id) is { Kind: ItemKind.WireBat, Dirt: 2 } held && held.Id == bat.Id);
+    Assert(host.State.Walkers[0] is { Health: 0, BarbedWire: false } && host.State.Bodies!.Length == 1);
+    saved = saved with { World = host.State };
+    var restored = CrewLobby.Load(saved.ToJson())?.World;
+    Assert(restored?.Walkers[0].BarbedWire == false && restored.Supplies.Single(s => s.Id == bat.Id).Kind == ItemKind.WireBat);
 });
 
 Check("throws rise, strike walls, land and resume identically on the host and guest", () =>
@@ -628,7 +694,7 @@ Check("all twelve items fit in the shared railcar rack and can be retrieved afte
     var guest = new RailwayGame(host.State);
     host.Input(2,new(0,0,0,true,false));
     Assert(guest.Apply(host.Step()));
-    Assert(WorldInventory.Held(guest.State.Supplies,2) is { Kind: ItemKind.WireBat, Stowed: false });
+    Assert(WorldInventory.Held(guest.State.Supplies,2) is { Kind: ItemKind.Bat, Stowed: false });
     Assert(guest.State.Supplies.Count(s => s.Stowed) == 11);
 });
 
@@ -694,7 +760,7 @@ Check("fallen zombie joints settle, wake under another player's feet and replica
     var game=new RailwayGame([1,2],55);
     var at=new GroundPoint(245,1650);
     var items=game.State.Supplies.ToArray();
-    items[11]=items[11] with { Carrier=1,Available=false };
+    items[11]=items[11] with { Kind=ItemKind.WireBat,Carrier=1,Available=false };
     game=new(game.State with { Players=[new(1,at),new(2,at.Offset(300,0))],Supplies=items,Walkers=[new(0,at.Offset(0,110),2)] });
     var guest=new RailwayGame(game.State);
     void Step()

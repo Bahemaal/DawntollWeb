@@ -106,7 +106,7 @@ public sealed partial class CrewLobby
         && frame.Supplies.All(s => s != null && s.Id >= 0 && s.Id < frame.Supplies.Length
             && Enum.IsDefined(s.Kind) && (s.Id is >= WorldInventory.RackItemCount and < WorldInventory.FirstCandle)==(s.Kind==ItemKind.WallSection)
             && (s.Id>=WorldInventory.FirstCandle)==(s.Kind==ItemKind.Candle)
-            && s.Dirt is >= 0 and <= WorldInventory.MaxDirt && (s.Dirt == 0 || s.Kind is ItemKind.Wrench or ItemKind.WireBat)
+            && s.Dirt is >= 0 and <= WorldInventory.MaxDirt && (s.Dirt == 0 || s.Kind is ItemKind.Wrench or ItemKind.Bat or ItemKind.WireBat)
             && (s.FittedAt==0 || s.Kind==ItemKind.WallSection && s.FittedAt>0 && s.FittedAt<=frame.Tick && !s.Available && s.Carrier==0 && s.Flight==null)
             && (!s.Stowed || s.Id<WorldInventory.RackItemCount && s.Available && s.Carrier == 0) && (s.Carrier == 0 || !s.Available && frame.Players.Any(p => p.Id == s.Carrier)))
         && frame.Supplies.Where(s => s.Carrier != 0).GroupBy(s => s.Carrier).All(group => group.Count() == 1)

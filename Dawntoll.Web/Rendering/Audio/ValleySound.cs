@@ -56,7 +56,7 @@ internal sealed class ValleySound(ValleyMap map,int localId)
 
     private void Swing(PlayerState player,WorldFrame frame)
     {
-        var bat=WorldInventory.Held(frame.Supplies,player.Id)?.Kind==ItemKind.WireBat;
+        var bat=WorldInventory.Held(frame.Supplies,player.Id)?.Kind is ItemKind.Bat or ItemKind.WireBat;
         Cue(bat ? "batSwing" : "swing",player.Position,1,1);
         var reach=bat ? 230 : 170;
         if(frame.Walkers.Any(w=>w.HitTick==player.LastSwingTick && player.Position.DistanceSquared(w.Position)<(reach+60)*(reach+60))) return;
@@ -143,7 +143,7 @@ internal sealed class ValleySound(ValleyMap map,int localId)
             if(item.Flight!=null && prior.Flight==null) Cue("toss",item.Position,.8f,1);
             if(item.Flight==null && prior.Flight!=null && item.Available)
                 Cue(map.River.BankDistance(item.Position)<0 ? "splash" : item.Kind switch {
-                    ItemKind.WallSection or ItemKind.WireBat => "woodHit",ItemKind.Candle => "clink",_ => "metalHit" },item.Position);
+                    ItemKind.WallSection or ItemKind.Bat or ItemKind.WireBat => "woodHit",ItemKind.Candle => "clink",_ => "metalHit" },item.Position);
             if(item.Stowed && !prior.Stowed) Cue("clink",item.Position);
             if(item.FittedAt>old.Tick) Cue("woodHit",map.Repairs[item.Id-WorldInventory.RackItemCount].Socket);
             if(item.Dirt<prior.Dirt && item.Carrier!=0 && Array.Find(frame.Players,p=>p.Id==item.Carrier) is {} owner)

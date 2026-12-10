@@ -11,7 +11,11 @@ public readonly record struct GroundPoint(int X, int Z)
 }
 
 public sealed record PlayerState(int Id, GroundPoint Position, int Heading = 0, [property: JsonPropertyName("cargo"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int LegacyCargo = 0, int Health = 3, int LastHitTick = 0, int LastSwingTick = 0, int Lift = 0, int VerticalSpeed = 0);
-public sealed record Walker(int Id, GroundPoint Position, int Health, int Heading = 0, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int HitTick = 0, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int PushX = 0, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int PushZ = 0);
+public sealed record Walker(int Id, GroundPoint Position, int Health, int Heading = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int HitTick = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int PushX = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int PushZ = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool BarbedWire = false);
 public sealed record ItemFlight(int Elevation, int SpeedX, int SpeedZ, int Rise);
 public sealed record Supply(int Id, GroundPoint Position, bool Available, ItemKind Kind = ItemKind.Part, int Carrier = 0, bool Stowed = false, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItemFlight? Flight = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int FittedAt = 0, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Dirt = 0);
 public sealed record PlayerOrder(int Forward, int Side, int Heading, bool Use, bool Attack, bool Sprint = false, bool Drop = false, bool Jump = false);
@@ -119,7 +123,11 @@ public sealed class RailwayGame
                 verticalSpeed = 0;
             }
             player = player with { Position = position, Heading = order.Heading, Lift = lift, VerticalSpeed = lift == 0 ? 0 : verticalSpeed };
-            if (order.Use || order.Drop) WorldInventory.Handle(Map,player,supplies,order.Drop);
+            if (order.Use || order.Drop)
+            {
+                if (order.Drop || !WorldInventory.TryWrapBat(Map, player, supplies, walkers, bodies))
+                    WorldInventory.Handle(Map, player, supplies, order.Drop);
+            }
             else if (order.Attack && !WorldInventory.ApplyHeld(Map,player,supplies,ref repaired,tick,players,walkers))
             {
                 player = WorldInventory.Swing(Map,player,supplies,walkers,tick,out var killed);
@@ -145,8 +153,10 @@ public sealed class RailwayGame
             {
                 if (tick - target.LastHitTick >= 20)
                 {
-                    players[Array.IndexOf(players,target)]=target with { Health=target.Health-1,LastHitTick=tick };
-                    if(target.Health==1)
+                    var damage = walker.BarbedWire ? 2 : 1;
+                    var health = Math.Max(0, target.Health - damage);
+                    players[Array.IndexOf(players,target)]=target with { Health=health,LastHitTick=tick };
+                    if (health == 0)
                     {
                         Fall(target.Id,target.Position,target.Lift,target.Heading,walker.Position);
                         _orders.Remove(target.Id);
@@ -158,12 +168,12 @@ public sealed class RailwayGame
                 continue;
             }
             var destination = target?.Position ?? walker.Position;
-            var speed = 16;
+            var speed = walker.BarbedWire ? 12 : 16;
             if (distance > 2100)
             {
                 var phase = (tick / 90 + walker.Id) * 1.91 + (previous.Seed % 97);
                 destination = WalkerPopulation.Patrol(Map, supplies, walker.Id).Offset(240 * Math.Sin(phase), 240 * Math.Cos(phase));
-                speed = 5;
+                speed = walker.BarbedWire ? 4 : 5;
             }
             var dx = destination.X - walker.Position.X;
             var dz = destination.Z - walker.Position.Z;

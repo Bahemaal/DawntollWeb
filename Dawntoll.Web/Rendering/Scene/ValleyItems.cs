@@ -37,12 +37,14 @@ public sealed partial class ValleyRenderer
                 Piece(-.069f,.445f,0,.024f,.063f,.028f,steel,-.14f);
                 Piece(.057f,.445f,0,.024f,.049f,.028f,steel,.26f);
                 break;
+            case ItemKind.Bat:
             case ItemKind.WireBat:
                 var oak = new Vector3(.62f,.35f,.17f);
                 Piece(0,.10f,0,.031f,.17f,.03f,grip);
                 Piece(0,-.07f,0,.047f,.018f,.045f,oak,material:Surface.Timber);
                 Piece(0,.31f,0,.046f,.08f,.041f,oak,material:Surface.Timber);
                 Piece(0,.54f,0,.064f,.17f,.058f,oak,material:Surface.Timber);
+                if (kind == ItemKind.Bat) break;
                 for (var i=0;i<5;i++)
                 {
                     var y=.41f+i*.059f;

@@ -8,6 +8,8 @@
     var held = game != null && local != null ? WorldInventory.Held(game.State.Supplies,local.Id) : null;
     var nearby = game != null && local is { Health: > 0 } && !game.State.Departed
         ? WorldInventory.Nearby(game.Map,local,game.State.Supplies,game.State.Repaired) : default;
+    var canWrapBat = game != null && local is { Health: > 0 } && !game.State.Departed &&
+        WorldInventory.WireSource(game.Map,local,game.State) != null;
 }
 <section class="game panel" aria-label="Горная долина">
     <div class="panel-title"><h3>Горный перегон</h3><label><input type="checkbox" data-game-sound checked /> Звук</label></div>
@@ -20,7 +22,7 @@
     <material-switch hidden></material-switch>
     <div class="touch-controls" hidden="@(game?.State.Departed != false || local is not { Health: > 0 })">
         <div class="walk-stick" role="group" aria-label="Стик движения"><span></span></div>
-        <TouchActions Holding="@(held != null)" Nearby="nearby.Kind" />
+        <TouchActions Holding="@(held != null)" Nearby="nearby.Kind" CanWrapBat="canWrapBat" />
     </div>
     @if (game != null && local != null)
     {
@@ -30,7 +32,7 @@
         }
         else
         {
-            <FieldHud Game="game" Player="local" Gamepad="Gamepad" Held="held" Nearby="nearby" />
+            <FieldHud Game="game" Player="local" Gamepad="Gamepad" Held="held" Nearby="nearby" CanWrapBat="canWrapBat" />
             <Minimap Map="game.Map" Frame="game.State" LocalId="local.Id" />
         }
         @if (local.Health is >0 and <3 && local.LastHitTick > 0 && game.State.Tick - local.LastHitTick < 6)
@@ -59,7 +61,7 @@
     <button class="screen-toggle secondary" @ref="_toggle" aria-label="Полноэкранный режим" title="На весь экран"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6" fill="none" stroke="currentColor" stroke-width="2" /></svg></button>
     </div>
     <p>Соберите четыре детали и доставьте к локомотиву. В хвостовом вагоне есть общий стеллаж для вещей. На рассвете исправный поезд покинет долину.</p>
-    <p class="instructions">WASD / левый стик: движение. Бег: удерживайте Shift, L3 или R3. Мышь / правый стик: обзор. ПКМ / A: подобрать или бросить предмет. ЛКМ / X: использовать предмет или ударить оружием. Пробел / B: прыжок. Esc: освободить мышь.</p>
+    <p class="instructions">WASD / левый стик: движение. Бег: удерживайте Shift, L3 или R3. Мышь / правый стик: обзор. ПКМ / A: подобрать или бросить предмет, обмотать биту проволокой. ЛКМ / X: использовать предмет или ударить оружием. Пробел / B: прыжок. Esc: освободить мышь.</p>
     <p class="touch-instructions">Передвигайтесь стиком слева. Для обзора ведите пальцем по сцене. Кнопки справа управляют предметами и ударом.</p>
     @if (_error != null) { <p class="notice error">@_error</p> }
 </section>
