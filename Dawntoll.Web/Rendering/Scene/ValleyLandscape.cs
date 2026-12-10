@@ -1,5 +1,6 @@
 using Dawntoll.Core.World;
 using Dawntoll.Web.Rendering.Graphics;
+using Dawntoll.Web.Rendering.Scene.Lighting;
 using System.Numerics;
 using System.Runtime.InteropServices;
 
@@ -20,6 +21,7 @@ public sealed partial class ValleyRenderer
         _instances.Clear();
         Rails();
         foreach (var lamp in _lanterns.Where(l=>!l.OnTrain)) _instances.AddRange(lamp.Housing());
+        _instances.AddRange(TrackPowerLine.Build(map,_lanterns));
         foreach (var site in map.Shelters.Where(s => !s.IsRailcar)) Structure(site);
         return InstanceBytes();
     }

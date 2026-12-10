@@ -198,7 +198,7 @@ public static class WorldInventory
 
     public static WorldFrame Migrate(WorldFrame frame)
     {
-        var items = Stock(new(frame.Seed), frame.Supplies);
+        var items = Stock(new(frame.Seed,frame.Layout), frame.Supplies);
         var carried = new Queue<Supply>(items.Where(s => !s.Available).Skip(frame.Repaired));
         var players = frame.Players.ToArray();
         for (var i = 0; i < players.Length; i++)

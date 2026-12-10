@@ -19,7 +19,7 @@ public sealed record Walker(int Id, GroundPoint Position, int Health, int Headin
 public sealed record ItemFlight(int Elevation, int SpeedX, int SpeedZ, int Rise);
 public sealed record Supply(int Id, GroundPoint Position, bool Available, ItemKind Kind = ItemKind.Part, int Carrier = 0, bool Stowed = false, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItemFlight? Flight = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int FittedAt = 0, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Dirt = 0);
 public sealed record PlayerOrder(int Forward, int Side, int Heading, bool Use, bool Attack, bool Sprint = false, bool Drop = false, bool Jump = false);
-public sealed record WorldFrame(int Tick, int Repaired, bool Departed, PlayerState[] Players, Walker[] Walkers, Supply[] Supplies, int Seed = 0, FallenBody[]? Bodies = null);
+public sealed record WorldFrame(int Tick, int Repaired, bool Departed, PlayerState[] Players, Walker[] Walkers, Supply[] Supplies, int Seed = 0, FallenBody[]? Bodies = null, int Layout = 0);
 public sealed record WorldDelta(int Tick, int Repaired, bool Departed, PlayerState[] Players, Walker[] Walkers, Supply[] Supplies, int[]? Checks, FallenBody[]? Bodies = null);
 
 public sealed class RailwayGame
@@ -33,9 +33,9 @@ public sealed class RailwayGame
     public ValleyMap Map { get; }
     public WorldFrame State { get; private set; }
 
-    public RailwayGame(IEnumerable<int> players, int seed)
+    public RailwayGame(IEnumerable<int> players, int seed, int layout = ValleyMap.CurrentLayout)
     {
-        Map = new(seed);
+        Map = new(seed,layout);
         var random = new Random(seed);
         var supplies = Enumerable.Range(0, 10).Select(i =>
         {
@@ -49,12 +49,12 @@ public sealed class RailwayGame
             return new Supply(i, Map.ClearTrunk(point), true);
         }).ToArray();
         var walkers = WalkerPopulation.Spawn(Map, supplies, seed);
-        State = new(0, 0, false, players.Select((id, i) => new PlayerState(id, new(350 + i * 60, 940), Heading: 180)).ToArray(), walkers, WorldInventory.Stock(Map, supplies), seed, []);
+        State = new(0, 0, false, players.Select((id, i) => new PlayerState(id, new(350 + i * 60, 940), Heading: 180)).ToArray(), walkers, WorldInventory.Stock(Map, supplies), seed, [], layout);
     }
 
     public RailwayGame(WorldFrame frame)
     {
-        Map = new(frame.Seed);
+        Map = new(frame.Seed,frame.Layout);
         State = frame with {
             Players = frame.Players.Select(p => p with { Position = Map.ClearTrunk(p.Position) }).ToArray(),
             Walkers = frame.Walkers.Select(w => w with { Position = Map.ClearTrunk(w.Position) }).ToArray(),
@@ -193,7 +193,7 @@ public sealed class RailwayGame
             bodies[i]=BodyDynamics.Step(body,Map,previous.Seed,steps);
             if(body.Born==tick || !ReferenceEquals(body,bodies[i])) changed.Add(bodies[i]);
         }
-        State = new(tick, repaired, repaired >= RepairCost && tick >= SunriseTick && players.All(p=>p.Health>0), players, walkers, supplies, previous.Seed, bodies.ToArray());
+        State = new(tick, repaired, repaired >= RepairCost && tick >= SunriseTick && players.All(p=>p.Health>0), players, walkers, supplies, previous.Seed, bodies.ToArray(), previous.Layout);
         var verify = tick % 30 == 0;
         return new(tick, repaired, State.Departed, verify ? players : players.Except(previous.Players).ToArray(),
             verify ? walkers : walkers.Except(previous.Walkers).ToArray(), supplies.Except(previous.Supplies).ToArray(),
@@ -233,7 +233,7 @@ public sealed class RailwayGame
             bodies=merged.ToArray();
         }
         State = new(delta.Tick, delta.Repaired, delta.Departed, Merge(State.Players, delta.Players, p => p.Id),
-            Merge(State.Walkers, delta.Walkers, w => w.Id), Merge(State.Supplies, delta.Supplies, s => s.Id), State.Seed,bodies);
+            Merge(State.Walkers, delta.Walkers, w => w.Id), Merge(State.Supplies, delta.Supplies, s => s.Id), State.Seed,bodies,State.Layout);
         SyncRepairs(delta.Supplies);
         return delta.Checks == null || Checks(State).SequenceEqual(delta.Checks);
     }

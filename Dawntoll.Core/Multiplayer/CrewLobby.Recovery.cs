@@ -59,7 +59,7 @@ public sealed partial class CrewLobby
         if (data.Version == "0.1.2" && data.World is { } legacy)
         {
             var seed = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(data.Crew.ToByteArray());
-            var map = new ValleyMap(seed);
+            var map = new ValleyMap(seed,legacy.Layout);
             GroundPoint Place(GroundPoint point)
             {
                 if (map.CanStand(point)) return point;
@@ -79,14 +79,14 @@ public sealed partial class CrewLobby
             data = data with { Version = SignalCodec.Version, World = WorldInventory.Migrate(old) };
         if (data.World is { Supplies.Length: WorldInventory.RackItemCount } prior)
         {
-            var fresh = new RailwayGame([],prior.Seed).State;
+            var fresh = new RailwayGame([],prior.Seed,prior.Layout).State;
             data = data with { World = prior with {
                 Supplies = [..prior.Supplies,..fresh.Supplies.Where(s=>s.Kind==ItemKind.WallSection)],
                 Walkers = [..prior.Walkers,..fresh.Walkers.Where(w=>prior.Walkers.All(old=>old.Id!=w.Id))]
             } };
         }
         if (data.World is { Supplies.Length: WorldInventory.FirstCandle } unlit)
-            data = data with { World = unlit with { Supplies = [..unlit.Supplies,..WorldInventory.Candles(new(unlit.Seed))] } };
+            data = data with { World = unlit with { Supplies = [..unlit.Supplies,..WorldInventory.Candles(new(unlit.Seed,unlit.Layout))] } };
         return data with { Version=SignalCodec.Version };
     }
 
@@ -98,7 +98,7 @@ public sealed partial class CrewLobby
     }
 
     private static bool ValidCheckpoint(WorldFrame frame, bool legacy) =>
-        frame.Tick >= 0 && frame.Repaired is >= 0 and <= RailwayGame.RepairCost
+        frame.Layout is >= 0 and <= ValleyMap.CurrentLayout && frame.Tick >= 0 && frame.Repaired is >= 0 and <= RailwayGame.RepairCost
         && (frame.Bodies==null || frame.Bodies.Select((body,i)=>RailwayGame.ValidBody(body) && body.Id==i && body.Born<=frame.Tick).All(valid=>valid))
         && frame.Players is { Length: >= 1 and <= 6 } && frame.Players.All(p => p != null && Callsign.IsValid(p.Id))
         && frame.Players.Select(p => p.Id).Distinct().Count() == frame.Players.Length

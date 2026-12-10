@@ -5,8 +5,9 @@ using Dawntoll.Web.Rendering.Graphics;
 
 namespace Dawntoll.Web.Rendering.Scene.Lighting;
 
-internal sealed record Lantern(Vector3 Base, Vector3 Light, bool OnTrain)
+internal sealed record Lantern(Vector3 Base, Vector3 Light, bool OnTrain, bool Powered = true)
 {
+    public Vector3 Crossarm => new(Base.X, Light.Y+.59f, Base.Z);
     public IEnumerable<ValleyRenderer.Instance> Housing()
     {
         var wood = new Vector3(.38f,.26f,.16f);
@@ -22,7 +23,15 @@ internal sealed record Lantern(Vector3 Base, Vector3 Light, bool OnTrain)
         yield return Part(Light+Vector3.UnitY*.26f,new(.035f,.09f,.035f),Surface.Metal,iron);
         yield return Part(Light+Vector3.UnitY*.18f,new(.18f,.055f,.18f),Surface.Metal,iron,.56f);
         yield return Part(Light-Vector3.UnitY*.136f,new(.09f,.026f,.09f),Surface.Metal,iron);
-        yield return Part(Light,new(.085f,.11f,.085f),Surface.LanternGlass,new(1,.75f,.39f),.86f);
+        yield return Part(Light,new(.085f,.11f,.085f),Powered ? Surface.LanternGlass : Surface.Metal,
+            Powered ? new(1,.75f,.39f) : new(.23f,.25f,.22f),.86f);
+        if (!OnTrain)
+        {
+            yield return Part(Crossarm-Vector3.UnitY*.14f,new(.09f,.20f,.09f),Surface.Timber,wood);
+            yield return Part(Crossarm,new(.56f,.055f,.065f),Surface.Timber,wood);
+            foreach(var dx in new[]{-.42f,.42f})
+                yield return Part(Crossarm+new Vector3(dx,.105f,0),new(.07f,.09f,.07f),Surface.Plain,new(.61f,.65f,.56f),.78f);
+        }
         for(var i=0;i<4;i++)
             yield return Part(Light+new Vector3((i%2*2-1)*.116f,0,(i/2*2-1)*.116f),new(.011f,.15f,.011f),Surface.Metal,iron);
     }
@@ -41,13 +50,19 @@ internal static class ValleyLanterns
             lamps.Add(new(mount,mount+new Vector3(0,1.81f,end*.56f),true));
         }
         var random=new Random(seed ^ 0x5ca7);
-        for (var z=-9900;z<10000;z+=random.Next(2400,3700))
+        var side=random.Next(2)*2-1;
+        const int spans=9;
+        var broken=random.Next(spans+1);
+        var working=(broken+4)% (spans+1);
+        for (var i=0;i<=spans;i++)
         {
-            var side=random.Next(2)*2-1;
-            var p=new GroundPoint((int)map.Track.Center(z)+side*random.Next(330,470),z);
-            if(map.Shelters.Any(s=>s.Bounds.Contains(p,120)) || map.River.BankDistance(p)<70) continue;
+            var z=(2*i-spans)*(ValleyMap.Limit-240)/spans;
+            if(i>0 && i<spans) z+=random.Next(-130,131);
+            var p=new GroundPoint((int)map.Track.Center(z)+side*random.Next(365,405),z);
             var foot=new Vector3(p.X*.01f,(float)map.GroundHeight(p)*.01f-.05f,p.Z*.01f);
-            lamps.Add(new(foot,foot+new Vector3(-side*.65f,3.35f,0),false));
+            var powered=random.NextSingle()<.65f;
+            lamps.Add(new(foot,foot+new Vector3(-side*.65f,3.95f+random.NextSingle()*.45f,0),false,
+                i==working || i!=broken && powered));
         }
         return lamps.ToArray();
     }
