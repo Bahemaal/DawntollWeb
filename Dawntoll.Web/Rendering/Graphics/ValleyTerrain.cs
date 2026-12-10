@@ -5,9 +5,9 @@ using System.Runtime.InteropServices;
 
 namespace Dawntoll.Web.Rendering.Graphics;
 
-internal sealed class ValleyTerrain(ValleyMap map, int seed)
+internal sealed partial class ValleyTerrain(ValleyMap map, int seed)
 {
-    private readonly record struct Vertex(Vector3 Position, Vector3 Normal, Vector3 Color);
+    private readonly record struct Vertex(Vector3 Position, Vector3 Normal, Vector3 Color, float SurfaceId, float TrackWeight, Vector2 Uv);
     private readonly List<Vertex> _vertices = new(42000);
     private readonly List<uint> _indices = new(128000);
 
@@ -16,14 +16,15 @@ internal sealed class ValleyTerrain(ValleyMap map, int seed)
         Meadow();
         Horizon(ridgeRandom);
         GroundCover(new Random(seed ^ 0x185ea));
+        Pines(new Random(seed ^ 0x63ac));
         return (MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(_vertices)).ToArray(),
             MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(_indices)).ToArray());
     }
 
-    private uint Add(Vector3 position, Vector3 normal, Vector3 color)
+    private uint Add(Vector3 position, Vector3 normal, Vector3 color, Surface surface = Surface.Plain, float trackWeight = 0, Vector2 uv = default)
     {
         var index = (uint)_vertices.Count;
-        _vertices.Add(new(position, normal, color));
+        _vertices.Add(new(position, normal, color, (float)surface, trackWeight, uv));
         return index;
     }
 
@@ -48,7 +49,8 @@ internal sealed class ValleyTerrain(ValleyMap map, int seed)
             var dx = (map.Corner(right,z) - map.Corner(left,z)) / (float)((right-left) * ValleyMap.Cell);
             var dz = (map.Corner(x,front) - map.Corner(x,back)) / (float)((front-back) * ValleyMap.Cell);
             var normal = Vector3.Normalize(new(-dx,1,-dz));
-            Add(position, normal, Soil(position, normal));
+            var color = Soil(position, normal, out var trackWeight);
+            Add(position, normal, color, trackWeight: trackWeight);
             if (x == 0 || z == 0) continue;
             var d = (uint)(z * stride + x);
             Triangle(d-stride-1, d-1, d-stride);
@@ -56,12 +58,12 @@ internal sealed class ValleyTerrain(ValleyMap map, int seed)
         }
     }
 
-    private Vector3 Soil(Vector3 p, Vector3 normal)
+    private Vector3 Soil(Vector3 p, Vector3 normal, out float shoulder)
     {
         var broad = SurfaceNoise.Sample(seed, p.X * .085f, p.Z * .085f);
         var patch = SurfaceNoise.Sample(~seed, p.X * .31f, p.Z * .31f);
         var meadow = Vector3.Lerp(new(.28f,.42f,.29f), new(.56f,.57f,.36f), broad * .74f + patch * .26f);
-        var shoulder = Math.Clamp((3.5f + patch * 1.6f - (float)Math.Abs(p.X-map.Track.Center(p.Z*100)*.01)) * .42f, 0, 1);
+        shoulder = Math.Clamp((3.5f + patch * 1.6f - (float)Math.Abs(p.X-map.Track.Center(p.Z*100)*.01)) * .42f, 0, 1);
         meadow = Vector3.Lerp(meadow, new(.53f,.47f,.36f), shoulder);
         var stone = Math.Clamp(p.Y * .035f + (1-normal.Y) * 1.8f - .17f + (patch-.5f)*.35f, 0, 1);
         var cliff = Vector3.Lerp(new(.43f,.43f,.39f), new(.61f,.59f,.52f), broad);
@@ -71,32 +73,38 @@ internal sealed class ValleyTerrain(ValleyMap map, int seed)
 
     private void Horizon(Random random)
     {
-        const int steps = 48;
-        var crests = new Vector3[steps];
-        for (var i = 0; i < steps; i++)
-        {
-            var angle = i * MathF.Tau / steps;
-            var radius = random.Next(157,192);
-            var saddle = Math.Clamp((MathF.Abs(MathF.Sin(angle))-.05f)*2.8f,0,1);
-            crests[i] = new(radius*MathF.Sin(angle),3+saddle*random.Next(13,38),radius*MathF.Cos(angle));
-        }
+        const int segments = 256;
+        const int bands = 8;
+        var ridgeSeed = random.Next();
         for (var layer = 0; layer < 2; layer++)
         {
-            var start = (uint)_vertices.Count;
-            var color = layer == 0 ? new Vector3(.43f,.43f,.51f) : new(.56f,.48f,.54f);
-            for (var i = 0; i < steps; i++)
+            Vector3 Ridge(int column, float t)
             {
-                var p = crests[i];
-                var peak = new Vector3(p.X*(1+layer*.4f), p.Y*.7f+crests[(i+steps-1)%steps].Y*.3f+layer*5, p.Z*(1+layer*.4f));
-                var foot = new Vector3(peak.X*.84f,-1,peak.Z*.84f);
-                var inward = Vector3.Normalize(new Vector3(-peak.X,0,-peak.Z));
-                var normal = Vector3.Normalize(inward + Vector3.UnitY * Vector3.Distance(foot with {Y=peak.Y},peak)/(peak.Y+1));
-                Add(foot,normal,color*.86f);
-                Add(peak,normal,color);
-                var a = start + (uint)(2*i);
-                var b = start + (uint)(2*((i+1)%steps));
-                Triangle(a,a+1,b+1);
-                Triangle(a,b+1,b);
+                var angle = column * MathF.Tau / segments;
+                var x = MathF.Sin(angle);
+                var z = MathF.Cos(angle);
+                var shoulder = Math.Clamp((MathF.Abs(x) - .035f) * 2.8f, 0, 1);
+                var broad = SurfaceNoise.Sample(ridgeSeed + layer, x * 5, z * 5);
+                var ridge = 1 - MathF.Abs(2 * SurfaceNoise.Sample(~ridgeSeed, x * 17 + t, z * 17 + layer) - 1);
+                var erosion = SurfaceNoise.Sample(ridgeSeed, x * 43 + t * 1.8f, z * 43 - t);
+                var height = 3 + shoulder * (8 + broad * 25 + ridge * 8 + erosion * 3);
+                var radius = 150 + 55 * layer + t * 25 + broad * 11 + ridge * (5 - t * 3);
+                return new(x * radius, -2 + t * height + t * layer * 8, z * radius);
+            }
+            for (var col = 0; col <= segments; col++)
+            for (var row = 0; row <= bands; row++)
+            {
+                var t = row / (float)bands;
+                var p = Ridge(col, t);
+                var tangent = Ridge(col + 1, t) - Ridge(col - 1, t);
+                var climb = Ridge(col, t + .02f) - Ridge(col, t - .02f);
+                var normal = Vector3.Normalize(Vector3.Cross(climb, tangent));
+                var snow = Math.Clamp((p.Y - 22) * .075f + (normal.Y - .6f) * .8f, 0, 1);
+                var stone = Vector3.Lerp(new(.37f,.39f,.41f), new(.72f,.75f,.76f), snow);
+                var i = Add(p, normal, stone);
+                if (row == 0 || col == 0) continue;
+                Triangle(i - bands - 2, i - bands - 1, i);
+                Triangle(i - bands - 2, i, i - 1);
             }
         }
     }
@@ -134,9 +142,9 @@ internal sealed class ValleyTerrain(ValleyMap map, int seed)
             var basePoint = p + outward * height * .16f - Vector3.UnitY * .018f;
             var width = across * height * .12f;
             var normal = Vector3.Normalize(Vector3.UnitY + outward * .4f);
-            var a = Add(basePoint-width,normal,color*.77f);
-            var b = Add(basePoint+width,normal,color*.77f);
-            var tip = Add(basePoint + (Vector3.UnitY + outward*.49f)*height, normal, color*1.18f);
+            var a = Add(basePoint-width,normal,color*.77f,Surface.Grass);
+            var b = Add(basePoint+width,normal,color*.77f,Surface.Grass);
+            var tip = Add(basePoint + (Vector3.UnitY + outward*.49f)*height, normal, color*1.18f,Surface.Grass);
             Triangle(a,b,tip);
         }
     }
@@ -159,7 +167,7 @@ internal sealed class ValleyTerrain(ValleyMap map, int seed)
             var a = rim[i];
             var b = rim[(i+1)%sides];
             var normal = Vector3.Normalize(Vector3.Cross(crown-a,b-a));
-            Triangle(Add(a,normal,color*.91f), Add(crown,normal,color), Add(b,normal,color*.91f));
+            Triangle(Add(a,normal,color*.91f,Surface.Pebble), Add(crown,normal,color,Surface.Pebble), Add(b,normal,color*.91f,Surface.Pebble));
         }
     }
 }

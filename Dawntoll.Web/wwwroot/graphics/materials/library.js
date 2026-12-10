@@ -16,8 +16,11 @@ export function subscribe(callback) {
 }
 
 function selectPack() {
-  const next = serverPack ?? hostedPack ?? savedPack;
+  const next = serverPack && hostedPack ? { ...hostedPack, ...serverPack } : serverPack ?? hostedPack ?? savedPack;
   if (!next || next === pack) return;
+  const names = Object.keys(next);
+  if (pack && names.length === Object.keys(pack).length &&
+      names.every(name => pack[name] === next[name] || next[name].id && pack[name]?.id === next[name].id)) return;
   pack = next;
   notify();
   if (next !== savedPack) {

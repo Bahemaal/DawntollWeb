@@ -14,23 +14,6 @@ public sealed partial class ValleyRenderer
         Box(new(0,-.55f,0), new(190,.5f,190), new(.35f,.4f,.35f));
         Rails();
         foreach (var site in map.Shelters.Where(s => !s.IsRailcar)) Structure(site);
-        foreach (var tree in map.Forest.Trees)
-        {
-            var root = Position(tree.Position);
-            var height = tree.Height*.01f;
-            var radius = tree.Radius*.01f;
-            Box(root+Vector3.UnitY*(height*.37f),new(radius,height*.37f,radius),Timber,tree.Heading,.54f,material:Surface.Bark);
-            for (var i = 0; i < 4; i++)
-            {
-                var width = height*(.24f-i*.045f);
-                var tone = new Vector3(.16f+i*.022f,.30f+i*.019f,.22f+i*.012f);
-                Box(root+Vector3.UnitY*(height*(.45f+i*.133f)),new(width,height*(.25f-i*.028f),width*.91f),
-                    tone,tree.Heading+i*.83f,.045f,material:Surface.Needles);
-                var heading = tree.Heading+i*2.4f;
-                var branch = Rotate(new(0,height*(.34f+i*.138f),width*.65f),heading);
-                Box(root+branch,new(width*.54f,height*.09f,width*.63f),tone*.93f,heading,.12f,material:Surface.Needles);
-            }
-        }
         return InstanceBytes();
     }
 
@@ -43,11 +26,12 @@ public sealed partial class ValleyRenderer
             var yaw=MathF.Atan2(b-a,1);
             var half=MathF.Sqrt(1+(b-a)*(b-a))*.5f;
             var center=new Vector3((a+b)*.5f,0,z*.01f+.5f);
-            Box(center+Vector3.UnitY*.012f,new(1.44f,.035f,half+.002f),new(.39f,.38f,.34f),yaw);
+            Box(center+Vector3.UnitY*.012f,new(1.44f,.035f,half+.002f),new(.39f,.38f,.34f),yaw,material:Surface.Ballast);
             Box(center+Vector3.UnitY*.074f,new(1.16f,.047f,.13f),Timber,yaw,material:Surface.Timber);
             foreach (var side in new[]{-.73f,.73f})
             {
                 var rail=center+Rotate(new(side,0,0),yaw);
+                Box(rail+Vector3.UnitY*.124f,new(.153f,.01f,.097f),Iron,yaw,material:Surface.Metal);
                 Box(rail+Vector3.UnitY*.14f,new(.09f,.018f,half),new(.40f,.25f,.16f),yaw,material:Surface.Rust);
                 Box(rail+Vector3.UnitY*.20f,new(.026f,.052f,half),new(.42f,.29f,.22f),yaw,material:Surface.Rust);
                 Box(rail+Vector3.UnitY*.269f,new(.047f,.021f,half),new(.64f,.65f,.63f),yaw,material:Surface.Metal);

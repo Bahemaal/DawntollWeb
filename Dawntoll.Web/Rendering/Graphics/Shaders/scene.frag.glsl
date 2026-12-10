@@ -15,6 +15,7 @@ uniform sampler2D nearMap;
 uniform vec3 nearWindow;
 uniform vec3 camera;
 uniform vec3 sunlight;
+#include "Shared/environment.glsl"
 uniform vec4 lens;
 out vec4 pixel;
 float grain(vec2 cell) {
@@ -30,6 +31,8 @@ float soilGrain(vec2 p) {
 }
 #include "surface-ids"
 #include "Shared/materials.glsl"
+#include "Shared/canopy.glsl"
+#include "Shared/scans.glsl"
 float filteredShadow(sampler2D depths,vec2 uv,vec2 slope) {
     ivec2 size=textureSize(depths,0);
     vec2 center=uv*vec2(size);
@@ -60,11 +63,13 @@ float visibility(vec3 face) {
     return mix(farLight,filteredShadow(nearMap,nearCoord,slope*nearWindow.z),smoothstep(0.,.06,edge));
 }
 void main() {
+    if(surface==SURFACE_Needles) trimBough();
     vec3 face=cross(dFdx(world),dFdy(world));
     if(dot(face,camera-world)<0.) face=-face;
-    bool ground=dot(terrainNormal,terrainNormal)>.01;
-    vec3 n=normalize(ground ? terrainNormal : dot(organicNormal,organicNormal)>.01 ? organicNormal : face);
-    vec3 albedo=weathered(material,modelPoint,surface,distanceToEye);
+    bool mesh=dot(terrainNormal,terrainNormal)>.01;
+    bool ground=mesh && (surface==SURFACE_Plain || surface==SURFACE_Grass || surface==SURFACE_Pebble);
+    vec3 n=normalize(mesh ? terrainNormal : dot(organicNormal,organicNormal)>.01 ? organicNormal : face);
+    vec3 albedo=weathered(material,modelPoint,ground ? SURFACE_Plain : surface,distanceToEye);
     vec2 footprint=fwidth(world.xz);
     if(ground && distanceToEye<32.) {
         vec2 soilUV=world.xz*mat2(2.1,1.3,-1.3,2.1);
@@ -73,19 +78,38 @@ void main() {
         detail+=soilGrain(world.xz*13.)*.12*fine;
         albedo*=1.+detail*(1.-smoothstep(12.,32.,distanceToEye));
     }
+    float roughness=-1.;
+    scanned(ground,albedo,n,roughness);
     float facing=max(dot(n,sunlight),0.);
     float visible=visibility(normalize(face));
     float sun=facing*visible;
     float skyFill=.5+.5*n.y;
     vec3 ambient=mix(vec3(.39,.32,.38),vec3(.64,.65,.82),skyFill);
     vec3 direct=mix(vec3(1.0,.48,.21),vec3(1.,.72,.42),lens.z)*1.46;
+    if(useMaterials || skySource.z>.5) {
+        ambient=mix(vec3(.24,.25,.27),vec3(.55,.64,.78),skyFill);
+        direct=mix(vec3(1.24,.88,.62),vec3(1.32,1.14,.91),lens.z);
+    }
     vec3 linear=pow(max(albedo,vec3(.001)),vec3(1.8))*(ambient*.68+sun*direct);
     vec3 view=normalize(camera-world);
+    if(surface==SURFACE_Needles) {
+        float transmission=.10+.32*smoothstep(.15,.95,-dot(view,sunlight))*visible;
+        linear+=pow(albedo,vec3(1.8))*vec3(.92,1.,.71)*transmission;
+    }
     vec3 halfway=normalize(view+sunlight);
     float silver=1.-smoothstep(.035,.18,max(material.r,max(material.g,material.b))-min(material.r,min(material.g,material.b)));
     float highlight=pow(max(dot(n,halfway),0.),mix(24.,85.,silver));
     float sheen=surface==SURFACE_Cloth ? .008 : surface==SURFACE_Skin ? .022 : surface==SURFACE_Metal ? mix(.12,.52,silver) : .035;
+    if(roughness>=0.) {
+        highlight=pow(max(dot(n,halfway),0.),mix(110.,5.,roughness*roughness));
+        sheen*=mix(1.65,.3,roughness);
+    }
     linear+=sun*highlight*sheen*direct;
+    if(skySource.z>.5 && surface==SURFACE_Metal && roughness>=0.) {
+        vec3 reflected=environmentColor(reflect(-view,n),2.+roughness*7.);
+        float fresnel=.08+.46*pow(1.-max(dot(view,n),0.),5.);
+        linear=mix(linear,pow(reflected,vec3(2.2)),fresnel*(1.-roughness*.7));
+    }
     float rim=pow(1.-max(dot(view,n),0.),4.)*skyFill;
     linear+=rim*vec3(.022,.020,.030);
     vec3 color=pow(linear,vec3(.52));
@@ -93,5 +117,9 @@ void main() {
     float glow=pow(max(dot(ray,sunlight),0.),4.);
     vec3 haze=mix(vec3(.55,.53,.67),vec3(1.,.67,.43),glow);
     float fog=(1.-exp(-max(0.,distanceToEye-5.)*.0105))*mix(.78,.97,glow);
+    if(skySource.z>.5) {
+        haze=environmentColor(normalize(vec3(ray.x,.055,ray.z)),5.);
+        fog=1.-exp(-max(0.,distanceToEye-8.)*.0047);
+    }
     pixel=vec4(mix(color,haze,fog),1.);
 }

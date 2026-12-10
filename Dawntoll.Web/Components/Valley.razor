@@ -5,6 +5,7 @@
     <div class="panel-title"><h3>Горный перегон</h3></div>
     <div class="game-screen" @ref="_screen">
     <canvas tabindex="0" @ref="_canvas" aria-label="Игровая сцена. Нажмите для управления"></canvas>
+    <material-switch hidden></material-switch>
     <div class="touch-controls" hidden="@(Lobby.Game?.State is not { Departed:false } frame || !frame.Players.Any(p=>p.Id==Lobby.LocalName.Id && p.Health>0))">
         <div class="walk-stick" role="group" aria-label="Стик движения"><span></span></div>
         <div class="touch-actions">

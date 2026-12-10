@@ -1,4 +1,4 @@
-export const slots = ['ground', 'cliff', 'wood', 'bark', 'metal', 'rust', 'masonry', 'fabric', 'foliage', 'roof'];
+export const slots = ['ground', 'cliff', 'wood', 'bark', 'metal', 'rust', 'masonry', 'fabric', 'foliage', 'roof', 'ballast'];
 const formats = ['webp', 'jpg', 'png'];
 
 async function fetchFile(url, signal) {
@@ -34,13 +34,23 @@ export async function readSource(base, signal) {
     catalog = new Set(paths);
   }
   const result = {};
-  const pending = slots.values();
+  const pending = [...slots, 'sky'].values();
   async function loadSlots() {
     for (const slot of pending) {
       const color = await readMap(base, slot, 'color', catalog, signal);
       if (!color) continue;
-      const [normal, roughness] = await Promise.all(['normal', 'roughness'].map(map => readMap(base, slot, map, catalog, signal)));
-      result[slot] = { color, normal, roughness };
+      const [normal, roughness] = slot === 'sky' ? [null, null] :
+        await Promise.all(['normal', 'roughness'].map(map => readMap(base, slot, map, catalog, signal)));
+      const maps = { color, normal, roughness };
+      if (globalThis.crypto?.subtle) {
+        const ids = await Promise.all(Object.values(maps).map(async blob => {
+          if (!blob) return '';
+          const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+          return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+        }));
+        maps.id = ids.join('.');
+      }
+      result[slot] = maps;
     }
   }
   await Promise.all([loadSlots(), loadSlots(), loadSlots()]);

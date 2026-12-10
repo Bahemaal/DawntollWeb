@@ -4,6 +4,7 @@ in vec2 screen;
 uniform vec4 rotation;
 uniform vec4 sky;
 uniform vec3 sunlight;
+#include "Shared/environment.glsl"
 out vec4 pixel;
 float randomAt(vec2 p) { return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
 float noise(vec2 p) {
@@ -19,6 +20,14 @@ void main() {
     vec3 ray=normalize(f+(right*screen.x*sky.x+up*screen.y)/1.6);
     float dawn=sky.y;
     float glow=max(dot(ray,sunlight),0.);
+    if(skySource.z>.5) {
+        vec3 photo=environmentColor(ray,0.);
+        float dusk=1.-dawn;
+        photo*=mix(vec3(1.),vec3(.98,.89,.86),dusk*.56);
+        float disk=smoothstep(.999969,.999987,glow);
+        pixel=vec4(mix(photo,vec3(1.,.945,.79),disk*.92),1.);
+        return;
+    }
     float belt=exp(-pow((ray.y-.105)/.19,2.));
     vec3 zenith=mix(vec3(.23,.26,.47),vec3(.30,.48,.71),dawn);
     vec3 horizon=mix(vec3(.85,.45,.43),vec3(.99,.68,.44),dawn);

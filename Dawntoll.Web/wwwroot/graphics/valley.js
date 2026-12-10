@@ -1,5 +1,7 @@
 import { createShadowTarget } from './shadows.js';
 import { touchControls } from './touch.js';
+import { materialDevice } from './materials/device.js';
+import { environmentDevice } from './materials/environment.js';
 
 function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, vertices, skyVertex, skyFragment, shadowVertex, shadowFragment, bodyVertices) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, preserveDrawingBuffer: preview });
@@ -24,6 +26,8 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
   const shadows = createShadowTarget(gl, preview || canvas.clientWidth < 600 ? 1024 : 2048);
   const nearShadows = createShadowTarget(gl, 1024);
   gl.useProgram(program);
+  const materials = materialDevice(gl, program, depthProgram, preview);
+  const environment = environmentDevice(gl, program, skyProgram, preview);
   gl.uniform1i(gl.getUniformLocation(program, 'nearMap'),1);
   const nearWindow = gl.getUniformLocation(program,'nearWindow');
   const shadowWindow = gl.getUniformLocation(depthProgram,'shadowWindow');
@@ -45,7 +49,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
     gl.bindVertexArray(vao);
     if (ground) {
       gl.bindBuffer(gl.ARRAY_BUFFER, data);
-      attr(0,3,9,0); attr(7,3,9,3); attr(5,3,9,6);
+      attr(0,3,13,0); attr(7,3,13,3); attr(5,3,13,6); attr(8,1,13,9); attr(10,1,13,10); attr(11,2,13,11);
     } else {
       gl.bindBuffer(gl.ARRAY_BUFFER, rounded ? bodyMesh : buffer);
       const stride=rounded ? 7 : 4;
@@ -107,7 +111,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
   let previousTurn;
   return {
     landscape(ground, indices, objects, rollingStock) {
-      upload(terrain, ground, 9, gl.STATIC_DRAW);
+      upload(terrain, ground, 13, gl.STATIC_DRAW);
       gl.bindVertexArray(terrain.vao);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, groundIndices);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
@@ -136,6 +140,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       if(canvas.width!==width || canvas.height!==height) {canvas.width=width;canvas.height=height;}
       shadows.begin();
       gl.useProgram(depthProgram);
+      materials.bindDepth();
       gl.uniform3f(depthSun,sunX,sunY,sunZ);
       gl.uniform3f(shadowWindow,0,0,160);
       world(depthLens,width/height,blend,dawn,departure,true);
@@ -151,12 +156,15 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       gl.disable(gl.DEPTH_TEST);
       gl.bindVertexArray(null);
       gl.useProgram(skyProgram);
+      environment.bind(skyProgram);
       gl.uniform3f(skySun,sunX,sunY,sunZ);
       gl.uniform4f(skyRotation,dx,dz,cp,sp);
       gl.uniform4f(sky,width/height,dawn,time,seed);
       gl.drawArrays(gl.TRIANGLES,0,3);
       gl.enable(gl.DEPTH_TEST);
       gl.useProgram(program);
+      materials.bind();
+      environment.bind(program);
       gl.uniform3f(camera,x,y,z);
       gl.uniform4f(rotation,dx,dz,cp,sp);
       gl.uniform3f(surfaceSun,sunX,sunY,sunZ);
@@ -178,6 +186,8 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       gl.deleteBuffer(buffer);
       gl.deleteBuffer(bodyMesh);
       gl.deleteBuffer(groundIndices);
+      materials.dispose();
+      environment.dispose();
       gl.deleteProgram(program);
       gl.deleteProgram(skyProgram);
       gl.deleteProgram(depthProgram);
