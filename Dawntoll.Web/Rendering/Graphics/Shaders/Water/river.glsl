@@ -22,7 +22,8 @@ vec3 riverColor() {
     vec3 sky=skySource.z>.5 ? environmentColor(ray,2.) :
         clearDawnSky(ray,max(dot(ray,solarDirection),0.),lens.z);
     float fresnel=.14+.77*pow(1.-clamp(dot(n,eye),0.,1.),4.);
-    vec3 water=mix(bed*mix(vec3(.17,.23,.36),vec3(1.),skyPhase.x),dawnAir(sky,ray,lens.z),fresnel);
-    vec3 glint=pow(sunSpectrum(),vec3(.52))*skyPhase.z+vec3(.49,.67,.95)*skyPhase.w;
+    vec3 nightBed=vec3(.17,.23,.36)+moonSpectrum*.26*skyPhase.w;
+    vec3 water=mix(bed*mix(nightBed,vec3(1.),skyPhase.x),dawnAir(sky,ray,lens.z),fresnel);
+    vec3 glint=pow(sunSpectrum(),vec3(.52))*skyPhase.z+moonSpectrum*skyPhase.w;
     return water+glint*pow(max(dot(ray,keyDirection),0.),150.)*.86;
 }

@@ -12,7 +12,7 @@ internal readonly record struct ValleyLight(Vector3 Sun, Vector3 Moon, float Day
         var sun = DawnPass.Sun(progress);
         var moon = DawnPass.Moon(progress);
         return new(sun, moon, Fade(-.20f,.105f,sun.Y), Fade(.19f,.32f,sun.Y),
-            Fade(0,.115f,sun.Y), Fade(0,.30f,moon.Y));
+            Fade(0,.115f,sun.Y), Fade(0,.22f,moon.Y));
     }
 
     private static float Fade(float start,float end,float height)

@@ -12,7 +12,7 @@ vec3 nightObjects(vec3 ray) {
     vec2 uv=vec2(.5+yaw,.5+asin(clamp(ray.y,-1.,1.))*.31830989);
     float q=max(0.,1.-dot(ray,lunarDirection));
     vec3 stars=texture(starField,uv).rgb*smoothstep(-.01,.14,ray.y);
-    vec3 halo=vec3(.13,.21,.38)*exp(-q*85.)*skyPhase.w;
+    vec3 halo=moonSpectrum*.34*exp(-q*85.)*skyPhase.w;
     vec3 color=stars*(1.-.78*exp(-q*50.))+halo;
     if(q<.0005 && lunarDirection.y>-.025) {
         vec3 right=normalize(vec3(lunarDirection.z,0,-lunarDirection.x));

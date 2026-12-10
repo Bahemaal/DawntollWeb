@@ -4,19 +4,20 @@ uniform vec3 solarDirection;
 uniform vec3 lunarDirection;
 uniform vec4 skyPhase;
 
-const vec3 moonSpectrum=vec3(.38,.57,1.);
+const vec3 moonSpectrum=vec3(.84,.91,1.);
 
 vec3 sunSpectrum() {
     return mix(vec3(1.,.080,.032),vec3(1.,.56,.137),skyPhase.y);
 }
 vec3 directLight() {
-    return sunSpectrum()*mix(5.8,2.64,skyPhase.y)*skyPhase.z + moonSpectrum*.46*skyPhase.w;
+    return sunSpectrum()*mix(5.8,2.64,skyPhase.y)*skyPhase.z + moonSpectrum*1.65*skyPhase.w;
 }
 vec3 nightAir(vec3 ray) {
     float belt=exp(-8.*abs(ray.y-.025));
     float east=max(dot(ray.xz,normalize(solarDirection.xz)),0.);
     float firstLight=smoothstep(-.24,-.018,solarDirection.y);
     return mix(vec3(.020,.030,.073),vec3(.060,.085,.14),belt)
+        +moonSpectrum*(.012+.036*belt)*skyPhase.w
         +vec3(.70,.205,.135)*belt*pow(east,9.)*(.22+.78*firstLight);
 }
 vec3 clearDawnSky(vec3 ray,float alignment,float progress) {

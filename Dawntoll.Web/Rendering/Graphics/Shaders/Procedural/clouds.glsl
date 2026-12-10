@@ -20,7 +20,7 @@ vec3 dawnClouds(vec3 clearSky,vec3 ray,float time,float seed,float facing) {
     vec3 cloud=dawnAir(mix(shadow,lit,rim),ray,sky.y);
     if(skyPhase.x<1.) {
         float moonHalo=exp(-55.*max(0.,1.-dot(ray,lunarDirection)));
-        vec3 silver=vec3(.05,.074,.12)*rim*(1.+moonHalo*2.)*skyPhase.w;
+        vec3 silver=moonSpectrum*.15*rim*(1.+moonHalo*2.)*skyPhase.w;
         cloud=mix(nightAir(ray)*.78+silver,cloud,skyPhase.x);
     }
     return mix(wispySky,cloud,cover*mix(.54,.94,skyPhase.x));
