@@ -201,7 +201,8 @@ Check("bat and wildlife checkpoints retain distinct item kinds and station layou
     Assert(guest.Apply(host.Step()) && guest.State.Layout == frame.Layout);
     Assert(guest.State.Life!.Animals.SequenceEqual(host.State.Life!.Animals));
 
-    var wildlife = previous with { Version = "0.1.9", World = frame with { Layout = 0 } };
+    var wildlifeItems = frame.Supplies.Select(s => s.Kind == ItemKind.Bat ? s with { Kind = ItemKind.WireBat } : s).ToArray();
+    var wildlife = previous with { Version = "0.1.9", World = frame with { Layout = 0, Supplies = wildlifeItems } };
     var restored = CrewLobby.Load(wildlife.ToJson())!.World!;
     Assert(restored.Layout == 0 && restored.Supplies.Skip(WorldInventory.FirstMeat).All(s => s.Kind == ItemKind.Meat));
 });

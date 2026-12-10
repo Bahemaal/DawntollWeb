@@ -1,7 +1,7 @@
 using Dawntoll.Core.Simulation;
 using System.Numerics;
 
-namespace Dawntoll.Web.Rendering.Scene;
+namespace Dawntoll.Web.Rendering.Scene.Animation;
 
 internal sealed class FallenRig(FallenBody from,FallenBody to,float blend)
 {
