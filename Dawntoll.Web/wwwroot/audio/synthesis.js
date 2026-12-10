@@ -54,6 +54,15 @@ export function soundBuffer(context,kind,variant) {
     case 'gravel': crunch(.12,16,4600); break;
     case 'board': wood(0,.84); rustle(.075,.12,670,.23,.22); break;
     case 'steel': ring(0,82,.12,.43); metal(.008,357,.55); break;
+    case 'exhaust':
+      rustle(0,.29,1700,.75,.07);
+      rustle(.045,.17,530,.47,.12);
+      ring(0,82,.16,.34,-.39);
+      break;
+    case 'steamValve':
+      rustle(0,1.35,3900,.68,.09);
+      rustle(.22,.96,1350,.38,.16);
+      break;
     case 'wheels':
       for(const at of [0,.115]) {
         ring(at,68,.22,.71,-.18);

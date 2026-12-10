@@ -40,7 +40,7 @@ public sealed partial class ValleyRenderer
         foreach(var body in interval.End.Bodies ?? [])
         {
             if(body.Actor<0 && body.Born>interval.Tick) continue;
-            var barbedWire=body.Actor<0 && Array.Find(interval.End.Walkers,w=>w.Id==~body.Actor)?.BarbedWire==true;
+            var barbedWire=body.Actor<0 && (body.Wire ?? (Array.Find(interval.End.Walkers,w=>w.Id==~body.Actor)?.BarbedWire==true));
             if(body.Velocity==null && _sleeping.TryGetValue(body.Id,out var saved) &&
                 ReferenceEquals(saved.Body,body) && saved.BarbedWire==barbedWire)
             {
@@ -58,6 +58,7 @@ public sealed partial class ValleyRenderer
         {
             var prior=interval.Start.Walkers;
             var old=(uint)w.Id<(uint)prior.Length && prior[w.Id].Id==w.Id ? prior[w.Id] : Array.Find(prior,x=>x.Id==w.Id) ?? w;
+            if (w.Health>0 && (old.Health==0 || old.Position.DistanceSquared(w.Position)>300*300)) old=w;
             if((interval.Tick<interval.End.Tick ? old.Health : w.Health)==0) continue;
             var at=Position(w.Position);
             var impact=interval.Tick>=w.HitTick ? w : old;
@@ -69,6 +70,17 @@ public sealed partial class ValleyRenderer
         void Player(PlayerState p)
         {
             if(p.Health==0) return;
+            if (interval.End.Voyage.Cinematic)
+            {
+                if (interval.End.Voyage.Phase != Dawntoll.Core.Simulation.Voyages.VoyagePhase.Boarding) return;
+                var index=Array.IndexOf(interval.End.Players,p);
+                var at=_film.Actor(interval.End,index,interval.Tick);
+                var previous=_film.Actor(interval.End,index,interval.Tick-.1f);
+                var bearing=at==previous ? p.Heading : (int)(MathF.Atan2(at.X-previous.X,at.Z-previous.Z)*180/MathF.PI);
+                var elapsed=(interval.Tick-interval.End.Voyage.Since)/Dawntoll.Core.Simulation.Voyages.Voyage.BoardingTicks-index;
+                Figure(p.Id,previous,at,bearing,bearing,1,dt,elapsed is >=.77f and <1,sprinting:elapsed is >=0 and <.77f);
+                return;
+            }
             var old=Array.Find(interval.Start.Players,x=>x.Id==p.Id) ?? p;
             if(old.Health==0) old=p;
             Figure(p.Id,PlayerPosition(old),PlayerPosition(p),old.Heading,p.Heading,interval.Blend,dt,p.Lift>0,
@@ -77,6 +89,8 @@ public sealed partial class ValleyRenderer
         foreach(var p in interval.End.Players) if(p.Id!=localId) Player(p);
         WildlifePose(interval, eye, dt);
         Rotors(interval, dt);
+        var distance=Train.DepartureFilm.Distance(interval.End,interval.Tick);
+        Train.SteamEngine.Motion(_instances,distance,interval.End.Voyage.Cinematic ? (interval.Tick-interval.End.Voyage.Since)*.1f : -1);
         CopyPose(_instances,ref _nearPose);
         _instances.Clear();
         if(Array.Find(interval.End.Players,p=>p.Id==localId) is { } self) Player(self);
@@ -105,7 +119,7 @@ public sealed partial class ValleyRenderer
 
     private void Figure(int key,Vector3 from,Vector3 to,int before,int after,float blend,float dt,bool airborne,
         bool carrying=false,FallenRig? rig=null,float hit=0,Vector3 push=default,List<Instance>? output=null,bool barbedWire=false,
-        (float Windup,float Strike) attack=default)
+        (float Windup,float Strike) attack=default,bool sprinting=false)
     {
         var infected=key<0;
         var variant=ActorAppearance.Seed(key,_costumeSeed);
@@ -119,11 +133,11 @@ public sealed partial class ValleyRenderer
         advance.Y=0;
         var distance=advance.Length();
         gait.Previous=root;
-        var moving=distance>.0001f && distance<2 && !airborne;
+        var moving=sprinting || distance>.0001f && distance<2 && !airborne;
         var cycle=infected ? 1.03f+style*.055f : 1.8f;
         if(moving)
         {
-            var nextPhase=gait.Phase+distance/cycle;
+            var nextPhase=gait.Phase+(sprinting ? dt*2.7f : distance/cycle);
             var contact=(int)(nextPhase*2)!=(int)(gait.Phase*2);
             _sound?.Foot(key,root,contact,infected && nextPhase%1<.5f);
             gait.Phase=nextPhase%1;
@@ -136,7 +150,7 @@ public sealed partial class ValleyRenderer
         var limp=infected ? Math.Max(0,wave*badSide)*weight : 0;
         var height=ActorAppearance.Height(key,_costumeSeed);
         var hips=new Vector3(wave*weight*.045f,.84f-Math.Abs(wave)*weight*.036f-limp*.068f,0);
-        var shoulder=hips+new Vector3(infected ? badSide*.061f : 0,.52f,infected ? .185f : .012f);
+        var shoulder=hips+new Vector3(infected ? badSide*.061f : 0,.52f,infected ? .185f : sprinting ? .14f : .012f);
         if(infected && rig==null)
         {
             var relax=1-MathF.Exp(-dt*17);
@@ -290,6 +304,11 @@ public sealed partial class ValleyRenderer
             var arm=shoulder+new Vector3(side*frameWidth*.87f,-.044f,0);
             var elbow=arm+new Vector3(side*.047f,infected ? -.17f+lift*.046f : -.25f,infected ? .17f : lift*.13f);
             var wrist=elbow+new Vector3(-side*.033f,infected ? (side==badSide ? -.07f : .075f)+lift*.06f : -.18f,infected ? .238f : .09f+lift*.095f);
+            if(sprinting)
+            {
+                elbow+=Vector3.UnitZ*lift*.10f;
+                wrist=elbow+new Vector3(-side*.04f,.04f+lift*.09f,.19f);
+            }
             if(infected && rig==null)
             {
                 var raisedElbow=arm+new Vector3(side*.225f,.095f,-.13f);

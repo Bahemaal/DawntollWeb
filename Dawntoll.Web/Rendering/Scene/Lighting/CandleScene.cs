@@ -56,7 +56,7 @@ internal static class CandleScene
             var before=Array.Find(start.Supplies,s=>s.Id==item.Id) ?? item;
             var a=Base(map,before,start);
             var b=Base(map,item,end);
-            var burn=Burn.At(end.Tick,item.Id);
+            var burn=Burn.At(end.Tick-end.Voyage.Arrival,item.Id);
             var rolling=item.Carrier==0 && item.Flight==null && map.Shelters.Any(s=>s.IsRailcar && s.Bounds.Contains(item.Position));
             var mine=local!=0 && item.Carrier==local;
             var origin=mine ? Vector3.Zero : a;

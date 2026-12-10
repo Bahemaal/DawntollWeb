@@ -174,6 +174,10 @@ internal sealed class ValleySound(ValleyMap map,int localId)
                 Cue("wash",owner.Position);
         }
         if(frame.Repaired>old.Repaired) Cue("repair",RailwayGame.Train,1,1);
-        if(frame.Departed && !old.Departed) Cue("whistle",RailwayGame.Train,1,2.4f);
+        if(frame.Departed && !old.Departed)
+        {
+            Cue("steamValve",RailwayGame.Train,.85f,3.2f);
+            Cue("whistle",RailwayGame.Train,1,2.4f);
+        }
     }
 }

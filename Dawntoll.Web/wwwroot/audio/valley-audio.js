@@ -19,7 +19,7 @@ function mixer(ctx) {
   master.connect(limiter).connect(ctx.destination);
   const sounds=new Map(), voices=new Set();
   const ear=ctx.listener;
-  let eyeX=0,eyeY=0,eyeZ=0,lastTick=-1,lastJoint=0;
+  let eyeX=0,eyeY=0,eyeZ=0,lastTick=-1,lastJoint=0,lastStroke=0;
   const panner=radius=>{
     const pan=ctx.createPanner();
     pan.panningModel='equalpower';
@@ -113,6 +113,9 @@ function mixer(ctx) {
       const joint=Math.floor(departure/1.6);
       if(joint>lastJoint) play('wheels',x,y-1.6,z,.82,joint);
       lastJoint=joint;
+      const stroke=Math.floor(departure/.9);
+      if(stroke>lastStroke) play('exhaust',0,2.7,departure+4.9,.87,stroke,52);
+      lastStroke=stroke;
       if(ear.forwardX) {
         ear.forwardX.value=dx*cp; ear.forwardY.value=sp; ear.forwardZ.value=-dz*cp;
         ear.upX.value=-dx*sp; ear.upY.value=cp; ear.upZ.value=dz*sp;

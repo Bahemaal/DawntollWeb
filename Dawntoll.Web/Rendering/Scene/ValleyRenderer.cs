@@ -1,4 +1,6 @@
 using Dawntoll.Core.Simulation;
+using Dawntoll.Core.Simulation.Voyages;
+using Dawntoll.Web.Rendering.Scene.Train;
 using Dawntoll.Core.World;
 using Dawntoll.Core.World.Actors;
 using Dawntoll.Web.Rendering.Graphics;
@@ -32,10 +34,9 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
     private WorldFrame? _frame;
     private WorldFrame? _start;
     private readonly ValleyPlayback _playback = new();
+    private readonly DepartureFilm _film = new(map);
     private readonly ValleySound? _sound = localId==0 ? null : new(map,localId);
     private (int? Id, ItemKind? Kind, int Dirt) _held;
-    private double _departureTime;
-    private float _departure;
     private double _clock;
     private float _yaw = heading * MathF.PI / 180;
     private float _pitch = -.035f;
@@ -78,7 +79,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
                 _eye=PlayerPosition(previous)+new Vector3(0,1.65f,0);
                 _travel=PlayerPosition(player)-PlayerPosition(previous);
             }
-            else Carried(player,previous,frame.Supplies);
+            else if (!frame.Voyage.Cinematic) Carried(player,previous,frame.Supplies);
         }
         if (frame.Life is { } life) DroneHull(life, start.Life ?? life);
         return InstanceBytes();
@@ -132,7 +133,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
             }
             var actors = Scene(frame,interval.Start);
             _instances.Clear();
-            if (frame.Players.FirstOrDefault(p=>p.Id==localId) is { } local)
+            if (!frame.Voyage.Cinematic && frame.Players.FirstOrDefault(p=>p.Id==localId) is { } local)
                 Carried(local,interval.Start.Players.FirstOrDefault(p=>p.Id==localId) ?? local,frame.Supplies);
             var body = InstanceBytes();
             _instances.Clear();
@@ -142,7 +143,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
             CandleScene.Upload(gpu,map,_lanterns,localId,interval.Start,frame);
             var held = localId == 0 ? null : WorldInventory.Held(frame.Supplies,localId);
             var appearance = (held?.Id, held?.Kind, held?.Dirt ?? 0);
-            if (appearance != _held) { gpu.InvokeVoid("equip",HeldModel(held)); _held=appearance; }
+            if (_frame == null || appearance != _held) { gpu.InvokeVoid("equip",HeldModel(held)); _held=appearance; }
             _frame=frame;
             _start=interval.Start;
         }
@@ -154,7 +155,9 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         if(_sound!=null) _sound.Listener=eye;
         Animate(gpu,interval,now,eye);
         _sound?.Update(gpu,interval.Start,now);
-        var dawn=Math.Min(1,interval.Tick/RailwayGame.SunriseTick);
+        var dawn=interval.End.Voyage.Light(interval.Tick);
+        if (interval.End.Voyage.Phase == VoyagePhase.Travel)
+            dawn = DepartureFilm.Shot(interval.End) switch { 1 => .05f, 2 => .62f, 3 => 0, _ => dawn };
         var light=ValleyLight.At(map.Sky,dawn);
         var shadowDirection=light.ShadowDirection;
         var right=Vector3.Normalize(new Vector3(shadowDirection.Z,0,-shadowDirection.X));
@@ -178,12 +181,15 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
     {
         var seconds=(float)Math.Clamp((now-_clock)/1000,0,.05);
         _clock=now;
-        if (frame.Departed)
-        {
-            if (_departureTime == 0) _departureTime=now;
-            _departure=Math.Min(26,(float)(now-_departureTime)*.0035f);
-        }
         var interval=Prepare(gpu,frame,now);
+        if (interval.End.Voyage.Cinematic)
+        {
+            var shot=_film.Camera(interval.End,interval.Tick);
+            var direction=Vector3.Normalize(shot.Focus-shot.Eye);
+            Draw(gpu,interval,now,shot.Eye,MathF.Atan2(direction.X,direction.Z),MathF.Asin(direction.Y),
+                DepartureFilm.Distance(interval.End,interval.Tick),0,fpv:true);
+            return;
+        }
         var player=interval.End.Players.First(p=>p.Id==localId);
         if(player.Health==0 && interval.End.Bodies?.LastOrDefault(b=>b.Actor==localId) is {} body)
         {
@@ -216,10 +222,10 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
             Draw(gpu, interval, now, camera, _yaw, _pitch, 0, 0, fpv: true);
             return;
         }
-        var eye=frame.Departed ? new Vector3(0,2.1f,_departure+.7f) : _eye+_travel*interval.Blend;
+        var eye=_eye+_travel*interval.Blend;
         var lastSwing=player.LastSwingTick;
         var swing=lastSwing==0 ? 0 : MathF.Sin(MathF.PI*Math.Clamp((interval.Tick-lastSwing)/RailwayGame.SwingDurationTicks,0,1));
-        Draw(gpu,interval,now,eye,_yaw,_pitch,_departure,swing);
+        Draw(gpu,interval,now,eye,_yaw,_pitch,0,swing);
     }
 
     private Vector3 DeathCamera(Vector3 focus,int heading)

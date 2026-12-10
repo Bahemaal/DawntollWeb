@@ -52,6 +52,7 @@ public sealed partial class ValleyRenderer
     {
         _instances.Clear();
         foreach (var car in map.Shelters.Where(s => s.IsRailcar)) Structure(car);
+        _instances.AddRange(Train.SteamEngine.Hull());
         foreach (var lamp in _lanterns.Where(l=>l.OnTrain)) _instances.AddRange(lamp.Housing());
         return InstanceBytes();
     }
