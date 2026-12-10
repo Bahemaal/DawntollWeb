@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
     <RestoreConfigFile>$(MSBuildThisFileDirectory)build/NuGet.Config</RestoreConfigFile>
-    <Version>0.1.3</Version>
+    <Version>0.1.4</Version>
   </PropertyGroup>
 </Project>

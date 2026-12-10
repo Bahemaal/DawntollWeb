@@ -33,7 +33,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
     private WorldFrame? _start;
     private readonly ValleyPlayback _playback = new();
     private readonly ValleySound? _sound = localId==0 ? null : new(map,localId);
-    private (int? Id, int Dirt) _held;
+    private (int? Id, ItemKind? Kind, int Dirt) _held;
     private double _departureTime;
     private float _departure;
     private double _clock;
@@ -131,7 +131,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
             gpu.InvokeVoid("upload",actors,body,InstanceBytes());
             CandleScene.Upload(gpu,map,_lanterns,localId,interval.Start,frame);
             var held = localId == 0 ? null : WorldInventory.Held(frame.Supplies,localId);
-            var appearance = (held?.Id, held?.Dirt ?? 0);
+            var appearance = (held?.Id, held?.Kind, held?.Dirt ?? 0);
             if (appearance != _held) { gpu.InvokeVoid("equip",HeldModel(held)); _held=appearance; }
             _frame=frame;
             _start=interval.Start;

@@ -55,7 +55,7 @@ public sealed partial class ValleyRenderer
 
     private void LooseItem(Supply item, Supply previous)
     {
-        var from = previous.Available && !previous.Stowed ? ItemPose(previous) : ItemPose(item);
+        var from = previous.Available && !previous.Stowed && previous.Kind == item.Kind ? ItemPose(previous) : ItemPose(item);
         var to = ItemPose(item);
         for (var i = 0; i < to.Length; i++)
             _instances.Add(to[i] with { Origin = from[i].Origin, Travel = to[i].Origin - from[i].Origin });

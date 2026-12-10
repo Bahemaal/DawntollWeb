@@ -11,7 +11,17 @@
     <div class="item-slot" role="img" aria-label="@(Held == null ? "Пустая рука" : Name(Held))"><HeldIcon Item="Held" /></div>
     @if (Held != null)
     {
-        <div class="equipped"><strong>@Name(Held)</strong>@if (Held is { Kind: not ItemKind.Wrench, Dirt: > 0 }) { <span>Грязь @Held.Dirt/@WorldInventory.MaxDirt</span> }<span class="throw-key"><kbd>@(Gamepad ? "A" : "ПКМ")</kbd> Бросить</span></div>
+        <div class="equipped">
+            <strong>@Name(Held)</strong>
+            @if (Held is { Kind: not ItemKind.Wrench, Dirt: > 0 })
+            {
+                <span>Грязь @Held.Dirt/@WorldInventory.MaxDirt</span>
+            }
+            @if (!CanWrapBat)
+            {
+                <span class="throw-key"><kbd>@(Gamepad ? "A" : "ПКМ")</kbd> Бросить</span>
+            }
+        </div>
     }
 </div>
 @if (Frame.Departed)
@@ -22,12 +32,16 @@ else
 {
     var action = Nearby;
     var explainRepair = Held?.Kind != ItemKind.Wrench && WorldInventory.NearUnrepairedWall(Game.Map,Player.Position,Frame.Supplies);
-    @if (action.Kind != InteractionKind.None || explainRepair)
+    @if (action.Kind != InteractionKind.None || CanWrapBat || explainRepair)
     {
         <div class="interaction-prompt">
             @if (action.Kind != InteractionKind.None)
             {
                 <div><kbd>@(action.Kind is InteractionKind.Repair or InteractionKind.Store or InteractionKind.Rebuild or InteractionKind.Wash ? (Gamepad ? "X" : "ЛКМ") : (Gamepad ? "A" : "ПКМ"))</kbd> @Prompt(action)</div>
+            }
+            @if (CanWrapBat)
+            {
+                <div><kbd>@(Gamepad ? "A" : "ПКМ")</kbd> Снять проволоку и обмотать биту</div>
             }
             @if (explainRepair)
             {
@@ -44,10 +58,12 @@ else
     private WorldFrame Frame => Game.State;
     [Parameter] public Supply? Held { get; set; }
     [Parameter] public Interaction Nearby { get; set; }
+    [Parameter] public bool CanWrapBat { get; set; }
     private int Seconds => Math.Max(0, RailwayGame.SunriseTick - Frame.Tick + 9) / 10;
     private static string Name(Supply item,bool accusative=false) => item.Kind switch
     {
         ItemKind.Wrench => accusative ? "гаечный ключ" : "Гаечный ключ",
+        ItemKind.Bat => accusative ? "биту" : "Бита",
         ItemKind.WireBat => accusative ? "биту с проволокой" : "Бита с проволокой",
         ItemKind.WallSection => accusative ? "обломок стены" : "Обломок стены",
         ItemKind.Candle => accusative ? "свечу" : "Свеча",
