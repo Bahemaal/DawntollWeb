@@ -45,7 +45,7 @@ export async function saveWorld(entry, json, previousSolo) {
         tx.abort();
         return;
       }
-      if (old?.crew === entry.crew && old.tick > entry.tick) return;
+      if (old?.crew === entry.crew && (old.lost || old.tick > entry.tick)) return;
       tx.objectStore('worlds').put(json, entry.key);
       catalog.put(entry);
     };

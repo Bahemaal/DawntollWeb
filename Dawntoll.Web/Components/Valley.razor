@@ -2,6 +2,8 @@
 @inject IJSRuntime Runtime
 @using Dawntoll.Web.Rendering
 @using Dawntoll.Web.Components.Hud
+@using Dawntoll.Core.Simulation.Voyages
+@using Dawntoll.Web.Rendering.Scene.Train
 @{
     var game = Lobby.Game;
     var local = game?.State.Players.FirstOrDefault(p => p.Id == Lobby.LocalName.Id);
@@ -21,24 +23,26 @@
 }
 <section class="game panel" aria-label="Горная долина">
     <div class="panel-title"><h3>Горный перегон</h3><label><input type="checkbox" data-game-sound checked /> Звук</label></div>
-    <div class="game-screen" @ref="_screen">
+    <div class="game-screen @(game?.State.Voyage.Cinematic == true ? "film-running" : "")" @ref="_screen">
+    <div class="film-matte top"></div><div class="film-matte bottom"></div>
     <canvas tabindex="0" @ref="_canvas" aria-label="Игровая сцена. Нажмите для управления"></canvas>
     @if (!_hasFrame && _error == null)
     {
         <RailLoading Text="Готовим рейс" />
     }
     <material-switch hidden></material-switch>
-    <div class="touch-controls" hidden="@(game?.State.Departed != false || local is not { Health: > 0 })">
+    <div class="touch-controls" hidden="@(game?.State.Voyage.Interactive != true || local is not { Health: > 0 })">
         <div class="walk-stick" role="group" aria-label="Стик движения"><span></span></div>
         <TouchActions Holding="@(held != null)" Nearby="nearby.Kind" CanWrapBat="canWrapBat" Field="field.Action" Flying="@(flight != null)" />
     </div>
     @if (game != null && local != null)
     {
-        @if (local.Health==0)
+        <VoyageOverlay Frame="game.State" Leave="Leave" />
+        @if (game.State.Voyage.Interactive && local.Health==0)
         {
             <div class="death-screen" role="status"><span>До возвращения в вагон</span><strong>@((RailwayGame.RespawnTicks+local.LastHitTick-game.State.Tick+9)/10)</strong></div>
         }
-        else
+        else if (game.State.Voyage.Interactive)
         {
             <FieldHud Game="game" Player="local" Gamepad="Gamepad" Held="held" Nearby="nearby"
                 CanWrapBat="canWrapBat" Field="field.Action" FieldAnimal="field.Animal" Flight="flight" Scanned="scanned" />
@@ -100,7 +104,7 @@
             </ul>
         </details>
     }
-    <p>Соберите четыре детали и доставьте к локомотиву. В хвостовом вагоне есть общий стеллаж для вещей. На рассвете исправный поезд покинет долину.</p>
+    <p>Доставьте четыре детали к паровозу до рассвета. После ремонта весь экипаж должен выжить до отправления. На каждом следующем перегоне ожидание увеличивается на минуту.</p>
     <p class="instructions">WASD / левый стик: движение. Бег: удерживайте Shift, L3 или R3. Мышь / правый стик: обзор. ПКМ / A: подобрать, бросить, обмотать биту проволокой или управлять дроном. ЛКМ / X: использовать предмет, кормить или ударить. Пробел / B: прыжок. Esc: освободить мышь.</p>
     <p class="touch-instructions">Передвигайтесь стиком слева. Для обзора ведите пальцем по сцене. Кнопки справа управляют предметами и ударом.</p>
     <p>Дрон стоит у люка в конце линии фонарей. Мясом можно приручить волка или подлечить свою собаку. Собака гуляет поблизости и помогает добить зверя или заражённого, по которому вы попали.</p>
@@ -110,6 +114,10 @@
 @code {
     [Parameter, EditorRequired] public CrewLobby Lobby { get; set; } = null!;
     [Parameter] public bool Gamepad { get; set; }
+    [Parameter] public EventCallback Leave { get; set; }
+    private RailwayGame? _landscape;
+    private WorldFrame? _landscapeFrame;
+    private int? _renderSeed;
     private ElementReference _canvas;
     private ElementReference _screen;
     private ElementReference _toggle;
@@ -139,7 +147,28 @@
     public void RenderFrame(double time, float mouseX, float mouseY, float stickX, float stickY)
     {
         if (_view == null || Lobby.Game == null) return;
-        _renderer!.Render(_view, Lobby.Game.State, time, mouseX, mouseY, stickX, stickY);
+        var game=Lobby.Game;
+        var frame=game.State;
+        var seed=frame.Voyage.Phase==VoyagePhase.Travel ? DepartureFilm.Landscape(frame) : frame.Seed;
+        if (_renderSeed != seed)
+        {
+            _landscape=seed==frame.Seed ? null : new RailwayGame([],seed,frame.Layout);
+            _landscapeFrame=null;
+            _renderer=new(Lobby.LocalName.Id,frame.Players.First(p=>p.Id==Lobby.LocalName.Id).Heading,_landscape?.Map ?? game.Map);
+            _renderSeed=seed;
+        }
+        if (frame.Voyage.Phase==VoyagePhase.Repair && _landscape!=null)
+        {
+            _landscape=null;
+            _renderer=new(Lobby.LocalName.Id,frame.Players.First(p=>p.Id==Lobby.LocalName.Id).Heading,game.Map);
+        }
+        if (_landscape!=null)
+        {
+            if (_landscapeFrame?.Tick!=frame.Tick)
+                _landscapeFrame=_landscape.State with { Tick=frame.Tick, Players=frame.Players, Voyage=frame.Voyage, Departed=true };
+            frame=_landscapeFrame;
+        }
+        _renderer!.Render(_view,frame,time,mouseX,mouseY,stickX,stickY);
         if (_hasFrame) return;
         _hasFrame = true;
         StateHasChanged();
@@ -158,6 +187,7 @@
             var player = Lobby.Game?.State.Players.FirstOrDefault(p => p.Id == Lobby.LocalName.Id);
             if (player == null) return;
             _renderer = new(player.Id, player.Heading, Lobby.Game!.Map);
+            _renderSeed=Lobby.Game.State.Seed;
             _receiver = DotNetObjectReference.Create(this);
             var view = await ValleyDevice.OpenAsync(_module,"createDevice",_canvas,_screen,_toggle,_receiver);
             if (_stop.IsCancellationRequested)

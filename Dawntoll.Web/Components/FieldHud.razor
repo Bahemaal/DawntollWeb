@@ -1,7 +1,6 @@
 @using Dawntoll.Web.Components.Hud
 <div class="field-hud">
     <div class="field-status">
-        <div class="dawn-clock"><span>До рассвета</span><strong>@(Seconds / 60):@((Seconds % 60).ToString("00"))</strong></div>
         <div class="health-meter" role="meter" aria-label="Здоровье" aria-valuemin="0" aria-valuemax="3" aria-valuenow="@Player.Health" title="Здоровье @Player.Health/3">
             @for (var i = 0; i < 3; i++) { <i class="@(i < Player.Health ? "filled" : "")"></i> }
         </div>
@@ -14,11 +13,7 @@
         <div class="equipped"><strong>@Name(Held)@(Held.Kind == ItemKind.Meat ? $" ×{Held.Quantity}" : "")</strong>@if (Held is { Kind: not ItemKind.Wrench, Dirt: > 0 }) { <span>Грязь @Held.Dirt/@WorldInventory.MaxDirt</span> }</div>
     }
 </div>
-@if (Frame.Departed)
-{
-    <div class="interaction-prompt">Поезд ушёл на рассвете</div>
-}
-else
+@if (!Frame.Departed)
 {
     var explainRepair = Held?.Kind != ItemKind.Wrench && WorldInventory.NearUnrepairedWall(Game.Map,Player.Position,Frame.Supplies);
     var left = LeftPrompt();
@@ -66,7 +61,6 @@ else
     [Parameter] public SurveyDrone? Flight { get; set; }
     [Parameter] public Supply? Scanned { get; set; }
     [Parameter] public bool CanWrapBat { get; set; }
-    private int Seconds => Math.Max(0, RailwayGame.SunriseTick - Frame.Tick + 9) / 10;
     private static string Name(Supply item,bool accusative=false) => item.Kind switch
     {
         ItemKind.Wrench => accusative ? "гаечный ключ" : "Гаечный ключ",

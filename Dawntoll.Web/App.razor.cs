@@ -116,6 +116,11 @@ public partial class App
     private async Task ResumeAsync()
     {
         if (_saved == null) return;
+        if (_saved.World?.Voyage.Phase == Core.Simulation.Voyages.VoyagePhase.Lost)
+        {
+            SetNotice("Рейс окончен. Начните новый рейс.", true);
+            return;
+        }
         if (_saved.Host)
         {
             Session.RestoreHost(_saved);
@@ -253,7 +258,8 @@ public partial class App
                 if (_saved is { Host: true, World: { } world } live)
                 {
                     var newer = _worlds.FirstOrDefault(w => w.Host && w.Crew == live.Crew && w.Tick > world.Tick);
-                    if (newer is { CanResume: true }) _saved = await ReadWorldAsync(newer) ?? live;
+                    if (newer is { Lost: true }) _saved = null;
+                    else if (newer is { CanResume: true }) _saved = await ReadWorldAsync(newer) ?? live;
                 }
                 _ready = true;
                 _maintenance = MaintainAsync(_stop.Token);

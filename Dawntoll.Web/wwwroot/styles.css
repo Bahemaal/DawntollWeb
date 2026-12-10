@@ -1,4 +1,6 @@
 :root {
+  --film-black: #080909;
+  --objective-shade: rgb(13 20 21 / 78%);
   --hud-surface: #1c2927eb;
   --hud-ink: #fff4dc;
   --hud-line: #b7bfaa;
@@ -316,3 +318,34 @@ footer p { letter-spacing: 0; font-size: .75rem; margin: 0; }
 .solo-menu p, .archive p { color: var(--muted); margin: .4rem 0; }
 .archive ul { list-style: none; margin: 1rem 0 0; padding: 0; }
 .archive li { padding-block: .85rem; border-block-start: 1px solid var(--line); }
+
+.voyage-objective, .film-caption, .voyage-result {
+  position: absolute; z-index: 4; left: 50%; transform: translateX(-50%);
+  color: var(--hud-paper); text-align: center; pointer-events: none;
+}
+.voyage-objective {
+  top: clamp(.35rem, 1.6%, 1.2rem); width: max-content; max-width: 46%;
+  display: grid; gap: .12em; padding: .38em clamp(.45rem, 1vw, 1rem);
+  border-radius: .3rem; background: var(--objective-shade); line-height: 1.2;
+  font-size: clamp(.65rem, 1.25vw, .95rem);
+}
+.voyage-objective small, .film-caption small, .voyage-result small {
+  color: var(--hud-line); font-weight: 700; text-transform: uppercase; letter-spacing: .12em;
+}
+.voyage-objective span { font-size: .88em; }
+.film-matte {
+  position: absolute; z-index: 3; left: 0; right: 0; height: 9%;
+  background: var(--film-black); pointer-events: none; transition: transform .75s ease-in-out;
+}
+.film-matte.top { top: 0; transform: scaleY(0); transform-origin: top; }
+.film-matte.bottom { bottom: 0; transform: scaleY(0); transform-origin: bottom; }
+.game-screen.film-running:not([data-touch]) .film-matte { transform: scaleY(1); }
+.film-caption { bottom: 9.5%; display: grid; text-shadow: 0 1px 5px var(--film-black); }
+.film-caption strong { font-size: clamp(1.1rem, 2.8vw, 2rem); }
+.film-running .crew-marker, .film-running .scoreboard { visibility: hidden; }
+.voyage-result {
+  inset: 0; width: auto; transform: none; display: grid; align-content: center;
+  justify-items: center; gap: .55rem; background: var(--death-veil); pointer-events: auto;
+}
+.voyage-result strong { font-size: clamp(2.2rem, 6vw, 5rem); line-height: 1; }
+.voyage-result button { margin-top: .6rem; }
