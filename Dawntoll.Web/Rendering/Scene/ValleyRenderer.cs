@@ -153,7 +153,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
     {
         if(_sound!=null) _sound.Listener=eye;
         Animate(gpu,interval,now,eye);
-        _sound?.Update(gpu,interval.End,now);
+        _sound?.Update(gpu,interval.Start,now);
         var dawn=Math.Min(1,interval.Tick/RailwayGame.SunriseTick);
         var light=ValleyLight.At(map.Sky,dawn);
         var shadowDirection=light.ShadowDirection;
@@ -218,7 +218,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         }
         var eye=frame.Departed ? new Vector3(0,2.1f,_departure+.7f) : _eye+_travel*interval.Blend;
         var lastSwing=player.LastSwingTick;
-        var swing=lastSwing==0 ? 0 : MathF.Sin(MathF.PI*Math.Clamp((interval.Tick-lastSwing)/4f,0,1));
+        var swing=lastSwing==0 ? 0 : MathF.Sin(MathF.PI*Math.Clamp((interval.Tick-lastSwing)/RailwayGame.SwingDurationTicks,0,1));
         Draw(gpu,interval,now,eye,_yaw,_pitch,_departure,swing);
     }
 

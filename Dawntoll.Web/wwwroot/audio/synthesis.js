@@ -65,6 +65,19 @@ export function soundBuffer(context,kind,variant) {
     case 'wash': rustle(0,.55,2100,.62,.23); bubbles(.06,30,.4); break;
     case 'swing': rustle(0,.19,2800,.65,.49); break;
     case 'batSwing': rustle(0,.27,1300,.9,.45); rustle(.09,.12,3700,.24,.25); break;
+    case 'walkerWindup':
+    case 'wireWindup':
+      ring(0,89,.25,.50,-.22);
+      ring(.025,176,.23,.26,-.18);
+      rustle(0,.28,1100,.70,.19);
+      if(kind==='wireWindup') {
+        for(const at of [.035,.104,.172,.238]) {
+          rustle(at,.042,4300,.29);
+          ring(at,950+random()*260,.086,.36,-.08);
+          ring(at,2080+random()*520,.052,.23);
+        }
+      }
+      break;
     case 'scuff': rustle(0,.24,1250,.46,.31); break;
     case 'toss': rustle(0,.17,1450,.52,.33); break;
     case 'metalHit': metal(0,284,.91); break;

@@ -16,6 +16,8 @@ public sealed partial class ValleyRenderer
         public float Phase = phase;
         public float Weight;
         public Vector3 Direction = Vector3.UnitZ;
+        public float Windup;
+        public float Strike;
     }
 
     private readonly Dictionary<int,Stride> _strides = [];
@@ -37,6 +39,7 @@ public sealed partial class ValleyRenderer
         bool Distant(Vector3 point) => Vector3.DistanceSquared(eye,point)>24*24;
         foreach(var body in interval.End.Bodies ?? [])
         {
+            if(body.Actor<0 && body.Born>interval.Tick) continue;
             var barbedWire=body.Actor<0 && Array.Find(interval.End.Walkers,w=>w.Id==~body.Actor)?.BarbedWire==true;
             if(body.Velocity==null && _sleeping.TryGetValue(body.Id,out var saved) &&
                 ReferenceEquals(saved.Body,body) && saved.BarbedWire==barbedWire)
@@ -53,11 +56,15 @@ public sealed partial class ValleyRenderer
         }
         foreach(var w in interval.End.Walkers)
         {
-            if(w.Health==0) continue;
             var prior=interval.Start.Walkers;
             var old=(uint)w.Id<(uint)prior.Length && prior[w.Id].Id==w.Id ? prior[w.Id] : Array.Find(prior,x=>x.Id==w.Id) ?? w;
+            if((interval.Tick<interval.End.Tick ? old.Health : w.Health)==0) continue;
             var at=Position(w.Position);
-            Figure(~w.Id,Position(old.Position),at,old.Heading,w.Heading,interval.Blend,dt,false,hit:HitStrength(interval.Tick,w.HitTick),push:new(w.PushX,0,w.PushZ),output:Distant(at) ? _distantFigures : _instances,barbedWire:w.BarbedWire);
+            var impact=interval.Tick>=w.HitTick ? w : old;
+            Figure(~w.Id,Position(old.Position),at,old.Heading,w.Heading,interval.Blend,dt,false,
+                hit:HitStrength(interval.Tick,impact.HitTick),push:new(impact.PushX,0,impact.PushZ),
+                output:Distant(at) ? _distantFigures : _instances,barbedWire:w.BarbedWire,
+                attack:AttackPose(interval,old,w));
         }
         void Player(PlayerState p)
         {
@@ -81,8 +88,24 @@ public sealed partial class ValleyRenderer
     private static float HitStrength(float tick, int hit) =>
         hit > 0 ? Math.Clamp(1 - Math.Max(0,tick-hit)/3.2f,0,1) : 0;
 
+    private static (float Windup,float Strike) AttackPose(RenderInterval interval,Walker old,Walker walker)
+    {
+        if((walker.Attack ?? old.Attack) is not { } attack) return default;
+
+        var duration=walker.BarbedWire ? RailwayGame.BarbedWindupTicks : RailwayGame.WalkerWindupTicks;
+        var canceled=walker.Attack==null && (attack.ImpactTick>interval.End.Tick || walker.HitTick==attack.ImpactTick);
+        var tick=canceled ? interval.Start.Tick : interval.Tick;
+        var start=attack.ImpactTick-duration;
+        const float extension=.85f;
+        var charge=SurfaceNoise.Fade(Math.Clamp((tick-start)/(duration-extension),0,1));
+        var strike=SurfaceNoise.Fade(Math.Clamp((tick-attack.ImpactTick+extension)/extension,0,1));
+        var blend=canceled ? 1-interval.Blend : 1;
+        return (charge*(1-strike)*blend,strike*blend);
+    }
+
     private void Figure(int key,Vector3 from,Vector3 to,int before,int after,float blend,float dt,bool airborne,
-        bool carrying=false,FallenRig? rig=null,float hit=0,Vector3 push=default,List<Instance>? output=null,bool barbedWire=false)
+        bool carrying=false,FallenRig? rig=null,float hit=0,Vector3 push=default,List<Instance>? output=null,bool barbedWire=false,
+        (float Windup,float Strike) attack=default)
     {
         var infected=key<0;
         var variant=ActorAppearance.Seed(key,_costumeSeed);
@@ -114,6 +137,13 @@ public sealed partial class ValleyRenderer
         var height=ActorAppearance.Height(key,_costumeSeed);
         var hips=new Vector3(wave*weight*.045f,.84f-Math.Abs(wave)*weight*.036f-limp*.068f,0);
         var shoulder=hips+new Vector3(infected ? badSide*.061f : 0,.52f,infected ? .185f : .012f);
+        if(infected && rig==null)
+        {
+            var relax=1-MathF.Exp(-dt*17);
+            gait.Windup=Math.Max(attack.Windup,float.Lerp(gait.Windup,0,relax));
+            gait.Strike=Math.Max(attack.Strike,float.Lerp(gait.Strike,0,relax));
+            shoulder+=new Vector3(0,.07f*gait.Windup-.10f*gait.Strike,-.17f*gait.Windup+.22f*gait.Strike);
+        }
         if (push.LengthSquared()>0) shoulder+=Rotate(Vector3.Normalize(push),-yaw)*(.14f*hit);
         var head=shoulder+new Vector3(infected ? badSide*.035f : 0,infected ? .214f : .24f,infected ? .135f : .018f);
         var coat=Jackets[style] * (infected ? 1 : .84f + ((variant>>8)&31)*.014f);
@@ -260,6 +290,15 @@ public sealed partial class ValleyRenderer
             var arm=shoulder+new Vector3(side*frameWidth*.87f,-.044f,0);
             var elbow=arm+new Vector3(side*.047f,infected ? -.17f+lift*.046f : -.25f,infected ? .17f : lift*.13f);
             var wrist=elbow+new Vector3(-side*.033f,infected ? (side==badSide ? -.07f : .075f)+lift*.06f : -.18f,infected ? .238f : .09f+lift*.095f);
+            if(infected && rig==null)
+            {
+                var raisedElbow=arm+new Vector3(side*.225f,.095f,-.13f);
+                var raisedHand=arm+new Vector3(side*.20f,.30f,.045f);
+                elbow=Vector3.Lerp(elbow,raisedElbow,gait.Windup);
+                wrist=Vector3.Lerp(wrist,raisedHand,gait.Windup);
+                elbow=Vector3.Lerp(elbow,arm+new Vector3(side*.09f,-.10f,.285f),gait.Strike);
+                wrist=Vector3.Lerp(wrist,arm+new Vector3(side*.034f,-.125f,.58f),gait.Strike);
+            }
             if(carrying && side>0)
             {
                 elbow=arm+new Vector3(.055f,-.265f,.091f);
