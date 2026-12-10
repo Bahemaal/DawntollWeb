@@ -119,7 +119,7 @@ function createPipeline(canvas, screen, preview, sound, vertexSource, fragmentSo
     else gl.drawArraysInstanced(gl.TRIANGLES, 0, layer.vertices, layer.count);
   }
   const casters=lampCasters(gl,batch,instances,instanceStride);
-  function world(projection, aspect, blend, dawn, departure, includeLocal, planes=null,draw=instances) {
+  function world(projection, aspect, blend, dawn, departure, includeLocal, planes=null,draw=instances,fpv=false) {
     gl.uniform4f(projection,aspect,blend,dawn,0);
     gl.vertexAttrib3f(7,0,0,0);
     gl.vertexAttrib3f(9,0,0,0);
@@ -129,8 +129,8 @@ function createPipeline(canvas, screen, preview, sound, vertexSource, fragmentSo
     draw(candles);
     draw(figures);
     draw(distant);
-    if (includeLocal) { draw(localBody); draw(self); }
-    if (includeLocal && heldCandle.count) {
+    if (includeLocal || fpv) { draw(localBody); draw(self); }
+    if (includeLocal && !fpv && heldCandle.count) {
       gl.uniform1i(shadowHand,1);
       instances(heldCandle);
       gl.uniform1i(shadowHand,0);
@@ -198,7 +198,7 @@ function createPipeline(canvas, screen, preview, sound, vertexSource, fragmentSo
       upload(freightCandles,rolling,instanceStride,gl.DYNAMIC_DRAW);
     },
     draw(x,y,z,dx,dz,cp,sp,blend,dawn,time,seed,turn,departure,lightX,lightY,lightZ,swing,shadowX,shadowY,radius,
-         solarX,solarY,solarZ,moonX,moonY,moonZ,daylight,gold,sunPower,moonPower) {
+         solarX,solarY,solarZ,moonX,moonY,moonZ,daylight,gold,sunPower,moonPower,fpv) {
       sound?.listen(x,y,z,dx,dz,cp,sp,departure);
       function setSky([sun,moon,phase]) {
         gl.uniform3f(sun,solarX,solarY,solarZ);
@@ -221,7 +221,7 @@ function createPipeline(canvas, screen, preview, sound, vertexSource, fragmentSo
         const depth=forward*cp+py*sp;
         const nx=(px*dz-pz*dx)*1.6*height/(width*depth);
         const ny=(py*cp-forward*sp)*1.6/depth;
-        const visible=depth>.15 && Math.abs(nx)<1 && Math.abs(ny)<1;
+        const visible=depth>.15 && Math.abs(nx)<1 && Math.abs(ny)<1 && (anchors[i]>=0 || Math.hypot(px,py,pz)<18);
         label.style.visibility=visible ? 'visible' : 'hidden';
         if (visible) {
           label.style.left=(50+50*nx)+'%';
@@ -268,7 +268,7 @@ function createPipeline(canvas, screen, preview, sound, vertexSource, fragmentSo
       gl.uniform3f(nearWindow,shadowX,shadowY,radius);
       gl.uniformMatrix4fv(handTransform,false,handPose);
       gl.uniform1i(hand,0);
-      world(lens,width/height,blend,dawn,departure,false,cameraPlanes(x,y,z,dx,dz,cp,sp,width/height));
+      world(lens,width/height,blend,dawn,departure,false,cameraPlanes(x,y,z,dx,dz,cp,sp,width/height),instances,fpv);
       gl.depthFunc(gl.LEQUAL);
       gl.depthMask(false);
       gl.bindVertexArray(null);
@@ -280,7 +280,7 @@ function createPipeline(canvas, screen, preview, sound, vertexSource, fragmentSo
       gl.drawArrays(gl.TRIANGLES,0,3);
       gl.depthMask(true);
       gl.depthFunc(gl.LESS);
-      if (heldItem.count || heldCandle.count) {
+      if (!fpv && (heldItem.count || heldCandle.count)) {
         gl.useProgram(program);
         gl.clear(gl.DEPTH_BUFFER_BIT);
         gl.uniform4f(lens,width/height,0,dawn,0);
@@ -320,7 +320,7 @@ function controls(canvas, screen, toggle, receiver) {
   const keys = new Set();
   const events = new AbortController();
   const listen = (element, kind, handler) => element.addEventListener(kind, handler, {signal:events.signal});
-  let mouseX=0, mouseY=0, interact=false, strike=false, drop=false, jump=false, animation;
+  let mouseX=0, mouseY=0, interact=false, strike=false, jump=false, animation;
   const touch=touchControls(canvas,screen,events.signal,(dx,dy)=>{mouseX+=dx;mouseY+=dy;},action=>{
     if(action==='interact') interact=true;
     if(action==='strike') strike=true;
@@ -345,15 +345,13 @@ function controls(canvas, screen, toggle, receiver) {
   });
   listen(canvas,'keydown',event=>{
     if (['Tab','Escape'].includes(event.code)) return;
-    if (['Space','KeyW','KeyA','KeyS','KeyD','KeyE'].includes(event.code)) event.preventDefault();
+    if (['Space','KeyW','KeyA','KeyS','KeyD'].includes(event.code)) event.preventDefault();
     keys.add(event.code);
     if (event.repeat) return;
-    if (event.code === 'KeyQ') drop = true;
-    if (event.code === 'KeyE') interact = true;
     if (event.code === 'Space') jump = true;
   });
   listen(window,'keyup',event=>keys.delete(event.code));
-  listen(canvas,'blur',()=>{keys.clear();interact=strike=drop=jump=false;});
+  listen(canvas,'blur',()=>{keys.clear();interact=strike=jump=false;});
   listen(window,'mousemove',event=>{
     if (document.pointerLockElement === canvas) {
       mouseX += event.movementX;
@@ -365,15 +363,14 @@ function controls(canvas, screen, toggle, receiver) {
     return Array.from(navigator.getGamepads?.() ?? []).find(Boolean);
   };
   const axis = value => Math.abs(value??0)>.16 ? value : 0;
-  const previousButtons = [false,false,false,false];
+  const previousButtons = [false,false,false];
   function sampleButtons(pad) {
-    for (const [slot,button] of [0,2,3,1].entries()) {
+    for (const [slot,button] of [0,2,1].entries()) {
       const pressed=!!pad?.buttons[button]?.pressed;
       if (pressed && !previousButtons[slot]) {
         if (slot===0) interact=true;
         if (slot===1) strike=true;
-        if (slot===2) drop=true;
-        if (slot===3) jump=true;
+        if (slot===2) jump=true;
       }
       previousButtons[slot]=pressed;
     }
@@ -387,15 +384,15 @@ function controls(canvas, screen, toggle, receiver) {
   };
   animation=requestAnimationFrame(render);
   return {
-    input(heading) {
+    input(heading,pitch) {
       touch.resetIfHidden();
       const pad=control();
       sampleButtons(pad);
       const forward=Number(keys.has('KeyW'))-Number(keys.has('KeyS'))-axis(pad?.axes[1])+touch.axes.forward;
       const side=Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+axis(pad?.axes[0])+touch.axes.side;
       const order={forward:Math.round(Math.max(-1,Math.min(1,forward))*100),side:Math.round(Math.max(-1,Math.min(1,side))*100),
-        heading,sprint:keys.has('ShiftLeft')||keys.has('ShiftRight')||!!pad?.buttons[10]?.pressed||!!pad?.buttons[11]?.pressed,use:interact,attack:strike,drop,jump};
-      interact=strike=drop=jump=false;
+        heading,pitch,sprint:keys.has('ShiftLeft')||keys.has('ShiftRight')||!!pad?.buttons[10]?.pressed||!!pad?.buttons[11]?.pressed,use:interact,attack:strike,jump};
+      interact=strike=jump=false;
       return order;
     },
     dispose() {

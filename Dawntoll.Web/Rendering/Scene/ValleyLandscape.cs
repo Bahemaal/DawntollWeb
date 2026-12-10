@@ -7,7 +7,7 @@ namespace Dawntoll.Web.Rendering.Scene;
 
 public sealed partial class ValleyRenderer
 {
-    private const float RackTop = .835f;
+    internal const float RackTop = .835f;
     private byte[] Foundation()
     {
         _instances.Clear();

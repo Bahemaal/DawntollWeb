@@ -45,7 +45,7 @@ public sealed partial class CrewLobby
             }
             catch (JsonException) { return null; }
         }
-        if (data == null || (data.Version != SignalCodec.Version && data.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.1.5" or "0.1.6")) || data.Crew == Guid.Empty || !Callsign.IsValid(data.Name) || !Callsign.IsValid(data.Captain)
+        if (data == null || (data.Version != SignalCodec.Version && data.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.1.5" or "0.1.6" or "0.1.7" or "0.1.8")) || data.Crew == Guid.Empty || !Callsign.IsValid(data.Name) || !Callsign.IsValid(data.Captain)
             || data.Capacity is < 1 or > 6 || data.Passes == null || data.Passes.Length >= data.Capacity
             || data.Passes.Any(p => p == null || !Callsign.IsValid(p.Name) || p.Secret?.Length != 64)
             || data.Passes.Select(p => p.Name).Distinct().Count() != data.Passes.Length
@@ -87,6 +87,7 @@ public sealed partial class CrewLobby
         }
         if (data.World is { Supplies.Length: WorldInventory.FirstCandle } unlit)
             data = data with { World = unlit with { Supplies = [..unlit.Supplies,..WorldInventory.Candles(new(unlit.Seed))] } };
+        if (data.World is { } supplies) data = data with { World = WorldInventory.UpgradeMeat(supplies) };
         return data with { Version=SignalCodec.Version };
     }
 
@@ -100,15 +101,21 @@ public sealed partial class CrewLobby
     private static bool ValidCheckpoint(WorldFrame frame, bool legacy) =>
         frame.Tick >= 0 && frame.Repaired is >= 0 and <= RailwayGame.RepairCost
         && (frame.Bodies==null || frame.Bodies.Select((body,i)=>RailwayGame.ValidBody(body) && body.Id==i && body.Born<=frame.Tick).All(valid=>valid))
-        && frame.Players is { Length: >= 1 and <= 6 } && frame.Players.All(p => p != null && Callsign.IsValid(p.Id))
+        && frame.Players is { Length: >= 1 and <= 6 } && frame.Players.All(p => p != null && Callsign.IsValid(p.Id)
+            && p.LegacyRations is >= 0 and <= ValleyLife.MaxRations && (frame.Supplies?.Length != WorldInventory.ItemCount || p.LegacyRations == 0))
+        && (frame.Life == null || ValleyLife.Valid(frame.Life, frame.Players, frame.Tick, legacy))
         && frame.Players.Select(p => p.Id).Distinct().Count() == frame.Players.Length
-        && frame.Supplies != null && (frame.Supplies.Length is WorldInventory.ItemCount or WorldInventory.FirstCandle || legacy && frame.Supplies.Length is WorldInventory.PartCount or WorldInventory.RackItemCount)
+        && frame.Supplies != null && (frame.Supplies.Length is WorldInventory.ItemCount or WorldInventory.FirstCandle or WorldInventory.FirstMeat
+            || legacy && frame.Supplies.Length is WorldInventory.PartCount or WorldInventory.RackItemCount)
         && frame.Supplies.All(s => s != null && s.Id >= 0 && s.Id < frame.Supplies.Length
             && Enum.IsDefined(s.Kind) && (s.Id is >= WorldInventory.RackItemCount and < WorldInventory.FirstCandle)==(s.Kind==ItemKind.WallSection)
-            && (s.Id>=WorldInventory.FirstCandle)==(s.Kind==ItemKind.Candle)
+            && (s.Id is >= WorldInventory.FirstCandle and < WorldInventory.FirstMeat)==(s.Kind==ItemKind.Candle)
+            && (s.Id>=WorldInventory.FirstMeat)==(s.Kind==ItemKind.Meat)
+            && (s.Kind==ItemKind.Meat ? s.Quantity is >= 0 and <= ValleyLife.MaxRations &&
+                (s.Quantity > 0 ? s.Available || s.Carrier != 0 : !s.Available && s.Carrier == 0 && s.Flight == null) : s.Quantity==0)
             && s.Dirt is >= 0 and <= WorldInventory.MaxDirt && (s.Dirt == 0 || s.Kind is ItemKind.Wrench or ItemKind.WireBat)
             && (s.FittedAt==0 || s.Kind==ItemKind.WallSection && s.FittedAt>0 && s.FittedAt<=frame.Tick && !s.Available && s.Carrier==0 && s.Flight==null)
-            && (!s.Stowed || s.Id<WorldInventory.RackItemCount && s.Available && s.Carrier == 0) && (s.Carrier == 0 || !s.Available && frame.Players.Any(p => p.Id == s.Carrier)))
+            && (!s.Stowed || s.Available && s.Carrier == 0 && s.Flight == null) && (s.Carrier == 0 || !s.Available && frame.Players.Any(p => p.Id == s.Carrier)))
         && frame.Supplies.Where(s => s.Carrier != 0).GroupBy(s => s.Carrier).All(group => group.Count() == 1)
         && frame.Supplies.Select(s => s.Id).Distinct().Count() == frame.Supplies.Length
         && frame.Walkers is { Length: > 0 and <= RailwayGame.WalkerCount } && frame.Walkers.All(w => w != null && w.HitTick >= 0 && w.HitTick <= frame.Tick && w.PushX is >= -42 and <= 42 && w.PushZ is >= -42 and <= 42 && w.Id is >= 0 and < RailwayGame.WalkerCount)

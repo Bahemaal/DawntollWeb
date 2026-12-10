@@ -9,17 +9,27 @@
         InteractionKind.Store => ("Оставить", "M12 2v10m-4-4 4 4 4-4M7 10H5l-3 6v5h20v-5l-3-6h-2M2 16h6l2 2h4l2-2h6"),
         _ => ("Ударить", "M5 15 3 9q0-2 2-2l2 1V6q0-3 3-2l1 2V4q1-3 3-1l1 3q2-3 4 0l2 5-2 6-3 3H8l-3-5Zm2-7 2 4m2-6 2 5m2-5 2 4M8 20v2h9v-3")
     };
+    if (Flying) interact = ("Вернуть дрон", "M3 9l5-5m-5 5 5 5M3 9h12a5 5 0 0 1 0 10h-3");
+    else if (Field == FieldAction.Launch) interact = ("Запустить дрон", "M12 4v7m-4-3 4-4 4 4M6 17h12m-9-3h6v6H9Z");
+    else if (Field is FieldAction.Tame or FieldAction.Heal) strike =
+        (Field == FieldAction.Tame ? "Приручить волка" : "Покормить собаку", "M12 20 4 12C-1 6 8 2 12 8c4-6 13-2 8 4Z");
+    else if (Field == FieldAction.Collect) interact.Label = "Забрать мясо";
 }
 <div class="touch-actions">
     <button type="button" data-action="interact" aria-label="@interact.Label">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="@interact.Path" /></svg>
     </button>
-    <button type="button" data-action="strike" aria-label="@strike.Label">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="@strike.Path" /></svg>
-    </button>
+    @if (!Flying)
+    {
+        <button type="button" data-action="strike" aria-label="@strike.Label">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="@strike.Path" /></svg>
+        </button>
+    }
 </div>
 
 @code {
     [Parameter] public bool Holding { get; set; }
     [Parameter] public InteractionKind Nearby { get; set; }
+    [Parameter] public FieldAction Field { get; set; }
+    [Parameter] public bool Flying { get; set; }
 }
