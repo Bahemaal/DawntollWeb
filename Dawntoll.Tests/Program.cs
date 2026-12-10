@@ -354,6 +354,52 @@ Check("single-slot interactions, weapon hits and ownership replicate", () =>
     Assert(repair == 1 && WorldInventory.Held(items,1) == null);
 });
 
+Check("river banks, impact and all fifteen grime stages survive replication", () =>
+{
+    var initial = new RailwayGame([1], 304);
+    var map = initial.Map;
+    var start = new GroundPoint(350,940);
+    var supplies = initial.State.Supplies.ToArray();
+    supplies[10] = supplies[10] with { Carrier=1, Available=false };
+    var host = new RailwayGame(initial.State with { Players=[new(1,start)], Supplies=supplies,
+        Walkers=[new(0,start.Offset(0,125),3)] });
+    var guest = new RailwayGame(host.State);
+    host.Input(1,new(0,0,0,false,true));
+    Assert(guest.Apply(host.Step()));
+    var hit = host.State.Walkers[0];
+    Assert(hit.Health==2 && hit.Position.Z>start.Z+125 && hit.HitTick==1 && hit.PushZ>0);
+    Assert(guest.State.Walkers[0]==hit && guest.State.Supplies[10].Dirt==1);
+    var resumed = new RailwayGame(JsonSerializer.Deserialize<WorldFrame>(JsonSerializer.Serialize(host.State))!);
+    host.Step(); resumed.Step();
+    Assert(host.State.Walkers[0]==resumed.State.Walkers[0] && resumed.State.Supplies[10].Dirt==1);
+    var player = new PlayerState(1,start);
+    for (var n=1; n<=17; n++)
+    {
+        Walker[] targets=[new(0,start.Offset(0,110),2)];
+        player=WorldInventory.Swing(map,player,supplies,targets,4*n);
+        Assert(supplies[10].Dirt==Math.Min(n,WorldInventory.MaxDirt));
+    }
+    var repaired=0;
+    var bank = new GroundPoint((int)(map.River.Center(0)-map.River.Width(0)-35),0);
+    Assert(!WorldInventory.ApplyHeld(map,player,supplies,ref repaired));
+    Assert(!WorldInventory.ApplyHeld(map,player with { Position=bank,Lift=30 },supplies,ref repaired));
+    Assert(WorldInventory.ApplyHeld(map,player with { Position=bank },supplies,ref repaired));
+    Assert(supplies[10] is { Dirt:0, Carrier:1 } && repaired==0);
+    WorldInventory.Swing(map,player,supplies,[],90);
+    Assert(supplies[10].Dirt==0);
+    foreach(var seed in new[]{-15429,0,991})
+    {
+        var valley=new ValleyMap(seed);
+        for(var z=-ValleyMap.Limit;z<=ValleyMap.Limit;z+=100)
+        {
+            var center=new GroundPoint((int)valley.River.Center(z),z);
+            Assert(valley.GroundHeight(center)<RiverChannel.Level);
+            Assert(valley.Track.Clearance(center)>valley.River.Width(z)+175);
+            Assert(!valley.Shelters.Any(site=>site.Bounds.Contains(center,(int)valley.River.Width(z)+80)));
+        }
+    }
+});
+
 Check("throws rise, strike walls, land and resume identically on the host and guest", () =>
 {
     var game=new RailwayGame([1],49);

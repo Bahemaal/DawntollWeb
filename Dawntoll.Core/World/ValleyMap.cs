@@ -83,6 +83,7 @@ public sealed class ValleyMap
     private readonly int[,] _heights = new int[Cells + 1, Cells + 1];
     public Shelter[] Shelters { get; }
     public ValleyForest Forest { get; }
+    public Landscape.RiverChannel River { get; }
     public RailLine Track { get; }
     public WallRepair[] Repairs { get; }
 
@@ -116,6 +117,7 @@ public sealed class ValleyMap
             sites.Add(new(kinds[i%3],new((i%2==0?-1:1)*outskirts.Next(3200,5800),(i<2?-1:1)*outskirts.Next(6600,8700)),
                 outskirts.Next(300,480),outskirts.Next(260,380),seed));
         Shelters = sites.ToArray();
+        River = new(seed, Shelters);
         Repairs = Shelters.Where(s=>!s.IsRailcar).Select((s,i)=>new WallRepair(s,WorldInventory.RackItemCount+i)).ToArray();
         var peaks = Enumerable.Range(0, 14).Select(i =>
         {
@@ -153,7 +155,7 @@ public sealed class ValleyMap
                 var distance = Math.Max(Math.Max(b.Left - x, x - b.Right), Math.Max(b.Back - z, z - b.Front));
                 height *= SurfaceNoise.Fade(Math.Clamp((distance - 180) / 700f, 0, 1));
             }
-            _heights[ix, iz] = (int)Math.Round(Landscape.DawnPass.Height(x * .01f, z * .01f, (float)height * .01f) * 100);
+            _heights[ix, iz] = River.Bed(x, z, Landscape.DawnPass.Height(x * .01f, z * .01f, (float)height * .01f) * 100);
         }
         Forest = new(this,seed);
     }
@@ -199,7 +201,7 @@ public sealed class ValleyMap
         return Math.Max(GroundHeight(point), Track.SupportHeight(point));
     }
 
-    public bool OpenGround(GroundPoint point, int margin) => !Shelters.Any(s => s.Bounds.Contains(point, margin));
+    public bool OpenGround(GroundPoint point, int margin) => River.BankDistance(point) > margin && !Shelters.Any(s => s.Bounds.Contains(point, margin));
 
     public bool CanStand(GroundPoint point, int margin = 22)
     {

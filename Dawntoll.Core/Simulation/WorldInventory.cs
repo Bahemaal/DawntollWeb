@@ -2,12 +2,13 @@ using Dawntoll.Core.World;
 namespace Dawntoll.Core.Simulation;
 
 public enum ItemKind { Part, Wrench, WireBat, WallSection }
-public enum InteractionKind { None, Take, Repair, Store, Retrieve, Rebuild }
+public enum InteractionKind { None, Take, Repair, Store, Retrieve, Rebuild, Wash }
 
 public readonly record struct Interaction(InteractionKind Kind, Supply? Item = null);
 
 public static class WorldInventory
 {
+    public const int MaxDirt = 15;
     public const int PartCount = 10;
     public const int RackItemCount = PartCount + 2;
     public const int ItemCount = RackItemCount + 10;
@@ -49,6 +50,8 @@ public static class WorldInventory
                 .MinBy(s=>player.Position.DistanceSquared(s.Position));
             if (section != null) return new(InteractionKind.Rebuild,section);
         }
+        if (held is { Dirt: > 0 } && player.Lift == 0 && map.River.BankDistance(player.Position) <= 75)
+            return new(InteractionKind.Wash, held);
         if (held != null && held.Kind != ItemKind.WallSection && map.AtRack(player.Position)) return new(InteractionKind.Store, held);
         if (held != null) return default;
         Supply? closest = null;
@@ -82,6 +85,11 @@ public static class WorldInventory
     public static bool ApplyHeld(ValleyMap map, PlayerState player, Supply[] items, ref int repaired, int tick=1, PlayerState[]? players=null, Walker[]? walkers=null)
     {
         var action = Nearby(map,player,items,repaired);
+        if (action is { Kind: InteractionKind.Wash, Item: {} dirty })
+        {
+            items[Array.IndexOf(items,dirty)] = dirty with { Dirt = 0 };
+            return true;
+        }
         if (action is { Kind:InteractionKind.Rebuild, Item:{} section })
         {
             var repair = map.Repairs[section.Id-RackItemCount];
@@ -125,7 +133,8 @@ public static class WorldInventory
     public static PlayerState Swing(ValleyMap map, PlayerState player, Supply[] items, Walker[] walkers, int tick,out Walker? killed)
     {
         killed=null;
-        var weapon = Held(items, player.Id)?.Kind;
+        var held = Held(items, player.Id);
+        var weapon = held?.Kind;
         if (weapon is not (ItemKind.Wrench or ItemKind.WireBat) || tick - player.LastSwingTick < 4 && player.LastSwingTick != 0) return player;
         var angle = player.Heading * Math.PI / 180;
         var target = walkers.Where(w => w.Health > 0 &&
@@ -134,7 +143,11 @@ public static class WorldInventory
             .MinBy(w => w.Position.DistanceSquared(player.Position));
         if (target != null)
         {
-            var hit=target with { Health = Math.Max(0, target.Health - (weapon == ItemKind.WireBat ? 2 : 1)) };
+            var offset = new System.Numerics.Vector2(target.Position.X-player.Position.X, target.Position.Z-player.Position.Z);
+            var push = (offset.LengthSquared() > 0 ? System.Numerics.Vector2.Normalize(offset) :
+                new((float)Math.Sin(angle), (float)Math.Cos(angle))) * (weapon == ItemKind.WireBat ? 42 : 27);
+            items[Array.IndexOf(items,held!)] = held! with { Dirt = Math.Min(MaxDirt, held.Dirt + 1) };
+            var hit=target with { HitTick=tick, PushX=(int)Math.Round(push.X), PushZ=(int)Math.Round(push.Y), Health = Math.Max(0, target.Health - (weapon == ItemKind.WireBat ? 2 : 1)) };
             walkers[Array.IndexOf(walkers,target)]=hit;
             if(hit.Health==0) killed=hit;
         }

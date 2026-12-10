@@ -103,11 +103,12 @@ public sealed partial class CrewLobby
         && frame.Supplies != null && (frame.Supplies.Length == WorldInventory.ItemCount || legacy && frame.Supplies.Length is WorldInventory.PartCount or WorldInventory.RackItemCount)
         && frame.Supplies.All(s => s != null && s.Id >= 0 && s.Id < frame.Supplies.Length
             && Enum.IsDefined(s.Kind) && (s.Id>=WorldInventory.RackItemCount)==(s.Kind==ItemKind.WallSection)
+            && s.Dirt is >= 0 and <= WorldInventory.MaxDirt && (s.Dirt == 0 || s.Kind is ItemKind.Wrench or ItemKind.WireBat)
             && (s.FittedAt==0 || s.Kind==ItemKind.WallSection && s.FittedAt>0 && s.FittedAt<=frame.Tick && !s.Available && s.Carrier==0 && s.Flight==null)
             && (!s.Stowed || s.Kind!=ItemKind.WallSection && s.Available && s.Carrier == 0) && (s.Carrier == 0 || !s.Available && frame.Players.Any(p => p.Id == s.Carrier)))
         && frame.Supplies.Where(s => s.Carrier != 0).GroupBy(s => s.Carrier).All(group => group.Count() == 1)
         && frame.Supplies.Select(s => s.Id).Distinct().Count() == frame.Supplies.Length
-        && frame.Walkers is { Length: > 0 and <= RailwayGame.WalkerCount } && frame.Walkers.All(w => w != null && w.Id is >= 0 and < RailwayGame.WalkerCount)
+        && frame.Walkers is { Length: > 0 and <= RailwayGame.WalkerCount } && frame.Walkers.All(w => w != null && w.HitTick >= 0 && w.HitTick <= frame.Tick && w.PushX is >= -42 and <= 42 && w.PushZ is >= -42 and <= 42 && w.Id is >= 0 and < RailwayGame.WalkerCount)
         && frame.Walkers.Select(w => w.Id).Distinct().Count() == frame.Walkers.Length;
 
     public void RestoreHost(CrewCheckpoint data)
