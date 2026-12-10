@@ -18,6 +18,8 @@ public partial class App
     private int Capacity { get; set; } = 6;
     private string InvitationMode { get; set; } = "personal";
     private string ServerAddress { get; set; } = "";
+    private bool UseServer { get; set; }
+    private bool Configuring => HostRole && !Session.Active && _rendezvous == null;
     private Rendezvous? _rendezvous;
     private Callsign? _serverCaptain;
     private bool SecurePage => new Uri(Navigation.Uri).Scheme == "https";
@@ -34,7 +36,7 @@ public partial class App
         _rendezvous.Start(saved);
         ShowReset = true;
         ShowExchange = false;
-        if (HostRole) ShowLink(route.Invitation(crew, captain));
+        if (HostRole) { Phase = "waiting"; ShowLink(route.Invitation(crew, captain)); }
         else { Phase = "connecting"; ShowOutput = false; }
     }
 
@@ -171,6 +173,7 @@ public partial class App
         }
         catch (JSException) { AddDiagnostic("CHECKPOINT_UNAVAILABLE"); }
         _saved = null;
+        UseServer = false;
         _returnPrompt = _returnOffer = false;
         await SelectRoleAsync(true);
         await RefreshWorldsAsync();
@@ -187,7 +190,10 @@ public partial class App
     private bool Sending { get; set; }
     private bool ControlsLocked => !_ready || Busy || !Supported;
     private string Phase { get; set; } = "idle";
-    private bool Connected => Phase == "connected";
+    private bool Connected => Phase == "connected" && (!HostRole || Session.Members.Skip(1).Any());
+    private bool ShowInviteTools => !Connected || HostRole && (Session.Started
+        ? _rendezvous == null && (Session.Missing.Any() || _returnOffer)
+        : Session.CanInvite || Session.CanAccept || Session.GatheringOriginalCrew || Session.Missing.Any());
     private bool ShowExchange { get; set; }
     private bool ShowOutput { get; set; }
     private bool ShowReset { get; set; }
@@ -205,7 +211,7 @@ public partial class App
     private string DiagnosticText => _diagnostics.Count == 0 ? "События соединения появятся здесь. Адреса и содержимое ссылок не записываются." : string.Join('\n', _diagnostics);
     private string StatusLabel => Phase switch
     {
-        "gathering" => "Поиск адресов", "waiting" => "Ждём ответ", "connecting" => "Соединяемся", "connected" => $"В эфире · {Session.Members.Count()}/{Session.Capacity}", "failed" => "Нет соединения", "closed" => "Канал закрыт", "disconnected" => "Связь прервана", _ => "Нет связи"
+        "gathering" => "Поиск адресов", "waiting" when _rendezvous != null => "Ждём попутчика", "waiting" => "Ждём ответ", "connecting" => "Соединяемся", "connected" => $"В эфире · {Session.Members.Count()}/{Session.Capacity}", "failed" => "Нет соединения", "closed" => "Канал закрыт", "disconnected" => "Связь прервана", _ => "Нет связи"
     };
 
     protected override void OnInitialized()
@@ -289,7 +295,7 @@ public partial class App
         if (_disposed) return;
         Phase = state;
 
-        if (Connected) { ShowExchange = _rendezvous == null && HostRole && Session.CanAccept; ShowOutput = HostRole && (_rendezvous != null || Session.Shared && Session.CanAccept); SetNotice("Попутчик на связи. Проверьте канал сообщением."); }
+        if (Connected) { ShowExchange = _rendezvous == null && HostRole && Session.CanAccept; ShowOutput = HostRole && (_rendezvous != null || Session.Shared && Session.CanAccept); SetNotice(""); }
         if (state == "disconnected") SetNotice("Связь прервана. Ожидаем восстановления канала.");
         if (state == "closed") SetNotice("Браузер закрыл соединение. Для нового соединения сбросьте сессию.");
         StateHasChanged();
@@ -366,7 +372,7 @@ public partial class App
     {
         if (!Session.Active)
         {
-            var route = string.IsNullOrWhiteSpace(ServerAddress) ? null : SignalRoute.Create(ServerAddress, SecurePage);
+            var route = UseServer ? SignalRoute.Create(ServerAddress, SecurePage) : null;
             Session.Create(Capacity, route == null && Shared);
             Session.Route = route;
             if (route != null)

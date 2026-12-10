@@ -44,27 +44,45 @@
       </section>
     }
     <section class="station" aria-labelledby="station-title">
-      <div class="section-heading"><div><p class="eyebrow">ПЕРЕД ОТПРАВЛЕНИЕМ</p><h2 id="station-title">Соберите экипаж</h2></div><p>До шести человек в одном экипаже.</p></div>
-      <div class="workspace">
+      <div class="section-heading"><h2 id="station-title">@(Session.Active ? "Ваш экипаж" : "Соберите экипаж")</h2>
+        @if (Configuring)
+        {
+          <label class="server-switch"><input id="use-server" type="checkbox" role="switch" @bind="UseServer" disabled="@ControlsLocked" aria-controls="server-settings" />Использовать сервер</label>
+        }
+      </div>
+      @if (Configuring && UseServer)
+      {
+        <div id="server-settings" class="server-settings">
+          <label>Адрес сервера<input id="signal-server" type="text" placeholder="Адрес или IP с портом" autocomplete="off" spellcheck="false" required @bind="ServerAddress" @bind:event="oninput" /></label>
+          <p>Одна ссылка для всего экипажа. Сервер знакомит участников, дальше связь прямая.</p>
+        </div>
+      }
+      <div class="workspace @(Connected ? "online" : "waiting")">
         <section class="connection panel" aria-labelledby="connection-title">
           <div class="panel-title"><h3 id="connection-title">Соединение</h3><span class="capacity">@Session.LocalName.Name</span></div>
-          <p id="instructions" class="instructions">@(HostRole ? "Для входа гостем откройте ссылку от хоста." : (Session.RemoteName ?? _serverCaptain) is { } captain ? $"Подключаемся к {captain.Dative}." : "Для возврата откройте приглашение хоста.")</p>
-          @if (HostRole && !Session.Active && _rendezvous == null)
+          @if (Configuring || !HostRole && !Connected)
           {
-            <label>Мест, включая хоста <select @bind="Capacity">@foreach (var n in Enumerable.Range(2, 5)) { <option value="@n">@n</option> }</select></label>
-            <label for="signal-server">Сервер подключения (необязательно)</label>
-            <input id="signal-server" type="text" placeholder="Адрес или IP с портом" autocomplete="off" spellcheck="false" @bind="ServerAddress" @bind:event="oninput" />
-            @if (!string.IsNullOrWhiteSpace(ServerAddress))
-            {
-              <p>Одна ссылка для всех гостей. Сервер передаст параметры подключения автоматически.</p>
-            }
-            else
-            {
-              <label>Приглашения <select @bind="InvitationMode"><option value="personal">Персональные</option><option value="shared">Общая ссылка</option></select></label>
-              @if (Shared) { <p>В некоторых домашних и мобильных сетях общая ссылка может не сработать. Для разных сетей надёжнее персональные ссылки.</p> }
-            }
+            <p id="instructions" class="instructions">@(HostRole ? "Чтобы присоединиться гостем, откройте приглашение хоста." : (Session.RemoteName ?? _serverCaptain) is { } captain ? $"Подключаемся к {captain.Dative}." : "Для возврата откройте приглашение хоста.")</p>
           }
-          @if (_rendezvous == null && HostRole && (!Session.Active || Session.CanInvite)) { <button id="create" class="primary wide" disabled="@ControlsLocked" @onclick="HostAsync">@(Session.Active ? (Shared ? "Создать общую ссылку" : "Пригласить ещё гостя") : "Создать экипаж")</button> }
+          else if (Connected)
+          {
+            <p class="connection-summary">@(HostRole ? "Вы хост" : "Вы гость") · @Session.Members.Count() из @Session.Capacity в экипаже</p>
+          }
+          @if (Configuring)
+          {
+            <div class="crew-settings">
+              <label>Мест с хостом<select @bind="Capacity">@foreach (var n in Enumerable.Range(2, 5)) { <option value="@n">@n</option> }</select></label>
+              <label>Приглашения
+                @if (UseServer) { <select disabled><option>Общая ссылка</option></select> }
+                else { <select @bind="InvitationMode"><option value="personal">Персональные</option><option value="shared">Общая ссылка</option></select> }
+              </label>
+            </div>
+            @if (!UseServer && Shared) { <p class="instructions">В некоторых сетях общая ссылка может не сработать. Для таких сетей выберите персональные приглашения.</p> }
+          }
+          @if (ShowInviteTools)
+          {
+          <details class="invite-tools" open="@(!Connected)"><summary>Приглашения экипажа</summary>
+          @if (_rendezvous == null && HostRole && (!Session.Active || Session.CanInvite)) { <button id="create" class="primary wide" disabled="@(ControlsLocked || Configuring && UseServer && string.IsNullOrWhiteSpace(ServerAddress))" @onclick="HostAsync">@(Session.Active ? (Shared ? "Создать общую ссылку" : "Пригласить ещё гостя") : "Создать экипаж")</button> }
           @if (_rendezvous == null && _saved is { Capacity: > 1 } && (!Session.Active || (!HostRole && Phase == "failed")) && !_returnPrompt)
           {
             <button class="secondary" id="resume" @onclick="ResumeAsync">@(_saved.Host ? "Восстановить экипаж" : $"Попробовать вернуться в экипаж к {Callsign.Get(_saved.Captain).Dative} как {Callsign.Get(_saved.Name).Name}")</button>
@@ -99,6 +117,8 @@
           {
             <p id="return-roster">Экипаж рейса: @Names(Session.Game!.State.Players.Select(p => p.Id)). На связи @Session.Members.Count() из @Session.Game.State.Players.Length.</p>
           }
+          </details>
+          }
           @if (HostRole && Session.Active && !Session.Started)
           {
             <button id="start-game" disabled="@(ControlsLocked || !Session.CanStart)" class="secondary" @onclick="StartGameAsync">@(Session.GatheringOriginalCrew ? "Продолжить игру" : "Начать игру")</button>
@@ -107,7 +127,6 @@
           <p id="notice" class="notice @(NoticeError ? "error" : "")" role="status" aria-live="polite">@Notice</p>
           @if (ShowReset) { <button id="reset" class="text-button" disabled="@ControlsLocked" @onclick="LeaveAsync">Выйти из экипажа</button> }
           <details><summary>Диагностика соединения</summary><pre id="diagnostics">@DiagnosticText</pre></details>
-          <details><summary>Как это работает</summary><p>С сервером подключения достаточно открыть общую ссылку. В ручном режиме хост отправляет приглашение. Гость открывает его и автоматически получает ответ. Хост вставляет ответ в исходную вкладку - открывается прямой зашифрованный канал.</p><p>Нужен современный браузер и HTTPS. Публичный STUN помогает найти сетевой адрес. При строгом NAT, VPN или блокировке UDP связь может не установиться. Ретранслятора TURN нет.</p><p>Приглашение помечено #invite=, ответ - #answer=. Передавайте ссылки только своему попутчику. В ручном режиме после перезагрузки нужен новый обмен ссылками.</p></details>
         </section>
         <section class="chat panel" aria-labelledby="chat-title">
           <div class="panel-title"><h3 id="chat-title">Радиорубка</h3><span id="connection-status" class="status" data-state="@Phase">@StatusLabel</span></div>
@@ -123,15 +142,17 @@
             </ul>
           </aside>
           <div id="messages" @ref="MessagesElement" class="messages" role="log" aria-live="polite" aria-label="Сообщения экипажа">
-            @if (Messages.Count == 0) { <div id="empty-chat" class="empty-chat"><span class="radio-icon" aria-hidden="true">⌁</span><h4>В эфире пока тихо</h4><p>Подключите попутчика.<br>Здесь появятся ваши сообщения.</p></div> }
+            @if (Messages.Count == 0) { <div id="empty-chat" class="empty-chat"><p>@(Connected ? "Здесь появятся сообщения экипажа." : "Чат откроется после подключения попутчика.")</p></div> }
             @foreach (var message in Messages)
             {
               <article @key="message.Id" class="message @(message.Local ? "local" : "")"><small>@message.Author · @message.ReceivedAt.ToString("HH:mm")</small><p>@message.Text</p></article>
             }
           </div>
-          <form id="chat-form" class="composer" @onsubmit="SendAsync" @onsubmit:preventDefault><label class="sr-only" for="message">Сообщение попутчику</label><input id="message" placeholder="@(Connected ? "Сообщение попутчику..." : "Сначала установите связь")" maxlength="1000" autocomplete="off" disabled="@(!Connected || Sending)" required @bind="MessageText" @bind:event="oninput"><button id="send" class="primary" disabled="@(!Connected || Sending)">Отправить</button></form>
+          @if (Connected) {
+            <form id="chat-form" class="composer" @onsubmit="SendAsync" @onsubmit:preventDefault><label class="sr-only" for="message">Сообщение попутчику</label><input id="message" placeholder="Сообщение экипажу" maxlength="1000" autocomplete="off" disabled="@Sending" required @bind="MessageText" @bind:event="oninput"><button id="send" class="primary" disabled="@Sending">Отправить</button></form>
+          }
           </div>
-          <div class="chat-foot"><span>ПРЯМОЙ КАНАЛ / WEBRTC</span><span>История только в этой вкладке</span></div>
+          @if (Connected) { <div class="chat-foot"><span>Прямой канал · WebRTC</span><span>История в этой вкладке</span></div> }
         </section>
       </div>
     </section>

@@ -66,12 +66,12 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; }
-button, input, textarea { font: inherit; }
+button, input, textarea, select { font: inherit; }
 button, a, input, textarea, summary { -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; min-block-size: 2.75rem; }
 button:disabled { cursor: not-allowed; opacity: .45; }
 button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 4px; }
-input:focus, textarea:focus { outline: 2px solid var(--input-focus); outline-offset: 2px; }
+input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--input-focus); outline-offset: 2px; }
 a { color: inherit; text-decoration: none; }
 .masthead, main, footer { max-inline-size: 85rem; margin-inline: auto; }
 .masthead {
@@ -109,13 +109,25 @@ h1 em { font-style: normal; color: var(--accent); }
 .landscape canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .landscape canvas[hidden] { display: none; }
 .landscape-caption { position: absolute; inset-block-end: 4%; inset-inline: 4%; display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .75rem; font-size: .625rem; font-weight: 600; color: var(--caption); }
-.section-heading { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; margin-block-end: 1.625rem; gap: 1rem 2rem; }
-.section-heading .eyebrow { margin-block-end: .625rem; }
+.section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-block-end: 1rem; gap: .5rem 2rem; }
 h2 { font-size: clamp(1.5rem, 3vw, 1.75rem); letter-spacing: -.04em; margin: 0; font-weight: 600; }
-.section-heading > p { color: var(--muted); font-size: .875rem; flex: 0 1 18rem; line-height: 1.6; margin: 0; }
-.workspace { display: flex; flex-wrap: wrap; gap: 1.375rem; align-items: flex-start; }
-.workspace .connection { flex: 1 1 18rem; }
-.workspace .chat { flex: 3 1 32rem; }
+.section-heading .server-switch { display: inline-flex; align-items: center; gap: .7rem; min-block-size: 2.75rem; margin: 0; cursor: pointer; }
+.server-switch input { appearance: none; position: relative; flex: none; width: 2.6rem; height: 1.5rem; border: 1px solid var(--radio); border-radius: 2rem; background: var(--soft); margin: 0; cursor: inherit; }
+.server-switch input::before { content: ''; position: absolute; inset: .1875rem auto auto .1875rem; width: 1rem; height: 1rem; border-radius: 50%; background: var(--muted); }
+.server-switch input:checked { background: var(--ink); border-color: var(--ink); }
+.server-switch input:checked::before { inset-inline-start: auto; inset-inline-end: .1875rem; background: var(--surface); }
+.server-settings, .crew-settings { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem 1.5rem; }
+.server-settings { padding: 1.125rem var(--panel-padding); background: var(--soft); border-radius: 4px; margin-block-end: 1rem; }
+.server-settings p { flex: 2 1 16rem; align-self: center; max-inline-size: 48ch; font-size: .875rem; line-height: 1.6; color: var(--muted); margin: 0; }
+.server-settings label, .crew-settings label { display: grid; flex: 1 1 12rem; min-inline-size: 0; gap: .5rem; margin: 0; font-size: .8125rem; font-weight: 500; }
+.server-settings label { max-inline-size: 27rem; }
+.crew-settings { margin-block: 1.25rem 1.5rem; }
+.crew-settings select, .server-settings input { inline-size: 100%; min-inline-size: 0; min-block-size: 2.875rem; padding: .65rem .875rem; border: 1px solid var(--brand-divider); border-radius: 3px; background-color: var(--surface); color: var(--ink); font-size: 1rem; font-weight: 400; }
+.crew-settings select:disabled { background-color: var(--soft); color: var(--muted); opacity: 1; }
+.workspace { display: flex; flex-wrap: wrap; gap: clamp(1rem, 2vw, 1.5rem); align-items: stretch; }
+.waiting .connection, .online .chat { flex: 2 1 30rem; }
+.waiting .chat, .online .connection { flex: 1 1 17rem; }
+.connection-summary { font-size: .875rem; color: var(--muted); }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: var(--panel-padding); min-inline-size: 0; }
 .panel-title { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem; margin-block-end: 1.5rem; }
 h3 { font-size: 1.125rem; margin: 0; font-weight: 600; letter-spacing: -.02em; }
@@ -150,7 +162,11 @@ details { margin-block-start: 1.5rem; border-block-start: 1px solid var(--line);
 summary { cursor: pointer; color: var(--ink); font-size: .875rem; min-block-size: 2.75rem; }
 details p { margin-block-end: 0; }
 #diagnostics { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .75rem; line-height: 1.7; max-block-size: 18rem; overflow: auto; }
-.chat { display: flex; flex-direction: column; min-block-size: 29.375rem; }
+.waiting .invite-tools { margin: 0; padding: 0; border: 0; }
+.waiting .invite-tools > summary { display: none; }
+.invite-tools form { margin-block-start: 1rem; }
+.connection #start-game { margin-block-start: 1rem; }
+.chat { display: flex; flex-direction: column; }
 .radio-layout { display: flex; flex-wrap: wrap; align-content: start; gap: 1rem; }
 .roster { flex: 1 1 7rem; }
 .roster h4 { margin: 0 0 .75rem; }
@@ -158,6 +174,9 @@ details p { margin-block-end: 0; }
 .roster li { display: flex; align-items: center; gap: .5rem; }
 .radio-layout .messages { flex: 5 1 17rem; min-inline-size: 0; block-size: clamp(20rem, 45svh, 36rem); }
 .radio-layout .composer { flex-basis: 100%; }
+.waiting .radio-layout { display: grid; gap: .75rem; }
+.waiting .radio-layout .messages { block-size: auto; max-block-size: 12rem; padding: 0; }
+.waiting .empty-chat { display: block; text-align: start; }
 .status { font-size: .75rem; color: var(--muted); background: var(--status); padding: .375rem .5625rem; border-radius: 3px; }
 .status[data-state=connected] { color: var(--success-ink); background: var(--success); }
 .status[data-state=failed] { color: var(--error-ink); background: var(--error); }
