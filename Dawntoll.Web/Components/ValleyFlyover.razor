@@ -43,7 +43,7 @@
         _opening = true;
         try
         {
-            _module ??= await Runtime.InvokeAsync<IJSObjectReference>("import","./graphics/valley.js");
+            _module ??= await Runtime.InvokeAsync<IJSObjectReference>("import",ValleyDevice.ModulePath);
             if (_disposed) return;
             _receiver ??= DotNetObjectReference.Create(this);
             _seed = Seed;

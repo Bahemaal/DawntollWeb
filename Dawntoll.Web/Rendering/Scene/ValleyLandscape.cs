@@ -8,10 +8,16 @@ namespace Dawntoll.Web.Rendering.Scene;
 public sealed partial class ValleyRenderer
 {
     private const float RackTop = .835f;
-    private byte[] Scenery()
+    private byte[] Foundation()
     {
         _instances.Clear();
         Box(new(0,-.55f,0), new(190,.5f,190), new(.35f,.4f,.35f));
+        return InstanceBytes();
+    }
+
+    private byte[] Scenery()
+    {
+        _instances.Clear();
         Rails();
         foreach (var site in map.Shelters.Where(s => !s.IsRailcar)) Structure(site);
         return InstanceBytes();
@@ -177,4 +183,11 @@ public sealed partial class ValleyRenderer
     }
 
     private byte[] InstanceBytes() => MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(_instances)).ToArray();
+
+    private static void CopyPose(List<Instance> instances,ref byte[] buffer)
+    {
+        var pose=MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(instances));
+        if(buffer.Length!=pose.Length) buffer=new byte[pose.Length];
+        pose.CopyTo(buffer);
+    }
 }

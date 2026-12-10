@@ -21,4 +21,3 @@ float cloudMass(vec2 p) {
     }
     return value;
 }
-

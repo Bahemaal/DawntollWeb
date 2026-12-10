@@ -43,9 +43,9 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
     public int Heading => ((int)Math.Round(_yaw * 180 / Math.PI) % 360 + 360) % 360;
 
     private void Box(Vector3 center, Vector3 size, Vector3 color, float angle=0, float taper=1, Vector3 travel=default, float roll=0,
-        Surface material=Surface.Plain, float turn=0, float pitch=0, float coating=0)
+        Surface material=Surface.Plain, float turn=0, float pitch=0, float coating=0,List<Instance>? output=null)
     {
-        _instances.Add(new(center,travel,size,color,new(angle,taper,pitch,roll),new((float)material+coating,turn)));
+        (output ?? _instances).Add(new(center,travel,size,color,new(angle,taper,pitch,roll),new((float)material+coating,turn)));
     }
 
     private Vector3 Position(GroundPoint p) => new(p.X*.01f,(float)map.WalkingHeight(p)*.01f,p.Z*.01f);
@@ -99,7 +99,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         {
             var random = new Random(frame.Seed ^ 0x7d13);
             var terrain = new ValleyTerrain(map, frame.Seed).Build(random);
-            gpu.InvokeVoid("landscape", terrain.Vertices, terrain.Indices, Scenery(), RollingStock());
+            gpu.InvokeVoid("landscape", terrain.Vertices, terrain.Indices, Scenery(), RollingStock(), Foundation());
         }
         if (!ReferenceEquals(frame,_frame) || !ReferenceEquals(interval.Start,_start))
         {
@@ -130,12 +130,12 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
             _frame=frame;
             _start=interval.Start;
         }
-        Animate(gpu,interval,now);
         return interval;
     }
 
-    private static void Draw(IJSInProcessObjectReference gpu, RenderInterval interval, Vector3 eye, float yaw, float pitch, float departure, float swing)
+    private void Draw(IJSInProcessObjectReference gpu, RenderInterval interval, double now, Vector3 eye, float yaw, float pitch, float departure, float swing)
     {
+        Animate(gpu,interval,now,eye);
         var dawn=Math.Min(1,interval.Tick/RailwayGame.SunriseTick);
         var sunlight=ValleyLight.Direction(dawn);
         var right=Vector3.Normalize(new Vector3(sunlight.Z,0,-sunlight.X));
@@ -151,7 +151,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
     public void Flyover(IJSInProcessObjectReference gpu, WorldFrame frame, double now, Vector3 eye, Vector3 focus)
     {
         var direction=Vector3.Normalize(focus-eye);
-        Draw(gpu,Prepare(gpu,frame,now),eye,MathF.Atan2(direction.X,direction.Z),MathF.Asin(direction.Y),0,0);
+        Draw(gpu,Prepare(gpu,frame,now),now,eye,MathF.Atan2(direction.X,direction.Z),MathF.Asin(direction.Y),0,0);
     }
 
     public void Render(IJSInProcessObjectReference gpu, WorldFrame frame, double now, float mouseX, float mouseY, float stickX, float stickY)
@@ -172,7 +172,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
             var focus=Vector3.Lerp(old.Point(Joint.Chest),body.Point(Joint.Chest),interval.Blend);
             var camera=DeathCamera(focus,body.Heading);
             var look=Vector3.Normalize(focus-camera);
-            Draw(gpu,interval,camera,MathF.Atan2(look.X,look.Z),MathF.Asin(look.Y),0,0);
+            Draw(gpu,interval,now,camera,MathF.Atan2(look.X,look.Z),MathF.Asin(look.Y),0,0);
             return;
         }
         if(_watchingBody)
@@ -186,7 +186,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         var eye=frame.Departed ? new Vector3(0,2.1f,_departure+.7f) : _eye+_travel*interval.Blend;
         var lastSwing=player.LastSwingTick;
         var swing=lastSwing==0 ? 0 : MathF.Sin(MathF.PI*Math.Clamp((interval.Tick-lastSwing)/4f,0,1));
-        Draw(gpu,interval,eye,_yaw,_pitch,_departure,swing);
+        Draw(gpu,interval,now,eye,_yaw,_pitch,_departure,swing);
     }
 
     private Vector3 DeathCamera(Vector3 focus,int heading)

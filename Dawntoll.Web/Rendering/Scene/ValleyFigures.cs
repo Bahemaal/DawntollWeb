@@ -23,65 +23,38 @@ public sealed partial class ValleyRenderer
     private int _costumeSeed;
     private static readonly Vector3[] Jackets = [new(.29f,.34f,.23f),new(.39f,.24f,.20f),new(.24f,.31f,.37f),new(.49f,.42f,.26f),new(.25f,.28f,.29f)];
 
-    private const int Rings=7, Sides=12;
-    public static float[] BodyVertices { get; } = MakeBodyVertices();
-    public static byte[] BodyIndices { get; } = MakeBodyIndices();
+    private readonly List<Instance> _distantFigures = [];
+    private byte[] _nearPose = [], _farPose = [], _localPose = [];
 
-    private static float[] MakeBodyVertices()
-    {
-        var mesh=new List<float>((Rings+1)*Sides*7);
-        for(var ring=0;ring<=Rings;ring++)
-        for(var side=0;side<Sides;side++)
-        {
-            var latitude=MathF.PI*(ring/(float)Rings-.5f);
-            var longitude=MathF.Tau*side/Sides;
-            var c=Math.Max(0,MathF.Cos(latitude));
-            var y=MathF.Sin(latitude);
-            var r=MathF.Pow(c,.74f);
-            var normal=Vector3.Normalize(new Vector3(MathF.Pow(c,1.26f)*MathF.Sin(longitude),
-                MathF.CopySign(MathF.Pow(Math.Abs(y),1.26f),y),MathF.Pow(c,1.26f)*MathF.Cos(longitude)));
-            mesh.AddRange([r*MathF.Sin(longitude),MathF.CopySign(MathF.Pow(Math.Abs(y),.74f),y),r*MathF.Cos(longitude),1,normal.X,normal.Y,normal.Z]);
-        }
-        return mesh.ToArray();
-    }
-
-    private static byte[] MakeBodyIndices()
-    {
-        var indices=new List<byte>();
-        static byte Index(int ring,int side) => (byte)(ring*Sides+side%Sides);
-        for(var r=0;r<Rings;r++)
-        for(var s=0;s<Sides;s++)
-        {
-            if(r>0) indices.AddRange([Index(r,s),Index(r,s+1),Index(r+1,s)]);
-            if(r<Rings-1) indices.AddRange([Index(r,s+1),Index(r+1,s+1),Index(r+1,s)]);
-        }
-        return indices.ToArray();
-    }
-
-    private void Animate(IJSInProcessObjectReference gpu,RenderInterval interval,double now)
+    private void Animate(IJSInProcessObjectReference gpu,RenderInterval interval,double now,Vector3 eye)
     {
         var dt=(float)Math.Clamp((now-_poseTime)*.001,0,.12);
         _poseTime=now;
         _costumeSeed=interval.End.Seed;
         _instances.Clear();
+        _distantFigures.Clear();
+        bool Distant(Vector3 point) => Vector3.DistanceSquared(eye,point)>24*24;
         foreach(var body in interval.End.Bodies ?? [])
         {
             if(body.Velocity==null && _sleeping.TryGetValue(body.Id,out var saved) && ReferenceEquals(saved.Body,body))
             {
-                _instances.AddRange(saved.Mesh);
+                (Distant(body.Point(Joint.Chest)) ? _distantFigures : _instances).AddRange(saved.Mesh);
                 continue;
             }
             var old=interval.Start.Bodies is {} prior && body.Id<prior.Length ? prior[body.Id] : body;
-            var begin=_instances.Count;
-            Figure(body.Actor,Vector3.Zero,Vector3.Zero,0,0,1,0,false,rig:new(old,body,interval.Blend),hit:body.Actor<0 ? HitStrength(interval.Tick,body.Born) : 0);
+            var target=Distant(body.Point(Joint.Chest)) ? _distantFigures : _instances;
+            var begin=target.Count;
+            Figure(body.Actor,Vector3.Zero,Vector3.Zero,0,0,1,0,false,rig:new(old,body,interval.Blend),hit:body.Actor<0 ? HitStrength(interval.Tick,body.Born) : 0,output:target);
             if(body.Velocity==null && interval.Tick-body.Born>=4 && (ReferenceEquals(old,body) || interval.Blend>=1))
-                _sleeping[body.Id]=(body,_instances.GetRange(begin,_instances.Count-begin).ToArray());
+                _sleeping[body.Id]=(body,target.GetRange(begin,target.Count-begin).ToArray());
         }
         foreach(var w in interval.End.Walkers)
         {
             if(w.Health==0) continue;
-            var old=Array.Find(interval.Start.Walkers,x=>x.Id==w.Id) ?? w;
-            Figure(~w.Id,Position(old.Position),Position(w.Position),old.Heading,w.Heading,interval.Blend,dt,false,hit:HitStrength(interval.Tick,w.HitTick),push:new(w.PushX,0,w.PushZ));
+            var prior=interval.Start.Walkers;
+            var old=(uint)w.Id<(uint)prior.Length && prior[w.Id].Id==w.Id ? prior[w.Id] : Array.Find(prior,x=>x.Id==w.Id) ?? w;
+            var at=Position(w.Position);
+            Figure(~w.Id,Position(old.Position),at,old.Heading,w.Heading,interval.Blend,dt,false,hit:HitStrength(interval.Tick,w.HitTick),push:new(w.PushX,0,w.PushZ),output:Distant(at) ? _distantFigures : _instances);
         }
         void Player(PlayerState p)
         {
@@ -89,19 +62,21 @@ public sealed partial class ValleyRenderer
             var old=Array.Find(interval.Start.Players,x=>x.Id==p.Id) ?? p;
             if(old.Health==0) old=p;
             Figure(p.Id,PlayerPosition(old),PlayerPosition(p),old.Heading,p.Heading,interval.Blend,dt,p.Lift>0,
-                WorldInventory.Held(interval.End.Supplies,p.Id)!=null);
+                WorldInventory.Held(interval.End.Supplies,p.Id)!=null,output:p.Id!=localId && Distant(PlayerPosition(p)) ? _distantFigures : _instances);
         }
         foreach(var p in interval.End.Players) if(p.Id!=localId) Player(p);
-        var others=InstanceBytes();
+        CopyPose(_instances,ref _nearPose);
         _instances.Clear();
         if(Array.Find(interval.End.Players,p=>p.Id==localId) is { } self) Player(self);
-        gpu.InvokeVoid("poses",others,InstanceBytes());
+        CopyPose(_instances,ref _localPose);
+        CopyPose(_distantFigures,ref _farPose);
+        gpu.InvokeVoid("poses",_nearPose,_localPose,_farPose);
     }
 
     private static float HitStrength(float tick, int hit) =>
         hit > 0 ? Math.Clamp(1 - Math.Max(0,tick-hit)/3.2f,0,1) : 0;
 
-    private void Figure(int key,Vector3 from,Vector3 to,int before,int after,float blend,float dt,bool airborne,bool carrying=false,FallenRig? rig=null,float hit=0,Vector3 push=default)
+    private void Figure(int key,Vector3 from,Vector3 to,int before,int after,float blend,float dt,bool airborne,bool carrying=false,FallenRig? rig=null,float hit=0,Vector3 push=default,List<Instance>? output=null)
     {
         var infected=key<0;
         var variant=ActorAppearance.Seed(key,_costumeSeed);
@@ -146,7 +121,7 @@ public sealed partial class ValleyRenderer
         void Form(Vector3 p,Vector3 size,Vector3 color,Surface material,float pitch=0,float roll=0,float taper=1)
         {
             var angles=rig?.Angles(pitch,roll) ?? new(yaw,pitch,roll);
-            Box(rig?.Position(p*height) ?? root+Rotate(p*height,yaw),size*height,color,angles.X,taper,roll:angles.Z,pitch:angles.Y,material:material,coating:hit>0 ? .5f+hit*.48f : 0);
+            Box(rig?.Position(p*height) ?? root+Rotate(p*height,yaw),size*height,color,angles.X,taper,roll:angles.Z,pitch:angles.Y,material:material,coating:hit>0 ? .5f+hit*.48f : 0,output:output);
         }
         void Bone(Vector3 a,Vector3 b,float width,float depth,Vector3 color,Surface material,float taper=1)
         {
@@ -194,7 +169,7 @@ public sealed partial class ValleyRenderer
             else if(style==2)
             {
                 Form(bib,new(.124f,.13f,.017f),pants*.77f,Surface.Cloth,.29f);
-                foreach(var side in new[]{-1,1})
+                for(var side=-1;side<=1;side+=2)
                     Bone(bib+new Vector3(side*.088f,.10f,.012f),shoulder+new Vector3(side*.13f,.015f,.075f),.027f,.017f,pants,Surface.Cloth);
             }
             else
@@ -204,7 +179,7 @@ public sealed partial class ValleyRenderer
                 if(style==3)
                 {
                     var canvas=new Vector3(.54f,.41f,.23f);
-                    foreach(var side in new[]{-1,1})
+                    for(var side=-1;side<=1;side+=2)
                         Bone(hips+new Vector3(side*.119f,.10f,.108f),shoulder+new Vector3(side*.148f,-.05f,.093f),.05f,.032f,canvas,Surface.Cloth);
                 }
             }
@@ -222,7 +197,7 @@ public sealed partial class ValleyRenderer
                 Form(shoulder+new Vector3(0,.045f,.055f),new(.10f,.048f,.09f),Jackets[(variant>>10)%5],Surface.Cloth,.1f);
         }
         var travel=Rotate(gait.Direction,-yaw);
-        foreach(var side in new[]{-1,1})
+        for(var side=-1;side<=1;side+=2)
         {
             var phase=(gait.Phase+(side>0 ? .5f : 0))%1;
             const float contact=.58f;
@@ -260,9 +235,10 @@ public sealed partial class ValleyRenderer
             var bareArm = infected && (side==badSide || style==2);
             Bone(elbow,wrist,.055f,.057f,bareArm ? skin : coat,bareArm ? complexion : outerwear);
             Form(wrist,new(.052f,.040f,.073f),skin,complexion);
-            if(infected)
+            if(infected && (rig!=null || output!=_distantFigures))
                 for(var digit=0;digit<3;digit++)
                     Bone(wrist+new Vector3((digit-1)*.025f,0,.035f),wrist+new Vector3((digit-1)*.034f,-.032f,.104f-digit*.008f),.012f,.012f,skin,complexion);
+            if(rig==null && output==_distantFigures) continue;
             Skull();
             Form(head+new Vector3(side*.041f,.022f,.101f),new(.022f,.010f,.008f),skin*.52f,features);
             Form(head+new Vector3(side*.041f,.022f,.108f),new(.012f,.0048f,.003f),new(.52f,.49f,.43f),features);

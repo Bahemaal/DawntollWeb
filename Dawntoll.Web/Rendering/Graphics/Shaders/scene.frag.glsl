@@ -64,13 +64,14 @@ void main() {
     if(livingSkin(surface) || surface==SURFACE_FaceDetail || surface==SURFACE_WalkerDetail) finishKind=SURFACE_Skin;
     if(jacket(surface) || surface==SURFACE_Leather) finishKind=SURFACE_Cloth;
     if(metalSurface(surface)) finishKind=SURFACE_Metal;
-    vec3 albedo=weathered(material,modelPoint,finishKind,distanceToEye);
+    bool imageSurface=useMaterials && !ground && objectLayer(surface)>=0;
+    vec3 albedo=imageSurface ? material : weathered(material,modelPoint,finishKind,distanceToEye);
     if(ground && (!useMaterials || groundLayer<0)) {
         if(surface==SURFACE_Plain) valleyGround(albedo,n);
         if(surface==SURFACE_Pebble) pebbleSurface(albedo,n);
     }
     float roughness=-1.;
-    if(!ground && (!useMaterials || objectLayer(surface)<0)) builtSurface(albedo,roughness);
+    if(!ground && !imageSurface) builtSurface(albedo,roughness);
     scanned(ground,albedo,n,roughness);
     if(coating>0. && coating<.5) {
         vec2 uv=vec2(modelPoint.x+modelPoint.z*.71,modelPoint.y-modelPoint.z*.24);
@@ -117,7 +118,7 @@ void main() {
     float glow=pow(max(dot(ray,sunlight),0.),4.);
     vec3 haze=mix(vec3(.55,.53,.67),vec3(1.,.67,.43),glow);
     float fog=1.-exp(-max(0.,distanceToEye-8.)*.0047);
-    if(skySource.z>.5) {
+    if(skySource.z>.5 && fog>0.) {
         haze=environmentColor(normalize(vec3(ray.x,.055,ray.z)),5.);
     }
     pixel=vec4(mix(color,dawnAir(haze,ray,lens.z),fog),1.);

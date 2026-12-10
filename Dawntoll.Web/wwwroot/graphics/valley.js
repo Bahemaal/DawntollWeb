@@ -1,11 +1,11 @@
-import { createShadowTarget } from './shadows.js';
+import { createShadowTarget } from './spatial/shadow-map.js';
 import { bakeProceduralTile } from './materials/bake.js';
 import { cameraPlanes, lightPlanes, terrainBatches } from './spatial/terrain.js';
 import { touchControls } from './touch.js';
 import { materialDevice } from './materials/device.js';
 import { environmentDevice } from './materials/environment.js';
 
-function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, vertices, skyVertex, skyFragment, shadowVertex, shadowFragment, bodyVertices, bodyIndices, tileSource) {
+function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, vertices, skyVertex, skyFragment, shadowVertex, shadowFragment, bodyVertices, bodyIndices, distantIndices, tileSource) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, preserveDrawingBuffer: preview });
   if (!gl) throw Error('Для сцены требуется WebGL 2.');
   function compile(vertex, fragment) {
@@ -45,11 +45,15 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
   const bodyMesh = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER,bodyMesh);
   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(bodyVertices),gl.STATIC_DRAW);
-  const bodyElements=gl.createBuffer();
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,bodyElements);
-  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,bodyIndices,gl.STATIC_DRAW);
+  function indexBuffer(indices) {
+    const buffer=gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,buffer);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
+    return buffer;
+  }
+  const bodyElements=indexBuffer(bodyIndices), distantElements=indexBuffer(distantIndices);
   const instanceStride = 18;
-  function batch(ground, rounded=false) {
+  function batch(ground, rounded=false, distant=false) {
     const vao = gl.createVertexArray();
     const data = gl.createBuffer();
     gl.bindVertexArray(vao);
@@ -61,16 +65,17 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       const stride=rounded ? 7 : 4;
       attr(0,3,stride,0);
       attr(1,1,stride,3);
-      if (rounded) { attr(9,3,stride,4); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,bodyElements); }
+      if (rounded) { attr(9,3,stride,4); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,distant ? distantElements : bodyElements); }
       gl.bindBuffer(gl.ARRAY_BUFFER, data);
       for (let i=0; i<5; i++) attr(i+2, i===4 ? 4 : 3, instanceStride, i*3, 1);
       attr(8,2,instanceStride,16,1);
     }
     gl.bindVertexArray(null);
-    return { vao, data, count: 0, rounded, vertices: rounded ? bodyIndices.length : vertices.length/4 };
+    return { vao, data, count: 0, rounded, vertices: rounded ? (distant ? distantIndices.length : bodyIndices.length) : vertices.length/4 };
   }
   const terrain = batch(true), scenery = batch(false), train = batch(false), actors = batch(false);
-  const figures=batch(false,true), self=batch(false,true);
+  const figures=batch(false,true), self=batch(false,true), distant=batch(false,true,true);
+  const foundation=batch(false);
   const groundBatches=terrainBatches(gl);
   const groundIndices = gl.createBuffer();
   const localBody = batch(false), heldItem = batch(false), freight = batch(false);
@@ -98,6 +103,22 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
   }
   function world(projection, aspect, blend, dawn, departure, includeLocal, planes=null) {
     gl.uniform4f(projection,aspect,blend,dawn,0);
+    gl.vertexAttrib3f(7,0,0,0);
+    gl.vertexAttrib3f(9,0,0,0);
+    if (!includeLocal) { gl.enable(gl.CULL_FACE); gl.frontFace(gl.CCW); }
+    instances(actors);
+    if (!includeLocal) gl.frontFace(gl.CW);
+    instances(figures);
+    instances(distant);
+    if (includeLocal) { instances(localBody); instances(self); }
+    gl.vertexAttrib3f(9,0,0,0);
+    gl.uniform4f(projection,aspect,blend,dawn,departure);
+    if (!includeLocal) gl.frontFace(gl.CCW);
+    instances(train);
+    instances(freight);
+    gl.uniform4f(projection,aspect,blend,dawn,0);
+    instances(scenery);
+    if (!includeLocal) gl.disable(gl.CULL_FACE);
     gl.bindVertexArray(terrain.vao);
     gl.vertexAttrib3f(2,0,0,0);
     gl.vertexAttrib3f(3,0,0,0);
@@ -107,15 +128,7 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
     gl.vertexAttrib2f(8,0,0);
     groundBatches.draw(planes,terrain.count);
     gl.vertexAttrib3f(7,0,0,0);
-    gl.vertexAttrib3f(9,0,0,0);
-    instances(scenery);
-    instances(actors);
-    instances(figures);
-    if (includeLocal) { instances(localBody); instances(self); }
-    gl.vertexAttrib3f(9,0,0,0);
-    gl.uniform4f(projection,aspect,blend,dawn,departure);
-    instances(train);
-    instances(freight);
+    instances(foundation);
   }
   gl.enable(gl.DEPTH_TEST);
   let lastFarShadow=-Infinity;
@@ -123,7 +136,8 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
   let anchors = [];
   const labels = new Map();
   return {
-    landscape(ground, indices, objects, rollingStock) {
+    landscape(ground, indices, objects, rollingStock, base) {
+      upload(foundation,base,instanceStride,gl.STATIC_DRAW);
       upload(terrain, ground, 13, gl.STATIC_DRAW);
       gl.bindVertexArray(terrain.vao);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, groundIndices);
@@ -146,7 +160,8 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
           labels.set(id,screen.querySelector('[data-crewmate="'+id+'"]'));
       }
     },
-    poses(others, local) {
+    poses(others, local, far) {
+      upload(distant,far,instanceStride,gl.DYNAMIC_DRAW);
       upload(figures,others,instanceStride,gl.DYNAMIC_DRAW);
       upload(self,local,instanceStride,gl.DYNAMIC_DRAW);
     },
@@ -223,12 +238,13 @@ function createPipeline(canvas, screen, preview, vertexSource, fragmentSource, v
       }
     },
     dispose() {
-      for (const layer of [terrain,scenery,train,actors,localBody,heldItem,freight,figures,self]) {
+      for (const layer of [terrain,foundation,scenery,train,actors,localBody,heldItem,freight,figures,self,distant]) {
         gl.deleteVertexArray(layer.vao);
         gl.deleteBuffer(layer.data);
       }
       gl.deleteBuffer(buffer);
       gl.deleteTexture(proceduralTile);
+      gl.deleteBuffer(distantElements);
       gl.deleteBuffer(bodyElements);
       gl.deleteBuffer(bodyMesh);
       gl.deleteBuffer(groundIndices);

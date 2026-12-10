@@ -86,7 +86,7 @@
         if (!firstRender) return;
         try
         {
-            _module = await Runtime.InvokeAsync<IJSObjectReference>("import", "./graphics/valley.js");
+            _module = await Runtime.InvokeAsync<IJSObjectReference>("import", ValleyDevice.ModulePath);
             var player = Lobby.Game?.State.Players.FirstOrDefault(p => p.Id == Lobby.LocalName.Id);
             if (player == null) return;
             _renderer = new(player.Id, player.Heading, Lobby.Game!.Map);
