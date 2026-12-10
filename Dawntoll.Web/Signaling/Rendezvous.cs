@@ -6,7 +6,7 @@ using Dawntoll.Signaling;
 
 namespace Dawntoll.Web.Signaling;
 
-public sealed class Rendezvous(CrewLobby lobby, SignalRoute route, Guid crew, int captain, Action<string> status) : IAsyncDisposable
+public sealed class Rendezvous(CrewLobby lobby, SignalRoute route, Guid crew, int captain, Action<string> status, Action<string?> resourceSource) : IAsyncDisposable
 {
     private readonly CancellationTokenSource _stop = new();
     private Task? _loop;
@@ -37,6 +37,13 @@ public sealed class Rendezvous(CrewLobby lobby, SignalRoute route, Guid crew, in
                     using var connect = CancellationTokenSource.CreateLinkedTokenSource(token);
                     connect.CancelAfter(TimeSpan.FromSeconds(15));
                     await socket.Hub.StartAsync(connect.Token);
+                    var available = false;
+                    try { available = await socket.Hub.InvokeAsync<bool>(nameof(ICrewHub.HasResources), connect.Token); }
+                    catch (HubException) { }
+                    resourceSource(available ? new Uri(new UriBuilder(route.Endpoint)
+                    {
+                        Scheme = route.Endpoint.StartsWith("wss:", StringComparison.OrdinalIgnoreCase) ? "https" : "http"
+                    }.Uri, "resources/").AbsoluteUri : null);
                     if (route.HostKey != null) await HostAsync(socket, token);
                     else await GuestAsync(socket, token);
                     delay = 1;

@@ -32,7 +32,7 @@ public partial class App
             if (_disposed) return;
             SetNotice(text);
             StateHasChanged();
-        }));
+        }), SetResourceSource);
         _rendezvous.Start(saved);
         ShowReset = true;
         ShowExchange = false;
@@ -47,7 +47,13 @@ public partial class App
         _rendezvous = null;
         _serverCaptain = null;
         await current.DisposeAsync();
+        SetResourceSource(null);
     }
+
+    private void SetResourceSource(string? address) => _ = InvokeAsync(async () =>
+    {
+        if (!_disposed) await (await Browser.ModuleAsync()).InvokeVoidAsync("useResourceServer", address);
+    });
 
     private bool Shared => InvitationMode == "shared";
     private DotNetObjectReference<App>? _receiver;

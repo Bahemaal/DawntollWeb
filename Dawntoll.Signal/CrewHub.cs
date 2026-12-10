@@ -3,10 +3,12 @@ using Microsoft.AspNetCore.SignalR;
 
 namespace Dawntoll.Signal;
 
-public sealed class CrewHub(RoomDirectory rooms) : Hub<ICrewClient>, ICrewHub
+public sealed class CrewHub(RoomDirectory rooms, ResourcePack resources) : Hub<ICrewClient>, ICrewHub
 {
     private sealed record Seat(SignalRoom Room, string Key, Guid Peer, CancellationTokenSource? Deadline = null);
     private Seat? Current => Context.Items.TryGetValue(typeof(Seat), out var value) ? value as Seat : null;
+
+    public Task<bool> HasResources() => Task.FromResult(resources.Available);
 
     private void CheckEntry(string key)
     {

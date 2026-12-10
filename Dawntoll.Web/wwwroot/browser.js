@@ -102,3 +102,4 @@ export function checkpoint(action, value) {
   if (action === 'clear') sessionStorage.removeItem(key);
 }
 export { listWorlds, readWorld, saveWorld } from './worlds.js';
+export { useResourceServer } from './graphics/materials/library.js';

@@ -15,6 +15,7 @@ public interface ICrewClient
 
 public interface ICrewHub
 {
+    Task<bool> HasResources();
     Task RegisterHost(string key);
     Task JoinRoom(string room, int name);
     Task Offer(Guid peer, string offer);
