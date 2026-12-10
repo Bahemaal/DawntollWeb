@@ -9,7 +9,8 @@ public readonly record struct GroundPoint(int X, int Z)
     public GroundPoint Offset(double x, double z) => new(Math.Clamp(X + (int)Math.Round(x), -ValleyMap.Limit, ValleyMap.Limit), Math.Clamp(Z + (int)Math.Round(z), -ValleyMap.Limit, ValleyMap.Limit));
 }
 
-public sealed record PlayerState(int Id, GroundPoint Position, int Heading = 0, int Health = 3, int LastHitTick = 0, int LastSwingTick = 0, int Lift = 0, int VerticalSpeed = 0);
+public sealed record HuntTarget(int Id, bool IsWalker);
+public sealed record PlayerState(int Id, GroundPoint Position, int Heading = 0, int Health = 3, int LastHitTick = 0, int LastSwingTick = 0, int Lift = 0, int VerticalSpeed = 0, HuntTarget? Quarry = null);
 public sealed record Walker(int Id, GroundPoint Position, int Health, int Heading = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int HitTick = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int PushX = 0,
@@ -103,7 +104,7 @@ public sealed class RailwayGame
         {
             if (tick - target.LastHitTick < 20) return;
             var health = Math.Max(0, target.Health - damage);
-            players[Array.IndexOf(players, target)] = target with { Health = health, LastHitTick = tick };
+            players[Array.IndexOf(players, target)] = target with { Health = health, LastHitTick = tick, Quarry = health == 0 ? null : target.Quarry };
             if (health > 0) return;
             Fall(target.Id, target.Position, target.Lift, target.Heading, striker);
             _orders.Remove(target.Id);
@@ -189,7 +190,7 @@ public sealed class RailwayGame
                 {
                     var (action, animal) = new ValleyLife(animals, drone).Nearby(Map, player, null, meat);
                     if (action == FieldAction.Tame)
-                        animals[animal!.Id] = animal with { Owner = player.Id, Health = ValleyLife.DogHealth, Hunter = 0, LastHitTick = 0 };
+                        animals[animal!.Id] = animal with { Owner = player.Id, Health = ValleyLife.DogHealth, LastHitTick = 0 };
                     else if (action == FieldAction.Heal)
                         animals[animal!.Id] = animal with { Health = Math.Min(ValleyLife.DogHealth, animal.Health + 2) };
                     if (action is FieldAction.Tame or FieldAction.Heal) WorldInventory.SpendMeat(supplies, meat);

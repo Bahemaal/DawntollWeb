@@ -3,6 +3,12 @@ namespace Dawntoll.Core.World;
 
 public sealed class RailLine(int seed, int layout = ValleyMap.CurrentLayout)
 {
+    public const int LastPoleZ = ValleyMap.Limit - 240;
+    public int FeederSide { get; } = new Random(seed ^ 0x5ca7).Next(2) * 2 - 1;
+    public int FeederEnd => Center(-ValleyMap.Limit) > Center(ValleyMap.Limit) ? -1 : 1;
+    public GroundPoint TerminalPole(int end) => new((int)Center(end * LastPoleZ) + FeederSide * 385, end * LastPoleZ);
+    public GroundPoint CableHatch => TerminalPole(FeederEnd).Offset(0, FeederEnd * 115);
+
     public double Center(double z)
     {
         if (layout != 0)

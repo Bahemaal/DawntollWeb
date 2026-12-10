@@ -214,9 +214,9 @@ public static class WorldInventory
         if (animal != null)
         {
             var damage = weapon == ItemKind.WireBat && animal.Kind != AnimalKind.Deer ? 2 : 1;
-            animals![animal.Id] = animal with { Health = Math.Max(0, animal.Health - damage), LastHitTick = tick, Hunter = player.Id };
+            animals![animal.Id] = animal with { Health = Math.Max(0, animal.Health - damage), LastHitTick = tick };
             items[Array.IndexOf(items, held!)] = held! with { Dirt = Math.Min(MaxDirt, held.Dirt + 1) };
-            return player with { LastSwingTick = tick };
+            return player with { LastSwingTick = tick, Quarry = animal.Health > damage ? new(animal.Id, false) : null };
         }
         if (target != null)
         {
@@ -228,6 +228,7 @@ public static class WorldInventory
             var hit=target with { HitTick=tick, PushX=(int)Math.Round(push.X), PushZ=(int)Math.Round(push.Y), Health = Math.Max(0, target.Health - (weapon == ItemKind.WireBat ? 2 : 1)) };
             walkers[Array.IndexOf(walkers,target)]=hit;
             if(hit.Health==0) killed=hit;
+            player = player with { Quarry = hit.Health > 0 ? new(target.Id, true) : null };
         }
         return player with { LastSwingTick = tick };
     }

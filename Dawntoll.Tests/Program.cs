@@ -29,10 +29,10 @@ Check("seeded wildlife and drone match on independent clients", () =>
     var restored = new RailwayGame([1], 7281).State.Life!;
     Assert(life.Drone == restored.Drone && life.Animals.SequenceEqual(restored.Animals));
     var other = new RailwayGame([1], 7282).State.Life!;
-    Assert(life.Drone.Pad == other.Drone.Pad && life.Drone.Pad == ValleyLife.DronePad);
+    Assert(life.Drone.Pad.DistanceSquared(original.Map.Track.CableHatch) <= 195 * 195);
     Assert(!life.Animals.SequenceEqual(other.Animals) && Enum.GetValues<AnimalKind>().All(kind => life.Animals.Any(a => a.Kind == kind)));
     Assert(life.Animals.All(animal => original.Map.OpenGround(animal.Position, 80)));
-    Assert(life.Nearby(original.Map, original.State.Players[0], null).Action == FieldAction.Launch);
+    Assert(life.Nearby(original.Map, original.State.Players[0], null).Action != FieldAction.Launch);
 
 });
 
@@ -41,7 +41,7 @@ Check("hunting and taming update the same animals for guests and saved runs", ()
     var initial = new RailwayGame([1], 7281);
     var frame = initial.State;
     var life = frame.Life!;
-    var origin = life.Drone.Pad;
+    var origin = new GroundPoint(350, 790);
     var prey = origin;
     var wolf = Enumerable.Range(0, 8).Select(i => origin.Offset(150 * Math.Sin(i * Math.Tau / 8), 150 * Math.Cos(i * Math.Tau / 8)))
         .First(point => WorldInventory.Reachable(initial.Map, origin, point, 150));
@@ -81,6 +81,31 @@ Check("hunting and taming update the same animals for guests and saved runs", ()
     Assert(resumed.State.Life!.Animals.SequenceEqual(host.State.Life!.Animals));
 });
 
+Check("wildlife starts away from every carriage and companions roam with bounded turns", () =>
+{
+    foreach (var seed in new[] { 0, 1, -3, 7281, 84, 3215, 477 })
+    {
+        var world = new RailwayGame([1], seed);
+        Assert(world.State.Life!.Animals.All(a => world.Map.Shelters.Where(s => s.IsRailcar).All(s => !s.Bounds.Contains(a.Home, 3500))));
+    }
+    var frame = new RailwayGame([1], 7281).State;
+    var start = frame.Players[0].Position;
+    var animals = frame.Life!.Animals.Select(a => a.Id == 1
+        ? a with { Position = start, Owner = 1, Health = ValleyLife.DogHealth }
+        : a with { Health = 0, Harvested = true }).ToArray();
+    var roam = new RailwayGame(frame with { Walkers = [], Life = frame.Life with { Animals = animals } });
+    var farthest = 0;
+    for (var tick = 0; tick < 360; tick++)
+    {
+        var before = roam.State.Life!.Animals[1];
+        roam.Step();
+        var after = roam.State.Life!.Animals[1];
+        Assert(Math.Abs((after.Heading - before.Heading + 540) % 360 - 180) <= 24);
+        farthest = Math.Max(farthest, after.Position.DistanceSquared(start));
+    }
+    Assert(farthest > 600 * 600 && farthest < 2600 * 2600);
+});
+
 Check("the drone has one pilot, supports FPV flight and releases on return", () =>
 {
     var initial = new RailwayGame([1, 2], 7281);
@@ -115,19 +140,28 @@ Check("dogs hunt wounded game, kill walkers, take damage and can die", () =>
 {
     var initial = new RailwayGame([1], 7281);
     var frame = initial.State;
-    var origin = ValleyLife.DronePad;
+    var origin = new GroundPoint(350, 790);
     var animals = frame.Life!.Animals.Select(a => a with { Health = 0, Harvested = true }).ToArray();
     var dog = animals[1] with { Owner = 1, Position = origin, Health = ValleyLife.DogHealth, Harvested = false };
     animals[dog.Id] = dog;
     var walker = frame.Walkers[0] with { Position = origin.Offset(55, 0), Health = 3 };
-    var combat = new RailwayGame(frame with { Players = [new(1, origin.Offset(-250, 0))], Walkers = [walker] });
-    combat = new RailwayGame(combat.State with { Life = frame.Life with { Animals = animals } });
-    for (var i = 0; i < 24; i++) combat.Step();
+    var supplies = frame.Supplies.Select(s => s.Kind == ItemKind.Wrench ? s with { Carrier = 1, Available = false } : s).ToArray();
+    var setup = frame with { Players = [new(1, origin.Offset(-100, 0), Heading: 90)], Walkers = [walker],
+        Supplies = supplies, Life = frame.Life with { Animals = animals } };
+    var idle = new RailwayGame(setup);
+    for (var i = 0; i < 15; i++) idle.Step();
+    Assert(idle.State.Walkers[0].Health == 3 && idle.State.Life!.Animals[dog.Id].LastAttackTick == 0);
+    var combat = new RailwayGame(setup);
+    combat.Input(1, new(0, 0, 90, false, true));
+    combat.Step();
+    Assert(combat.State.Players[0].Quarry == new HuntTarget(walker.Id, true));
+    var replica = new RailwayGame(combat.State);
+    for (var i = 0; i < 30; i++) Assert(replica.Apply(combat.Step()));
     Assert(combat.State.Walkers[0].Health == 0 && combat.State.Bodies!.Any(body => body.Actor == ~walker.Id));
-    Assert(combat.State.Life!.Animals[dog.Id].Health is > 0 and < ValleyLife.DogHealth);
+    Assert(replica.State.Life!.Animals.SequenceEqual(combat.State.Life!.Animals));
 
     animals[dog.Id] = dog with { Health = 1 };
-    var danger = new RailwayGame(frame with { Players = combat.State.Players, Walkers = [walker],
+    var danger = new RailwayGame(frame with { Players = [new(1, origin.Offset(-250, 0))], Walkers = [walker],
         Life = frame.Life with { Animals = animals } });
     danger.Step();
     Assert(danger.State.Life!.Animals[dog.Id] is { Health: 0, Owner: 1 });
@@ -146,7 +180,7 @@ Check("dogs hunt wounded game, kill walkers, take damage and can die", () =>
 checks.Add(("pack limit, healing and naming survive synchronization and saving", async () =>
 {
     var frame = new RailwayGame([1], 7281).State;
-    var origin = ValleyLife.DronePad.Offset(275, 0);
+    var origin = new GroundPoint(350, 790).Offset(275, 0);
     var animals = frame.Life!.Animals.ToArray();
     var wolves = animals.Where(a => a.Kind == AnimalKind.Wolf).ToArray();
     for (var i = 0; i < 3; i++)
@@ -197,7 +231,7 @@ Check("only current save versions and formats can resume", () =>
 Check("deer withstand two weapon hits and bears attack both players and walkers", () =>
 {
     var frame = new RailwayGame([1], 7281).State;
-    var origin = ValleyLife.DronePad;
+    var origin = new GroundPoint(350, 790);
     var animals = frame.Life!.Animals.Select(a => a with { Health = 0, Harvested = true }).ToArray();
     var deer = animals.First(a => a.Kind == AnimalKind.Deer);
     animals[deer.Id] = deer with { Position = origin, Health = 2, Harvested = false };
@@ -209,12 +243,14 @@ Check("deer withstand two weapon hits and bears attack both players and walkers"
     hunt.Step();
     Assert(hunt.State.Life!.Animals[deer.Id].Health == 1);
     for (var i = 0; i < 3; i++) hunt.Step();
-    hunt.Input(1, new(0, 0, 0, false, true));
+    var target = hunt.State.Life!.Animals[deer.Id].Position;
+    var heading = ((int)Math.Round(Math.Atan2(target.X-origin.X,target.Z-origin.Z)*180/Math.PI)+360)%360;
+    hunt.Input(1, new(0, 0, heading, false, true));
     hunt.Step();
     Assert(hunt.State.Life!.Animals[deer.Id].Health == 0);
-    hunt.Input(1, new(0, 0, 0, false, false, Drop: true));
+    hunt.Input(1, new(0, 0, heading, false, false, Drop: true));
     hunt.Step();
-    hunt.Input(1, new(0, 0, 0, true, false));
+    hunt.Input(1, new(0, 0, heading, true, false));
     hunt.Step();
     Assert(WorldInventory.Held(hunt.State.Supplies, 1) is { Kind: ItemKind.Meat, Quantity: 3 });
 

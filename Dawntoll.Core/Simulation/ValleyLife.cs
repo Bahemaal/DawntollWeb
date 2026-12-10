@@ -10,7 +10,8 @@ public sealed record WildAnimal(int Id, AnimalKind Kind, GroundPoint Home, Groun
     int Heading, int Health, int Owner = 0, bool Harvested = false, string? Name = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int LastAttackTick = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int LastHitTick = 0,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Hunter = 0);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Speed = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int AlertUntil = 0);
 
 public sealed record DogNaming(int AnimalId, string Name);
 
@@ -26,7 +27,6 @@ public sealed record ValleyLife(WildAnimal[] Animals, SurveyDrone Drone)
     internal const int MaxRations = AnimalCount * 6;
     private const int Reach = 195;
     private const int FlightCeiling = 6500;
-    public static readonly GroundPoint DronePad = new(350, 790);
 
     public static int HealthFor(AnimalKind kind) => kind switch
     {
@@ -49,21 +49,26 @@ public sealed record ValleyLife(WildAnimal[] Animals, SurveyDrone Drone)
     internal static ValleyLife Spawn(ValleyMap map, int seed)
     {
         var random = new Random(seed ^ 0x58CAD91);
-        GroundPoint Place(GroundPoint center, int near, int far)
+        var camp = new GroundPoint(350, 940);
+        bool Clear(GroundPoint p) => map.OpenGround(p, 100) && map.CanStand(p, 65) &&
+            map.Track.Clearance(p) > 250 && p.DistanceSquared(camp) >= 3500 * 3500 &&
+            !map.Shelters.Any(site => site.IsRailcar && site.Bounds.Contains(p, 3500));
+
+        GroundPoint Place(bool bear)
         {
             for (var attempt = 0; attempt < 160; attempt++)
             {
                 var heading = random.NextDouble() * Math.Tau;
-                var distance = random.Next(near, far);
-                var point = center.Offset(Math.Sin(heading) * distance, Math.Cos(heading) * distance);
-                if (Math.Abs(point.X) < ValleyMap.Limit - 250 && Math.Abs(point.Z) < ValleyMap.Limit - 250 &&
-                    map.OpenGround(point, 100) && map.CanStand(point, 65) &&
-                    map.Track.Clearance(point) > 160 && map.GroundHeight(point) < 850) return point;
+                var distance = random.Next(bear ? 6000 : 3600, 10000);
+                var point = camp.Offset(Math.Sin(heading) * distance, Math.Cos(heading) * distance);
+                if (Clear(point) && map.GroundHeight(point) < 950) return point;
             }
-            return center;
+            for (var z = -ValleyMap.Limit + 400; z < ValleyMap.Limit; z += 230)
+                for (var x = -ValleyMap.Limit + 400; x < ValleyMap.Limit; x += 230)
+                    if (Clear(new(x, z))) return new(x, z);
+            throw new InvalidOperationException("No open wildlife habitat in the valley.");
         }
 
-        var camp = new GroundPoint(350, 940);
         var animals = new WildAnimal[AnimalCount];
         for (var i = 0; i < animals.Length; i++)
         {
@@ -73,11 +78,11 @@ public sealed record ValleyLife(WildAnimal[] Animals, SurveyDrone Drone)
                 >= 12 => AnimalKind.Deer,
                 _ => i % 3 == 1 ? AnimalKind.Wolf : AnimalKind.Hare
             };
-            var (near, far) = i switch { < 4 => (700, 2600), 12 => (1200, 3600), >= 16 => (3800, 7200), _ => (2500, 9300) };
-            var home = Place(camp, near, far);
+            var home = Place(kind == AnimalKind.Bear);
             animals[i] = new(i, kind, home, home, random.Next(360), HealthFor(kind));
         }
-        return new(animals, new(DronePad, DronePad));
+        var pad = map.ClearTrunk(map.Track.CableHatch.Offset(110 * map.Track.FeederSide, 0));
+        return new(animals, new(pad, pad));
     }
 
     internal static bool Valid(ValleyLife life, PlayerState[] players, int tick) =>
@@ -86,7 +91,7 @@ public sealed record ValleyLife(WildAnimal[] Animals, SurveyDrone Drone)
             animal != null && animal.Id == index && Enum.IsDefined(animal.Kind) &&
             animal.Heading is >= 0 and < 360 && animal.Health >= 0 && animal.Health <= (animal.Owner == 0 ? HealthFor(animal.Kind) : DogHealth) &&
             animal.LastAttackTick >= 0 && animal.LastAttackTick <= tick && animal.LastHitTick >= 0 && animal.LastHitTick <= tick &&
-            (animal.Hunter == 0 || players.Any(p => p.Id == animal.Hunter)) &&
+            animal.Speed is >= 0 and <= 85 && animal.AlertUntil >= 0 &&
             (!animal.Harvested || animal.Health == 0 && animal.Owner == 0) && InBounds(animal.Home) && InBounds(animal.Position) &&
             (animal.Owner == 0 ? animal.Name == null : animal.Kind == AnimalKind.Wolf && players.Any(p => p.Id == animal.Owner) &&
                 (animal.Name == null || ValidDogName(animal.Name)))).All(valid => valid)

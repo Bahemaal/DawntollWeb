@@ -68,6 +68,8 @@ public sealed partial class ValleyRenderer
                 WorldInventory.Held(interval.End.Supplies,p.Id)!=null,output:p.Id!=localId && Distant(PlayerPosition(p)) ? _distantFigures : _instances);
         }
         foreach(var p in interval.End.Players) if(p.Id!=localId) Player(p);
+        WildlifePose(interval, eye, dt);
+        Rotors(interval, dt);
         CopyPose(_instances,ref _nearPose);
         _instances.Clear();
         if(Array.Find(interval.End.Players,p=>p.Id==localId) is { } self) Player(self);

@@ -50,15 +50,15 @@ internal static class ValleyLanterns
             lamps.Add(new(mount,mount+new Vector3(0,1.81f,end*.56f),true));
         }
         var random=new Random(seed ^ 0x5ca7);
-        var side=random.Next(2)*2-1;
+        var side=map.Track.FeederSide;
         const int spans=9;
         var broken=random.Next(spans+1);
         var working=(broken+4)% (spans+1);
         for (var i=0;i<=spans;i++)
         {
-            var z=(2*i-spans)*(ValleyMap.Limit-240)/spans;
+            var z=(2*i-spans)*RailLine.LastPoleZ/spans;
             if(i>0 && i<spans) z+=random.Next(-130,131);
-            var p=new GroundPoint((int)map.Track.Center(z)+side*random.Next(365,405),z);
+            var p=i==0 || i==spans ? map.Track.TerminalPole(Math.Sign(z)) : new GroundPoint((int)map.Track.Center(z)+side*random.Next(365,405),z);
             var foot=new Vector3(p.X*.01f,(float)map.GroundHeight(p)*.01f-.05f,p.Z*.01f);
             var powered=random.NextSingle()<.65f;
             lamps.Add(new(foot,foot+new Vector3(-side*.65f,3.95f+random.NextSingle()*.45f,0),false,

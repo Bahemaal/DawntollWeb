@@ -80,7 +80,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
             }
             else Carried(player,previous,frame.Supplies);
         }
-        if (frame.Life is { } life) Wildlife(life, start.Life ?? life, frame.Tick);
+        if (frame.Life is { } life) DroneHull(life, start.Life ?? life);
         return InstanceBytes();
     }
 

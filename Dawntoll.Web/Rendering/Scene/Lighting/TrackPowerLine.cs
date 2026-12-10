@@ -43,9 +43,9 @@ internal static class TrackPowerLine
             }
         }
 
-        var pole=map.Track.Center(-ValleyMap.Limit)>map.Track.Center(ValleyMap.Limit) ? poles[0] : poles[^1];
+        var pole=map.Track.FeederEnd < 0 ? poles[0] : poles[^1];
         var end=Math.Sign(pole.Base.Z);
-        var point=new GroundPoint((int)(pole.Base.X*100),(int)(pole.Base.Z*100)+end*115);
+        var point=map.Track.CableHatch;
         var hatch=new Vector3(point.X*.01f,(float)map.GroundHeight(point)*.01f,point.Z*.01f);
         yield return Part(hatch,new(.68f,.13f,.76f),new(.48f,.46f,.40f),Surface.Masonry);
         yield return Part(hatch+Vector3.UnitY*.15f,new(.55f,.04f,.63f),Iron,Surface.Metal);
