@@ -26,7 +26,7 @@ public sealed record SignalRoute(string Endpoint, string Room, string? HostKey =
     public static SignalRoute Create(string input, bool securePage)
     {
         var key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-        return new(Address(input, securePage).AbsoluteUri, SignalSocket.Room(key), key);
+        return new(Address(input, securePage).AbsoluteUri, RoomKey.PublicId(key), key);
     }
 
     public string Invitation(Guid crew, int captain) =>
