@@ -809,6 +809,31 @@ Check("a swing takes priority at the rack and reaches the aimed target on its co
     Assert(dropping.State.Players[0].SwingItem == null && WorldInventory.Held(dropping.State.Supplies, player.Id) == null);
 });
 
+Check("running through an infected causes contact damage on host and guest", () =>
+{
+    var initial=new RailwayGame([1],8);
+    var at=new GroundPoint(380,920);
+    var host=new RailwayGame(initial.State with { Tick=100, Players=[new(1,at)], Walkers=[new(0,at.Offset(0,47),3)] });
+    var guest=new RailwayGame(host.State);
+    host.Input(1,new(100,0,0,false,false,Sprint:true));
+    Assert(guest.Apply(host.Step()));
+    Assert(host.State.Players[0].Position!=at && host.State.Players[0].Health==2);
+    Assert(guest.State.Players.SequenceEqual(host.State.Players));
+    Assert(RailwayGame.PlayerReach*5==RailwayGame.WalkerReach*6);
+});
+
+Check("the repaired locomotive calls distant walkers toward the nearest living crewmate", () =>
+{
+    var initial=new RailwayGame([1,2],8);
+    var at=new GroundPoint(420,4200);
+    var host=new RailwayGame(initial.State with { Tick=100, Repaired=4, Walkers=[new(0,at,3)],
+        Players=[new(1,at.Offset(0,2800)),new(2,at.Offset(0,-3400))] });
+    var guest=new RailwayGame(host.State);
+    Assert(guest.Apply(host.Step()));
+    Assert(host.State.Walkers[0].Position.Z>at.Z);
+    Assert(guest.State.Walkers.SequenceEqual(host.State.Walkers));
+});
+
 Check("a walker windup keeps its target and can be dodged or interrupted", () =>
 {
     var initial = new RailwayGame([1, 2], 8);
@@ -823,9 +848,8 @@ Check("a walker windup keeps its target and can be dodged or interrupted", () =>
     var attack = host.State.Walkers[0].Attack;
     Assert(attack is { TargetId: 1 } && attack.ImpactTick == host.State.Tick + RailwayGame.WalkerWindupTicks);
     Assert(guest.State.Walkers[0].Attack == attack && host.State.Players.All(p => p.Health == 3));
-    host.Input(player.Id, new(-100, 0, 0, false, false));
+    host.Input(player.Id, new(-100, 0, 0, false, false, Sprint:true));
     Assert(guest.Apply(host.Step()));
-    host.Input(player.Id, new(0, 0, 0, false, false));
     for (var i = 1; i < RailwayGame.WalkerWindupTicks; i++) Assert(guest.Apply(host.Step()));
     Assert(host.State.Walkers[0].Attack == null && guest.State.Walkers[0] == host.State.Walkers[0]);
     Assert(host.State.Players.All(p => p.Health == 3) && guest.State.Players.SequenceEqual(host.State.Players));
@@ -1235,6 +1259,11 @@ Check("a voyage enforces dawn, crew survival and a synchronized overnight arriva
     guest = new RailwayGame(host.State);
     Assert(guest.Apply(host.Step()) && host.State.Voyage.Phase == VoyagePhase.Boarding);
     for (var i = 0; i < Voyage.BoardingTicks * 2 + Voyage.TravelTicks; i++) Assert(guest.Apply(host.Step()));
+    Assert(host.State.Voyage.Phase == VoyagePhase.Victory && guest.State.Voyage == host.State.Voyage);
+    guest = new RailwayGame(guest.State);
+    for (var i = 1; i < Voyage.VictoryTicks; i++) Assert(guest.Apply(host.Step()));
+    Assert(host.State.Seed == frame.Seed && !host.State.Voyage.Interactive);
+    Assert(guest.Apply(host.Step()));
     Assert(host.State.Voyage is { Level: 2, Phase: VoyagePhase.Repair, HoldTicks: 1200 } && host.State.Seed != frame.Seed);
     Assert(host.State.Voyage.Arrival == host.State.Tick && host.State.Repaired == 0);
     Assert(guest.State.Seed == host.State.Seed && guest.State.Voyage == host.State.Voyage &&

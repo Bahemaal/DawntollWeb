@@ -2,17 +2,18 @@ using System.Text.Json.Serialization;
 
 namespace Dawntoll.Core.Simulation.Voyages;
 
-public enum VoyagePhase { Repair, Hold, Boarding, Travel, Lost }
+public enum VoyagePhase { Repair, Hold, Boarding, Travel, Lost, Victory }
 public enum Loss { None, Dawn, Crew, Casualty }
 
 public readonly record struct Voyage(int Leg, int Arrival, VoyagePhase Phase, int Since, Loss Loss = Loss.None, int Casualty = 0)
 {
     public const int BoardingTicks = 48;
-    public const int ShotTicks = 52;
+    public const int ShotTicks = 76;
+    public const int VictoryTicks = 50;
     public const int TravelTicks = 4 * ShotTicks;
     [JsonIgnore] public int Level => Leg + 1;
     [JsonIgnore] public int HoldTicks => Level * 600;
-    [JsonIgnore] public bool Cinematic => Phase is VoyagePhase.Boarding or VoyagePhase.Travel;
+    [JsonIgnore] public bool Cinematic => Phase is VoyagePhase.Boarding or VoyagePhase.Travel or VoyagePhase.Victory;
     [JsonIgnore] public bool Interactive => Phase is VoyagePhase.Repair or VoyagePhase.Hold;
 
     public float Light(float tick)

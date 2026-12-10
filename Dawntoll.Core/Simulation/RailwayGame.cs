@@ -35,6 +35,8 @@ public sealed class RailwayGame
     public const int SwingContactTicks = 2;
     public const int SwingDurationTicks = 4;
     public const int WalkerWindupTicks = 3;
+    public const int WalkerReach = 150;
+    public const int PlayerReach = WalkerReach * 6 / 5;
     public const int BarbedWindupTicks = 4;
     private const int HitProtectionTicks = 20;
     public static readonly GroundPoint Train = new(147, 352);
@@ -43,9 +45,11 @@ public sealed class RailwayGame
     public ValleyMap Map { get; private set; }
     public WorldFrame State { get; private set; }
 
-    public RailwayGame(IEnumerable<int> players, int seed, int layout = ValleyMap.CurrentLayout)
+    public RailwayGame(IEnumerable<int> players, int seed, int layout = ValleyMap.CurrentLayout) : this(players,seed,layout,new ValleyMap(seed,layout)) { }
+
+    public RailwayGame(IEnumerable<int> players,int seed,int layout,ValleyMap map)
     {
-        Map = new(seed,layout);
+        Map = map;
         var random = new Random(seed);
         var supplies = Enumerable.Range(0, 10).Select(i =>
         {
@@ -101,6 +105,8 @@ public sealed class RailwayGame
             if (voyage.Phase == VoyagePhase.Boarding && tick - voyage.Since >= before.Players.Length * Voyage.BoardingTicks)
                 voyage = voyage with { Phase = VoyagePhase.Travel, Since = tick };
             else if (voyage.Phase == VoyagePhase.Travel && tick - voyage.Since >= Voyage.TravelTicks)
+                voyage = voyage with { Phase = VoyagePhase.Victory, Since = tick };
+            else if (voyage.Phase == VoyagePhase.Victory && tick - voyage.Since >= Voyage.VictoryTicks)
             {
                 voyage = new(voyage.Leg + 1, tick, VoyagePhase.Repair, tick);
                 Arrive(voyage);
@@ -118,10 +124,21 @@ public sealed class RailwayGame
         return delta with { Departed = departing, Voyage = voyage != before.Voyage ? voyage : null };
     }
 
+    private RailwayGame? _nextStation;
+    private WalkerPursuit _pursuit=new();
+
+    public void PrepareArrival(RailwayGame station)
+    {
+        if (station.State.Seed==Voyage.RouteSeed(State.Seed,4) && station.State.Layout==State.Layout &&
+            State.Players.Select(p=>p.Id).SequenceEqual(station.State.Players.Select(p=>p.Id))) _nextStation=station;
+    }
+
     private void Arrive(Voyage voyage)
     {
-        var next = new RailwayGame(State.Players.Select(p => p.Id), Voyage.RouteSeed(State.Seed, 4), State.Layout);
+        var next = _nextStation ?? new RailwayGame(State.Players.Select(p => p.Id), Voyage.RouteSeed(State.Seed, 4), State.Layout);
         Map = next.Map;
+        _nextStation=null;
+        _pursuit=new();
         State = next.State with { Tick = voyage.Arrival, Voyage = voyage };
         _orders.Clear();
         _dogNames.Clear();
@@ -271,23 +288,36 @@ public sealed class RailwayGame
                     PushX = walker.PushX / 2, PushZ = walker.PushZ / 2 };
                 continue;
             }
-            if (walker.Attack is { } attack)
+            var target = players.Where(p=>p.Health>0).MinBy(p => p.Position.DistanceSquared(walker.Position));
+            var alarm = repaired >= RepairCost;
+            if (target != null && target.Lift < 95 && tick-target.LastHitTick >= HitProtectionTicks &&
+                CrossesWalker(walker.Position,previous.Players[Array.IndexOf(players,target)].Position,target.Position))
             {
-                if (tick < attack.ImpactTick) continue;
-
-                walkers[i] = walker with { Attack = null };
+                HitPlayer(target,walker.Position,walker.BarbedWire ? 2 : 1);
+                walkers[i]=walker with { Heading=HeadingBetween(walker.Position,target.Position), Attack=null };
+                continue;
+            }
+            if (walker.Attack is { } attack && (!alarm || attack.TargetId == target?.Id))
+            {
                 var victim = Array.Find(players, p => p.Id == attack.TargetId && p.Health > 0);
-                if (victim != null && WalkerCanReach(walker, victim) &&
-                    WorldInventory.Aim(walker.Position, walker.Heading, victim.Position) >= 0)
+                if (victim != null)
+                {
+                    var gap = Math.Sqrt(walker.Position.DistanceSquared(victim.Position));
+                    var advance = Math.Clamp(gap-55,0,walker.BarbedWire ? 12 : 16)/Math.Max(1,gap);
+                    walker=walker with { Heading=HeadingBetween(walker.Position,victim.Position), Position=Map.Move(walker.Position,
+                        (victim.Position.X-walker.Position.X)*advance,(victim.Position.Z-walker.Position.Z)*advance) };
+                }
+                walkers[i] = walker with { Attack = tick < attack.ImpactTick ? attack : null };
+                if (tick >= attack.ImpactTick && victim != null && WalkerCanReach(walker, victim))
                     HitPlayer(victim, walker.Position, walker.BarbedWire ? 2 : 1);
                 continue;
             }
-            var target = players.Where(p=>p.Health>0).MinBy(p => p.Position.DistanceSquared(walker.Position));
+            if (walker.Attack != null) walkers[i]=walker=walker with { Attack=null };
             var distance = target == null ? double.PositiveInfinity : Math.Sqrt(target.Position.DistanceSquared(walker.Position));
-            var animal = animals.Where(a => a.Health > 0 && (a.Owner != 0 || a.Kind == AnimalKind.Bear))
+            var animal = alarm ? null : animals.Where(a => a.Health > 0 && (a.Owner != 0 || a.Kind == AnimalKind.Bear))
                 .MinBy(a => a.Position.DistanceSquared(walker.Position));
             var animalDistance = animal == null ? double.PositiveInfinity : Math.Sqrt(animal.Position.DistanceSquared(walker.Position));
-            var huntAnimal = animal != null && animalDistance <= 810 && animalDistance <= distance;
+            var huntAnimal = !alarm && animal != null && animalDistance <= 810 && animalDistance <= distance;
             if (huntAnimal && WorldInventory.Reachable(Map, walker.Position, animal!.Position, 95))
             {
                 var hitCooldown = animal.Owner != 0 ? 35 : 14;
@@ -306,7 +336,7 @@ public sealed class RailwayGame
             }
             var destination = huntAnimal ? animal!.Position : target?.Position ?? walker.Position;
             var speed = walker.BarbedWire ? 12 : 16;
-            if (!huntAnimal && distance > 2100)
+            if (!alarm && !huntAnimal && distance > 2100)
             {
                 var phase = (tick / 90 + walker.Id) * 1.91 + (previous.Seed % 97);
                 destination = WalkerPopulation.Patrol(Map, supplies, walker.Id).Offset(240 * Math.Sin(phase), 240 * Math.Cos(phase));
@@ -315,7 +345,7 @@ public sealed class RailwayGame
             var dx = destination.X - walker.Position.X;
             var dz = destination.Z - walker.Position.Z;
             var stride = speed / Math.Max(speed, Math.Sqrt(dx * dx + dz * dz));
-            var next = Map.Move(walker.Position, dx * stride, dz * stride);
+            var next = alarm ? _pursuit.Move(Map,walker,destination,speed,tick) : Map.Move(walker.Position, dx * stride, dz * stride);
             if (next != walker.Position)
             {
                 walkers[i] = walker with { Position = next, Heading = HeadingBetween(walker.Position, next) };
@@ -341,7 +371,16 @@ public sealed class RailwayGame
     }
 
     private bool WalkerCanReach(Walker walker, PlayerState player) =>
-        player.Lift < 95 && WorldInventory.Reachable(Map, walker.Position, player.Position, 70);
+        player.Lift < 95 && WorldInventory.Reachable(Map, walker.Position, player.Position, WalkerReach);
+
+    private bool CrossesWalker(GroundPoint walker, GroundPoint from, GroundPoint to)
+    {
+        if (from==to || from.DistanceSquared(to)>100*100 || from.DistanceSquared(walker)>WalkerReach*WalkerReach) return false;
+        var dx=to.X-from.X;
+        var dz=to.Z-from.Z;
+        var fraction=Math.Clamp(((walker.X-from.X)*dx+(walker.Z-from.Z)*dz)/(double)from.DistanceSquared(to),0,1);
+        return fraction>0 && WorldInventory.Reachable(Map,walker,from.Offset(fraction*dx,fraction*dz),42);
+    }
 
     private static int HeadingBetween(GroundPoint from, GroundPoint to) =>
         ((int)Math.Round(Math.Atan2(to.X - from.X, to.Z - from.Z) * 180 / Math.PI) + 360) % 360;
@@ -368,7 +407,7 @@ public sealed class RailwayGame
     {
         if (delta.Tick != State.Tick + 1) return false;
         if (delta.Voyage is { } arrival && arrival.Leg == State.Voyage.Leg + 1 && arrival.Arrival == delta.Tick &&
-            arrival.Phase == VoyagePhase.Repair && State.Voyage.Phase == VoyagePhase.Travel)
+            arrival.Phase == VoyagePhase.Repair && State.Voyage.Phase == VoyagePhase.Victory)
         {
             Arrive(arrival);
             return true;

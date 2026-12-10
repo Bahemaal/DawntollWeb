@@ -235,7 +235,7 @@ public static class WorldInventory
 
     private static Walker? AimAtWalker(ValleyMap map, PlayerState player, ItemKind weapon, Walker[] walkers)
     {
-        var reach = weapon == ItemKind.Wrench ? 170 : 230;
+        const int reach = RailwayGame.PlayerReach;
         var bestAim = Math.Sqrt(.5);
         var bestDistance = int.MaxValue;
         Walker? best = null;
@@ -290,7 +290,7 @@ public static class WorldInventory
     {
         if (weapon is not (ItemKind.Wrench or ItemKind.Bat or ItemKind.WireBat)) return default;
         bool InReach(GroundPoint point) => ValleyLife.Faces(player, point) &&
-            Reachable(map, player.Position, point, weapon == ItemKind.Wrench ? 170 : 230);
+            Reachable(map, player.Position, point, RailwayGame.PlayerReach);
         var walker = AimAtWalker(map, player, weapon.Value, walkers);
         var animal = player.Lift <= 85 ? animals?.Where(a => a.Owner == 0 && a.Health > 0 && InReach(a.Position))
             .MinBy(a => a.Position.DistanceSquared(player.Position)) : null;
