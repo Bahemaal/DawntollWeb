@@ -1,5 +1,6 @@
 using Dawntoll.Web.Rendering.Graphics;
 using Dawntoll.Core.Simulation;
+using Dawntoll.Core.World.Actors;
 using System.Numerics;
 
 namespace Dawntoll.Web.Rendering.Scene;
@@ -7,10 +8,12 @@ namespace Dawntoll.Web.Rendering.Scene;
 public sealed partial class ValleyRenderer
 {
     private readonly Dictionary<int, Stride> _animalGaits = [];
+    private DeerAppearance[]? _deer;
 
     private void WildlifePose(RenderInterval interval, Vector3 eye, float dt)
     {
         if (interval.End.Life is not { } life) return;
+        _deer ??= DeerAppearance.Herd(interval.End.Seed, life.Animals);
         foreach (var animal in life.Animals)
         {
             if (animal.Harvested) continue;
@@ -26,11 +29,12 @@ public sealed partial class ValleyRenderer
             var (h, w, l, coat) = animal.Kind switch
             {
                 AnimalKind.Bear => (.91f, .34f, .66f, new Vector3(.35f,.235f,.16f)),
-                AnimalKind.Deer => (1.01f, .21f, .51f, new Vector3(.53f,.31f,.17f)),
+                AnimalKind.Deer => (1.03f, .225f, .69f, new Vector3(.54f,.30f,.145f)),
                 AnimalKind.Wolf => (.67f, .17f, .46f, new Vector3(.43f,.43f,.39f)),
                 _ => (.25f, .12f, .22f, new Vector3(.49f,.41f,.32f))
             };
-            coat *= .88f + (animal.Id * 13 % 19) * .013f;
+            var appearance = _deer[animal.Id];
+            coat *= deer ? appearance.Coat : .88f + (animal.Id * 13 % 19) * .013f;
             var pale = Vector3.Lerp(coat, new(.87f,.82f,.7f), bear ? .25f : .57f);
             var dark = coat * .48f;
             var alive = animal.Health > 0;
@@ -51,45 +55,44 @@ public sealed partial class ValleyRenderer
                 Box(root + Rotate(center, yaw), size, color, yaw, taper, pitch:pitch, roll:roll,
                     coating:hit > 0 ? .5f + hit * .48f : 0, output:output);
             }
-            void Bone(Vector3 a, Vector3 b, float width, float depth, Vector3 color)
+            void Bone(Vector3 a, Vector3 b, float width, float depth, Vector3 color, float taper = 1)
             {
                 var axis = b - a;
                 var length = axis.Length();
                 Form((a+b)*.5f, new(width,length*.58f,depth), color, MathF.Atan2(axis.Z,axis.Y),
-                    -MathF.Asin(Math.Clamp(axis.X/length,-1,1)));
+                    -MathF.Asin(Math.Clamp(axis.X/length,-1,1)), taper);
             }
             var back = new Vector3(0, h + bob, -l*.54f);
             var chest = new Vector3(0, h + bob + (bear ? .09f : .02f), l*.40f);
-            var depth = bear ? .36f : deer ? .265f : hare ? .15f : .215f;
+            var depth = bear ? .36f : deer ? .30f : hare ? .15f : .215f;
             Form(back, new(w*.97f, depth*.94f, l*.64f), coat*.95f);
             Form(chest, new(w, depth, l*.76f), coat);
             var idle = (1-weight) * (.5f + .5f * MathF.Sin(interval.Tick*.095f + animal.Id));
-            var dip = alive ? idle * (deer ? .46f : .12f) : 0;
-            var skull = chest + new Vector3(0, (deer ? .62f : bear ? .13f : hare ? .13f : .19f)-dip, l*.94f + dip*.35f);
-            var skullWidth = bear ? .174f : deer ? .109f : hare ? .081f : .114f;
-            Bone(chest, skull, w*(wolf ? .91f : .77f), w*.93f, coat);
-            Form(skull, new(skullWidth, skullWidth*1.04f, skullWidth*1.38f), coat);
-            var muzzle = skull + new Vector3(0,-skullWidth*.36f,skullWidth*1.37f);
-            Form(muzzle, new(skullWidth*.68f,skullWidth*.57f,skullWidth*.94f), pale);
-            if (!far) Form(muzzle+Vector3.UnitZ*(skullWidth*.81f), new(skullWidth*.47f,skullWidth*.31f,skullWidth*.24f), dark*.52f);
-            for (var side = -1; side <= 1; side += 2)
+            var dip = alive ? idle * .12f : 0;
+            var skull = chest + new Vector3(0, (bear || hare ? .13f : .19f)-dip, l*.94f + dip*.35f);
+            if (deer)
+                StagHead();
+            else
             {
-                var ear = skull + new Vector3(side*skullWidth*.73f, skullWidth*(hare ? 2.1f : 1.14f), -skullWidth*.48f);
-                Form(ear, new(skullWidth*.45f, hare ? .145f : bear ? .066f : .098f, skullWidth*.37f),
-                    dark, -.25f + breath*.06f, -side*(deer ? .8f : .20f), wolf || hare ? .47f : .88f);
-                if (!far)
+                var skullWidth = bear ? .174f : hare ? .081f : .114f;
+                Bone(chest, skull, w*(wolf ? .91f : .77f), w*.93f, coat);
+                Form(skull, new(skullWidth, skullWidth*1.04f, skullWidth*1.38f), coat);
+                var muzzle = skull + new Vector3(0,-skullWidth*.36f,skullWidth*1.37f);
+                Form(muzzle, new(skullWidth*.68f,skullWidth*.57f,skullWidth*.94f), pale);
+                if (!far) Form(muzzle+Vector3.UnitZ*(skullWidth*.81f), new(skullWidth*.47f,skullWidth*.31f,skullWidth*.24f), dark*.52f);
+                for (var side = -1; side <= 1; side += 2)
                 {
+                    var ear = skull + new Vector3(side*skullWidth*.73f, skullWidth*(hare ? 2.1f : 1.14f), -skullWidth*.48f);
+                    Form(ear, new(skullWidth*.45f, hare ? .145f : bear ? .066f : .098f, skullWidth*.37f),
+                        dark, -.25f + breath*.06f, -side*.20f, wolf || hare ? .47f : .88f);
+                    if (far) continue;
                     Form(skull+new Vector3(side*skullWidth*.88f,skullWidth*.21f,skullWidth*.63f),
                         new(.014f,.018f,.021f), dark*.25f);
                     if (wolf) Form(chest+new Vector3(side*w*.54f,-.044f,.19f), new(.094f,.12f,.09f), pale, .38f);
                 }
-                if (deer && animal.Id % 2 == 0)
-                {
-                    var fork = ear+new Vector3(side*.07f,.19f,-.07f);
-                    Bone(ear,fork,.025f,.024f,pale);
-                    Bone(fork,fork+new Vector3(side*.06f,.18f,-.14f),.017f,.018f,pale);
-                    Bone(fork,fork+new Vector3(side*.035f,.09f,.07f),.015f,.015f,pale);
-                }
+            }
+            for (var side = -1; side <= 1; side += 2)
+            {
                 for (var end = -1; end <= 1; end += 2)
                 {
                     var phase = cycle + (hare ? (end>0 ? 2.1f : 0) + side*.18f : side*end>0 ? MathF.PI : 0);
@@ -114,6 +117,51 @@ public sealed partial class ValleyRenderer
             var tip = tail+new Vector3(wolf ? breath*.075f : 0,wolf ? -.26f : -.04f,wolf ? -.39f : -.1f);
             Bone(tail,tip,wolf ? .086f : .065f,wolf ? .095f : .075f,hare || deer ? pale : dark);
             if (animal.Owner != 0) Form(Vector3.Lerp(chest,skull,.72f),new(w*.8f,w*.69f,.038f),new(.16f,.45f,.40f),-.35f);
+
+            void StagHead()
+            {
+                var nod = alive ? .10f + idle * .65f : .15f;
+                var poll = chest + new Vector3(0,.52f - nod * .35f,.48f + nod * .24f);
+                var sine = MathF.Sin(nod);
+                var cosine = MathF.Cos(nod);
+                Vector3 Head(float x, float y, float z) => poll + new Vector3(x,y*cosine-z*sine,y*sine+z*cosine);
+                var mane = coat * .69f;
+                Bone(chest + new Vector3(0,-.045f,.03f), poll, .234f,.245f,mane,.52f);
+                Form(back - new Vector3(0,-.015f,.28f),new(.194f,.221f,.175f),pale);
+                Form(poll,new(.124f,.138f,.168f),mane,nod);
+                var nose = Head(0,-.094f,.281f);
+                Bone(Head(0,-.024f,.043f),nose,.106f,.095f,coat,.65f);
+                Form(nose,new(.067f,.054f,.062f),dark*.34f,nod);
+                var horn = new Vector3(.46f,.32f,.205f);
+                var ivory = new Vector3(.83f,.72f,.52f);
+                for (var side = -1; side <= 1; side += 2)
+                {
+                    var ear = Head(side*.196f,.096f,-.079f);
+                    Form(ear,new(.054f,.148f,.049f),coat,nod-.28f,-side*.99f,.42f);
+                    if (!far)
+                    {
+                        Form(ear + new Vector3(0,0,.026f),new(.034f,.101f,.027f),pale,nod-.28f,-side*.99f,.37f);
+                        Form(Head(side*.109f,.018f,.083f),new(.022f,.021f,.029f),dark*.2f);
+                    }
+                    if (appearance.Tines == 0) continue;
+                    var height = appearance.RackHeight + side * .031f;
+                    Vector3 Rack(float x, float y, float z) =>
+                        Head(side*(.071f + x*appearance.RackWidth),.093f + y*height,z*height);
+                    var burr = Rack(0,0,-.038f);
+                    var brow = Rack(.085f,.14f,-.061f);
+                    var beam = Rack(.26f,.31f,-.19f);
+                    var crown = Rack(.41f,.51f,-.35f);
+                    Bone(burr,brow,.051f,.048f,horn);
+                    Bone(brow,beam,.045f,.043f,horn,.86f);
+                    Bone(beam,crown,.037f,.034f,horn,.74f);
+                    Bone(brow,Rack(.15f,.34f,.13f),.034f,.031f,ivory,.13f);
+                    if (appearance.Tines >= 3)
+                        Bone(beam,Rack(.315f,.56f,-.035f),.030f,.027f,ivory,.12f);
+                    Bone(crown,Rack(.37f,.77f,-.28f),.028f,.026f,ivory,.10f);
+                    if (appearance.Tines >= 4)
+                        Bone(crown,Rack(.46f,.69f,-.51f),.028f,.025f,ivory,.12f);
+                }
+            }
         }
     }
 

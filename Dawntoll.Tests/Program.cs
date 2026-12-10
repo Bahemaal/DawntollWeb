@@ -3,6 +3,7 @@ using Dawntoll.Core.Multiplayer;
 using Dawntoll.Core.Networking;
 using Dawntoll.Core.Simulation;
 using Dawntoll.Core.World;
+using Dawntoll.Core.World.Actors;
 using Dawntoll.Core.World.Landscape;
 using System.Text.Json;
 
@@ -33,7 +34,12 @@ Check("seeded wildlife and drone match on independent clients", () =>
     Assert(!life.Animals.SequenceEqual(other.Animals) && Enum.GetValues<AnimalKind>().All(kind => life.Animals.Any(a => a.Kind == kind)));
     Assert(life.Animals.All(animal => original.Map.OpenGround(animal.Position, 80)));
     Assert(life.Nearby(original.Map, original.State.Players[0], null).Action != FieldAction.Launch);
-
+    var looks = DeerAppearance.Herd(7281, life.Animals);
+    Assert(looks.SequenceEqual(DeerAppearance.Herd(7281, restored.Animals)));
+    var herd = life.Animals.Where(a => a.Kind == AnimalKind.Deer).Select(a => a.Id).ToArray();
+    Assert(herd.Any(id => looks[id].Tines == 0) && herd.Any(id => looks[id].Tines > 0));
+    Assert(herd.Any(id => life.Animals[id].Home != other.Animals[id].Home));
+    Assert(!looks.SequenceEqual(DeerAppearance.Herd(7282, other.Animals)));
 });
 
 Check("hunting and taming update the same animals for guests and saved runs", () =>
