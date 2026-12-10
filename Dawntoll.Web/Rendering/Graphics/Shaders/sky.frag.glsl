@@ -19,9 +19,9 @@ void main() {
         pixel=vec4(solarGlow(dawnAir(photo,ray,dawn),ray),1.);
         return;
     }
-    vec3 zenith=mix(vec3(.51,.56,.67),vec3(.49,.65,.79),dawn);
-    vec3 horizon=mix(vec3(.81,.75,.77),vec3(1.,.81,.66),pow(glow,6.));
+    vec3 zenith=mix(vec3(.79,.70,.51),vec3(.98,.91,.62),dawn);
+    vec3 horizon=mix(vec3(.92,.64,.27),vec3(1.,.86,.42),glow*glow);
     vec3 color=mix(horizon,zenith,smoothstep(-.04,.72,ray.y));
     color=dawnClouds(color,ray,sky.z,sky.w,glow);
-    pixel=vec4(solarGlow(mix(color,dawnAir(color,ray,dawn),.69),ray),1.);
+    pixel=vec4(solarGlow(dawnAir(color,ray,dawn),ray),1.);
 }

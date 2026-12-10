@@ -85,9 +85,9 @@ void main() {
     float visible=visibility(normalize(face));
     float sun=facing*visible;
     float skyFill=.5+.5*n.y;
-    vec3 ambient=mix(vec3(.24,.25,.27),vec3(.55,.64,.78),skyFill);
-    vec3 direct=mix(vec3(1.56,.77,.32),vec3(1.52,1.02,.61),lens.z);
-    vec3 linear=pow(max(albedo,vec3(.001)),vec3(1.8))*(ambient*.68+sun*direct);
+    vec3 ambient=mix(vec3(.34,.16,.075),vec3(.95,.60,.27),skyFill);
+    vec3 direct=mix(vec3(2.42,1.04,.26),vec3(2.64,1.48,.36),lens.z);
+    vec3 linear=pow(max(albedo,vec3(.001)),vec3(1.8))*(ambient*mix(.36,.88,visible)+sun*direct);
     vec3 view=normalize(camera-world);
     if(surface==SURFACE_Needles) {
         float transmission=.10+.32*smoothstep(.15,.95,-dot(view,sunlight))*visible;
@@ -116,8 +116,8 @@ void main() {
     if(coating>.5) color=mix(color,vec3(.91,.21,.13),(coating-.5)*.81);
     vec3 ray=normalize(world-camera);
     float glow=pow(max(dot(ray,sunlight),0.),4.);
-    vec3 haze=mix(vec3(.55,.53,.67),vec3(1.,.67,.43),glow);
-    float fog=1.-exp(-max(0.,distanceToEye-8.)*.0047);
+    vec3 haze=mix(vec3(.83,.56,.24),vec3(1.,.81,.36),glow);
+    float fog=1.-exp(-max(0.,distanceToEye-8.)*mix(.007,.011,glow));
     if(skySource.z>.5 && fog>0.) {
         haze=environmentColor(normalize(vec3(ray.x,.055,ray.z)),5.);
     }

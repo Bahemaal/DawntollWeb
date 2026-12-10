@@ -2,15 +2,15 @@ uniform sampler2D panorama;
 uniform vec3 skySource;
 vec3 dawnAir(vec3 base, vec3 ray, float progress) {
     float alignment=max(dot(ray,sunlight),0.);
-    float belt=exp(-3.4*abs(ray.y-.08));
-    float low=belt*(.33+.54*pow(alignment,5.))*(1.-.22*progress);
+    float belt=1.-smoothstep(.02,.85,ray.y);
     float luminance=dot(base,vec3(.2126,.7152,.0722));
-    vec3 amber=vec3(1.,.51,.205)*(.48+.62*luminance);
-    return mix(base*vec3(1.02,.96,.96),amber,low);
+    vec3 gold=mix(vec3(1.,.89,.52),vec3(1.,.625,.175),belt);
+    gold=mix(gold,vec3(1.,.91,.54),alignment*alignment*.42);
+    return mix(base*vec3(1.06,.97,.77),gold*(.27+.79*luminance),.52+.22*belt+.09*progress);
 }
 vec3 solarGlow(vec3 skyColor,vec3 ray) {
     float q=max(0.,1.-dot(ray,sunlight));
-    vec3 color=mix(skyColor,vec3(1.,.53,.18),.58*exp(-q*58.));
+    vec3 color=mix(skyColor,vec3(1.,.79,.31),.65*exp(-q*32.));
     color=mix(color,vec3(1.,.73,.32),.77*exp(-q*1120.));
     float edge=max(fwidth(q),.000011);
     return mix(color,vec3(1.,.925,.66),1.-smoothstep(.00024-edge,.00024+edge,q));
