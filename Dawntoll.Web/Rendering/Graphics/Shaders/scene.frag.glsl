@@ -9,13 +9,14 @@ flat in float coating;
 in vec3 terrainNormal;
 in vec3 organicNormal;
 in vec3 shadowCoord;
-in vec2 nearCoord;
+in vec3 nearCoord;
 in float distanceToEye;
 uniform highp sampler2DShadow shadowMap;
 uniform highp sampler2DShadow nearMap;
 uniform vec3 nearWindow;
 uniform vec3 camera;
 uniform vec3 keyDirection;
+uniform vec3 farKeyDirection;
 #include "Shared/environment.glsl"
 uniform vec4 lens;
 out vec4 pixel;
@@ -30,29 +31,7 @@ out vec4 pixel;
 #include "Procedural/structures.glsl"
 #include "Lamps/lighting.glsl"
 #include "Water/river.glsl"
-float filteredShadow(highp sampler2DShadow depths,vec2 uv,vec2 slope) {
-    vec2 offset=.54/vec2(textureSize(depths,0));
-    vec2 diagonal=vec2(offset.x,-offset.y);
-    float depth=shadowCoord.z-.00012;
-    return .25*(texture(depths,vec3(uv+offset,depth+dot(slope,offset)))+
-                texture(depths,vec3(uv-offset,depth-dot(slope,offset)))+
-                texture(depths,vec3(uv+diagonal,depth+dot(slope,diagonal)))+
-                texture(depths,vec3(uv-diagonal,depth-dot(slope,diagonal))));
-}
-float visibility(vec3 face) {
-    if(any(lessThan(shadowCoord,vec3(0))) || any(greaterThan(shadowCoord,vec3(1)))) return 1.;
-    vec3 right=normalize(vec3(keyDirection.z,0,-keyDirection.x));
-    vec3 up=cross(keyDirection,right);
-    float incidence=dot(face,keyDirection);
-    vec2 slope=vec2(dot(face,right),dot(face,up))/200.;
-    slope/=abs(incidence)>.025 ? incidence : (incidence<0. ? -.025 : .025);
-    vec2 border=min(nearCoord,1.-nearCoord);
-    float edge=min(border.x,border.y);
-    if(edge>=.06) return filteredShadow(nearMap,nearCoord,slope*nearWindow.z);
-    float farLight=filteredShadow(shadowMap,shadowCoord.xy,slope*160.);
-    if(edge<=0.) return farLight;
-    return mix(farLight,filteredShadow(nearMap,nearCoord,slope*nearWindow.z),smoothstep(0.,.06,edge));
-}
+#include "Shadows/directional.glsl"
 void main() {
     if(surface==SURFACE_LanternGlass || surface==SURFACE_Flame) {
         float core=surface==SURFACE_Flame ? 1.-smoothstep(-.30,.82,localShape.y) :

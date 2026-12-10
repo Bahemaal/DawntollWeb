@@ -16,6 +16,7 @@ uniform bool inHand;
 uniform mat4 handToWorld;
 uniform vec3 flameMotion[24];
 uniform vec3 nearWindow;
+uniform vec3 farKeyDirection;
 out vec3 world;
 out vec3 material;
 out vec3 modelPoint;
@@ -24,7 +25,7 @@ flat out int surface;
 flat out float coating;
 out vec3 terrainNormal;
 out vec3 shadowCoord;
-out vec2 nearCoord;
+out vec3 nearCoord;
 out float distanceToEye;
 void main() {
     if(coveredDetail(int(finish.x))) { gl_Position=vec4(2.,2.,2.,1.); return; }
@@ -56,7 +57,7 @@ void main() {
     }
     if(dot(roundNormal,roundNormal)<.1)
         modelPoint+=fract(dot(scale,vec3(3.13,7.71,2.41)))*7.;
-    shadowCoord=lightClip(world,vec3(0,0,160))*.5+.5;
-    nearCoord=((shadowCoord.xy-.5)*320.-nearWindow.xy)/(2.*nearWindow.z)+.5;
+    shadowCoord=lightClip(world,vec3(0,0,160),farKeyDirection)*.5+.5;
+    nearCoord=lightClip(world,nearWindow,keyDirection)*.5+.5;
     distanceToEye=depth;
 }

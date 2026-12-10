@@ -101,6 +101,7 @@ function createPipeline(canvas, screen, preview, sound, vertexSource, fragmentSo
   const sky = gl.getUniformLocation(skyProgram, 'sky');
   const streamTime = gl.getUniformLocation(program, 'streamTime');
   const surfaceKey = gl.getUniformLocation(program, 'keyDirection');
+  const farKey = gl.getUniformLocation(program, 'farKeyDirection');
   function skyUniforms(target) {
     return ['solarDirection','lunarDirection','skyPhase'].map(name=>gl.getUniformLocation(target,name));
   }
@@ -157,6 +158,7 @@ function createPipeline(canvas, screen, preview, sound, vertexSource, fragmentSo
   }
   gl.enable(gl.DEPTH_TEST);
   let lastFarShadow=-Infinity;
+  const farDirection=new Float32Array(3);
   let previousTurn;
   let anchors = [];
   const labels = new Map();
@@ -233,11 +235,13 @@ function createPipeline(canvas, screen, preview, sound, vertexSource, fragmentSo
       const foliageChanged=materials.bindDepth();
       gl.uniform3f(depthKey,lightX,lightY,lightZ);
       const now=performance.now();
-      if(foliageChanged || now-lastFarShadow>=100) {
+      const directionAgreement=farDirection[0]*lightX+farDirection[1]*lightY+farDirection[2]*lightZ;
+      if(foliageChanged || now-lastFarShadow>=100 || directionAgreement<.999) {
         shadows.begin();
         gl.uniform3f(shadowWindow,0,0,160);
         world(depthLens,width/height,blend,dawn,departure,true);
         shadows.end();
+        farDirection[0]=lightX; farDirection[1]=lightY; farDirection[2]=lightZ;
         lastFarShadow=now;
       }
       nearShadows.begin();
@@ -264,6 +268,7 @@ function createPipeline(canvas, screen, preview, sound, vertexSource, fragmentSo
       gl.uniform4f(rotation,dx,dz,cp,sp);
       gl.uniform1f(streamTime,time);
       gl.uniform3f(surfaceKey,lightX,lightY,lightZ);
+      gl.uniform3fv(farKey,farDirection);
       setSky(surfaceLighting);
       gl.uniform3f(nearWindow,shadowX,shadowY,radius);
       gl.uniformMatrix4fv(handTransform,false,handPose);

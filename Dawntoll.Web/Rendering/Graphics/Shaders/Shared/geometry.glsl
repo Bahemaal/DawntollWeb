@@ -39,8 +39,8 @@ vec3 position() {
     p.xz*=mix(1.,shape.y,vertex.y*.5+.5);
     return origin+travel*lens.y+rotateModel(p)+vec3(0,0,lens.w);
 }
-vec3 lightClip(vec3 p,vec3 window) {
-    vec3 right=normalize(vec3(keyDirection.z,0,-keyDirection.x));
-    vec3 up=cross(keyDirection,right);
-    return vec3((vec2(dot(p,right),dot(p,up))-window.xy)/window.z,-dot(p,keyDirection)/200.);
+vec3 lightClip(vec3 p,vec3 window,vec3 direction) {
+    vec3 right=normalize(vec3(direction.z,0,-direction.x));
+    vec3 up=cross(direction,right);
+    return vec3((vec2(dot(p,right),dot(p,up))-window.xy)/window.z,-dot(p,direction)/200.);
 }
