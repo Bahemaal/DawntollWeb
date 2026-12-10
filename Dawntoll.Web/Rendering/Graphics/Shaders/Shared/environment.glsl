@@ -1,5 +1,8 @@
 uniform sampler2D panorama;
 uniform vec3 skySource;
+vec3 sunSpectrum(float progress) {
+    return mix(vec3(1.,.055,.021),vec3(1.,.105,.040),progress);
+}
 vec3 clearDawnSky(vec3 ray,float alignment,float progress) {
     vec3 zenith=mix(vec3(.48,.39,.55),vec3(.76,.55,.65),progress);
     vec3 horizon=mix(vec3(.90,.37,.31),vec3(1.,.60,.36),alignment*alignment);
@@ -13,12 +16,13 @@ vec3 dawnAir(vec3 base, vec3 ray, float progress) {
     tint=mix(tint,vec3(1.,.65,.43),alignment*alignment*.46);
     return mix(base*vec3(1.07,.91,.94),tint*(.29+.79*luminance),.36+.30*belt+.07*progress);
 }
-vec3 solarGlow(vec3 skyColor,vec3 ray) {
+vec3 solarGlow(vec3 skyColor,vec3 ray,float progress) {
     float q=max(0.,1.-dot(ray,sunlight));
-    vec3 color=mix(skyColor,vec3(1.,.48,.23),.65*exp(-q*32.));
-    color=mix(color,vec3(1.,.71,.40),.77*exp(-q*1120.));
+    vec3 beam=pow(sunSpectrum(progress),vec3(.52));
+    vec3 color=mix(skyColor,beam,.65*exp(-q*32.));
+    color=mix(color,mix(beam,vec3(1.),.24),.77*exp(-q*1120.));
     float edge=max(fwidth(q),.000011);
-    return mix(color,vec3(1.,.925,.66),1.-smoothstep(.00024-edge,.00024+edge,q));
+    return mix(color,mix(beam,vec3(1.),.52),1.-smoothstep(.00024-edge,.00024+edge,q));
 }
 vec3 environmentColor(vec3 ray,float lod) {
     float yaw=atan(ray.x,ray.z)-atan(sunlight.x,sunlight.z);

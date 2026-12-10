@@ -16,10 +16,10 @@ void main() {
     float glow=max(dot(ray,sunlight),0.);
     if(skySource.z>.5) {
         vec3 photo=environmentColor(ray,0.);
-        pixel=vec4(solarGlow(dawnAir(photo,ray,dawn),ray),1.);
+        pixel=vec4(solarGlow(dawnAir(photo,ray,dawn),ray,dawn),1.);
         return;
     }
     vec3 color=clearDawnSky(ray,glow,dawn);
     color=dawnClouds(color,ray,sky.z,sky.w,glow);
-    pixel=vec4(solarGlow(dawnAir(color,ray,dawn),ray),1.);
+    pixel=vec4(solarGlow(dawnAir(color,ray,dawn),ray,dawn),1.);
 }

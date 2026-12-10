@@ -23,5 +23,6 @@ vec3 riverColor() {
         clearDawnSky(ray,max(dot(ray,sunlight),0.),lens.z);
     float fresnel=.14+.77*pow(1.-clamp(dot(n,eye),0.,1.),4.);
     vec3 water=mix(bed,dawnAir(sky,ray,lens.z),fresnel);
-    return water+vec3(1.,.66,.35)*pow(max(dot(ray,sunlight),0.),150.)*.72;
+    vec3 glint=pow(sunSpectrum(lens.z),vec3(.52));
+    return water+glint*pow(max(dot(ray,sunlight),0.),150.)*.86;
 }

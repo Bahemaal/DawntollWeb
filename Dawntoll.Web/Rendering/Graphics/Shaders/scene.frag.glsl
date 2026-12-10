@@ -85,13 +85,14 @@ void main() {
     float visible=visibility(normalize(face));
     float sun=facing*visible;
     float skyFill=.5+.5*n.y;
-    vec3 ambient=mix(vec3(.34,.14,.12),vec3(.84,.52,.52),skyFill);
-    vec3 direct=mix(vec3(2.68,.74,.38),vec3(2.78,1.03,.49),lens.z);
-    vec3 linear=pow(max(albedo,vec3(.001)),vec3(1.8))*(ambient*mix(.36,.88,visible)+sun*direct);
+    vec3 ambient=mix(vec3(.34,.14,.12),vec3(.60,.33,.40),skyFill);
+    vec3 direct=5.8*sunSpectrum(lens.z);
+    vec3 diffuse=pow(max(albedo,vec3(.001)),vec3(1.8));
+    vec3 linear=diffuse*(ambient*mix(.48,.66,visible)+sun*direct);
     vec3 view=normalize(camera-world);
     if(surface==SURFACE_Needles) {
-        float transmission=.10+.32*smoothstep(.15,.95,-dot(view,sunlight))*visible;
-        linear+=pow(albedo,vec3(1.8))*vec3(.92,1.,.71)*transmission;
+        float transmission=.16*smoothstep(.15,.95,-dot(view,sunlight))*visible;
+        linear+=diffuse*direct*transmission;
     }
     vec3 halfway=normalize(view+sunlight);
     float silver=1.-smoothstep(.035,.18,max(material.r,max(material.g,material.b))-min(material.r,min(material.g,material.b)));
