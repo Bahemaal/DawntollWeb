@@ -9,6 +9,11 @@ namespace Dawntoll.Core.Multiplayer;
 public sealed record ReturnPass(int Name, string Secret);
 public sealed record CrewCheckpoint(string Version, Guid Crew, bool Host, int Name, int Captain, bool Shared, int Capacity, bool Started, ReturnPass[] Passes, WorldFrame? World, SignalRoute? Route = null, DateTimeOffset? StartedAt = null)
 {
+    public const int CurrentFormat = 1;
+    public const string UnsupportedMessage = "Эта версия сохранения больше не поддерживается.";
+
+    [System.Text.Json.Serialization.JsonRequired]
+    public int Format { get; init; } = CurrentFormat;
     public string ToJson() => JsonSerializer.Serialize(this, WireJsonContext.Default.CrewCheckpoint);
 }
 
@@ -30,8 +35,11 @@ public sealed partial class CrewLobby
         return new(SignalCodec.Version, _crew, _host, LocalName.Id, RemoteName?.Id ?? LocalName.Id, Shared, Capacity, Started, passes, Game?.State, Route, StartedAt);
     }
 
-    public static CrewCheckpoint? Load(string? json)
+    public static CrewCheckpoint? Load(string? json) => Load(json, out _);
+
+    public static CrewCheckpoint? Load(string? json, out bool unsupported)
     {
+        unsupported = false;
         if (json == null || json.Length > 16000000) return null;
         CrewCheckpoint? data;
         try { data = JsonSerializer.Deserialize(json, WireJsonContext.Default.CrewCheckpoint); }
@@ -39,55 +47,35 @@ public sealed partial class CrewLobby
         {
             try
             {
-                if (JsonNode.Parse(json) is not JsonObject node || !node.Remove("world")) return null;
+                if (JsonNode.Parse(json) is not JsonObject node) return null;
+                if (node["version"] is not JsonValue version || !version.TryGetValue<string>(out var savedVersion)) return null;
+                if (savedVersion != SignalCodec.Version || node["format"] is not JsonValue format ||
+                    !format.TryGetValue<int>(out var savedFormat) || savedFormat != CrewCheckpoint.CurrentFormat)
+                {
+                    unsupported = true;
+                    return null;
+                }
+                if (!node.Remove("world")) return null;
                 data = node.Deserialize(WireJsonContext.Default.CrewCheckpoint);
                 if (data == null || data.Host) return null;
             }
             catch (JsonException) { return null; }
         }
-        if (data == null || (data.Version != SignalCodec.Version && data.Version is not ("0.1.2" or "0.1.3" or "0.1.4" or "0.1.5" or "0.1.6")) || data.Crew == Guid.Empty || !Callsign.IsValid(data.Name) || !Callsign.IsValid(data.Captain)
+        if (data == null) return null;
+        if (data.Version != SignalCodec.Version || data.Format != CrewCheckpoint.CurrentFormat)
+        {
+            unsupported = true;
+            return null;
+        }
+        if (data.Crew == Guid.Empty || !Callsign.IsValid(data.Name) || !Callsign.IsValid(data.Captain)
             || data.Capacity is < 1 or > 6 || data.Passes == null || data.Passes.Length >= data.Capacity
             || data.Passes.Any(p => p == null || !Callsign.IsValid(p.Name) || p.Secret?.Length != 64)
             || data.Passes.Select(p => p.Name).Distinct().Count() != data.Passes.Length
             || (data.Capacity == 1 && (!data.Host || data.Shared || data.Route != null || data.World == null))
             || (!data.Host && (data.Passes.Length != 1 || data.Passes[0].Name != data.Name))) return null;
-        if (data.World != null && (!ValidCheckpoint(data.World, data.Version != SignalCodec.Version || data.World.Bodies==null || data.Version=="0.1.3" && data.World.Supplies?.Length==WorldInventory.PartCount) || !ValidCrew(data, data.World)))
-        {
-            if (data.Host) return null;
-            data = data with { World = null };
-        }
-        if (data.Version == "0.1.2" && data.World is { } legacy)
-        {
-            var seed = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(data.Crew.ToByteArray());
-            var map = new ValleyMap(seed,legacy.Layout);
-            GroundPoint Place(GroundPoint point)
-            {
-                if (map.CanStand(point)) return point;
-                for (var radius = 30; radius <= 180; radius += 30)
-                    for (var angle = 0; angle < 8; angle++)
-                    {
-                        var nearby = point.Offset(radius * Math.Sin(angle * Math.PI / 4), radius * Math.Cos(angle * Math.PI / 4));
-                        if (map.CanStand(nearby)) return nearby;
-                    }
-                return RailwayGame.Train;
-            }
-            data = data with { Version = SignalCodec.Version, World = legacy with { Seed = seed,
-                Players = legacy.Players.Select(p => p with { Position = Place(p.Position) }).ToArray(),
-                Walkers = legacy.Walkers.Select(w => w with { Position = Place(w.Position) }).ToArray() } };
-        }
-        if (data.World is { Supplies.Length: WorldInventory.PartCount } old)
-            data = data with { Version = SignalCodec.Version, World = WorldInventory.Migrate(old) };
-        if (data.World is { Supplies.Length: WorldInventory.RackItemCount } prior)
-        {
-            var fresh = new RailwayGame([],prior.Seed,prior.Layout).State;
-            data = data with { World = prior with {
-                Supplies = [..prior.Supplies,..fresh.Supplies.Where(s=>s.Kind==ItemKind.WallSection)],
-                Walkers = [..prior.Walkers,..fresh.Walkers.Where(w=>prior.Walkers.All(old=>old.Id!=w.Id))]
-            } };
-        }
-        if (data.World is { Supplies.Length: WorldInventory.FirstCandle } unlit)
-            data = data with { World = unlit with { Supplies = [..unlit.Supplies,..WorldInventory.Candles(new(unlit.Seed,unlit.Layout))] } };
-        return data with { Version=SignalCodec.Version };
+        if (data.World != null && (!ValidCheckpoint(data.World) || !ValidCrew(data, data.World)))
+            return data.Host ? null : data with { World = null };
+        return data;
     }
 
     private static bool ValidCrew(CrewCheckpoint data, WorldFrame frame)
@@ -97,18 +85,22 @@ public sealed partial class CrewLobby
         return !data.Host || names.SetEquals(data.Passes.Select(p => p.Name).Append(data.Name));
     }
 
-    private static bool ValidCheckpoint(WorldFrame frame, bool legacy) =>
+    private static bool ValidCheckpoint(WorldFrame frame) =>
         frame.Layout is >= 0 and <= ValleyMap.CurrentLayout && frame.Tick >= 0 && frame.Repaired is >= 0 and <= RailwayGame.RepairCost
-        && (frame.Bodies==null || frame.Bodies.Select((body,i)=>RailwayGame.ValidBody(body) && body.Id==i && body.Born<=frame.Tick).All(valid=>valid))
+        && (frame.Bodies!=null && frame.Bodies.Select((body,i)=>RailwayGame.ValidBody(body) && body.Id==i && body.Born<=frame.Tick).All(valid=>valid))
         && frame.Players is { Length: >= 1 and <= 6 } && frame.Players.All(p => p != null && Callsign.IsValid(p.Id))
+        && frame.Life != null && ValleyLife.Valid(frame.Life, frame.Players, frame.Tick)
         && frame.Players.Select(p => p.Id).Distinct().Count() == frame.Players.Length
-        && frame.Supplies != null && (frame.Supplies.Length is WorldInventory.ItemCount or WorldInventory.FirstCandle || legacy && frame.Supplies.Length is WorldInventory.PartCount or WorldInventory.RackItemCount)
+        && frame.Supplies is { Length: WorldInventory.ItemCount }
         && frame.Supplies.All(s => s != null && s.Id >= 0 && s.Id < frame.Supplies.Length
             && Enum.IsDefined(s.Kind) && (s.Id is >= WorldInventory.RackItemCount and < WorldInventory.FirstCandle)==(s.Kind==ItemKind.WallSection)
-            && (s.Id>=WorldInventory.FirstCandle)==(s.Kind==ItemKind.Candle)
+            && (s.Id is >= WorldInventory.FirstCandle and < WorldInventory.FirstMeat)==(s.Kind==ItemKind.Candle)
+            && (s.Id>=WorldInventory.FirstMeat)==(s.Kind==ItemKind.Meat)
+            && (s.Kind==ItemKind.Meat ? s.Quantity is >= 0 and <= ValleyLife.MaxRations &&
+                (s.Quantity > 0 ? s.Available || s.Carrier != 0 : !s.Available && s.Carrier == 0 && s.Flight == null) : s.Quantity==0)
             && s.Dirt is >= 0 and <= WorldInventory.MaxDirt && (s.Dirt == 0 || s.Kind is ItemKind.Wrench or ItemKind.Bat or ItemKind.WireBat)
             && (s.FittedAt==0 || s.Kind==ItemKind.WallSection && s.FittedAt>0 && s.FittedAt<=frame.Tick && !s.Available && s.Carrier==0 && s.Flight==null)
-            && (!s.Stowed || s.Id<WorldInventory.RackItemCount && s.Available && s.Carrier == 0) && (s.Carrier == 0 || !s.Available && frame.Players.Any(p => p.Id == s.Carrier)))
+            && (!s.Stowed || s.Available && s.Carrier == 0 && s.Flight == null) && (s.Carrier == 0 || !s.Available && frame.Players.Any(p => p.Id == s.Carrier)))
         && frame.Supplies.Where(s => s.Carrier != 0).GroupBy(s => s.Carrier).All(group => group.Count() == 1)
         && frame.Supplies.Select(s => s.Id).Distinct().Count() == frame.Supplies.Length
         && frame.Walkers is { Length: > 0 and <= RailwayGame.WalkerCount } && frame.Walkers.All(w => w != null && w.HitTick >= 0 && w.HitTick <= frame.Tick && w.PushX is >= -42 and <= 42 && w.PushZ is >= -42 and <= 42 && w.Id is >= 0 and < RailwayGame.WalkerCount)

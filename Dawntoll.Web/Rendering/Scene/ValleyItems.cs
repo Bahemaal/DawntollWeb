@@ -21,6 +21,14 @@ public sealed partial class ValleyRenderer
         }
         switch (kind)
         {
+            case ItemKind.Meat:
+                var flesh = new Vector3(.66f,.22f,.16f);
+                var fat = new Vector3(.90f,.64f,.48f);
+                Piece(0,.046f,0,.112f,.035f,.138f,flesh,material:Surface.Plain);
+                Piece(.065f,.052f,-.076f,.068f,.032f,.070f,flesh,.16f,Surface.Plain);
+                Piece(-.104f,.047f,-.012f,.026f,.035f,.096f,fat,material:Surface.Plain);
+                Piece(.008f,.078f,.027f,.069f,.006f,.012f,fat,.18f,Surface.Plain);
+                break;
             case ItemKind.WallSection:
                 var bounds = map.Repairs[variant-WorldInventory.RackItemCount].Bounds;
                 var half = Math.Max(bounds.Right-bounds.Left,bounds.Front-bounds.Back)*.005f;

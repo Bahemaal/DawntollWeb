@@ -1,7 +1,7 @@
 using Dawntoll.Core.World;
 namespace Dawntoll.Core.Simulation;
 
-public enum ItemKind { Part, Wrench, WireBat, WallSection, Candle, Bat }
+public enum ItemKind { Part, Wrench, WireBat, WallSection, Candle, Meat, Bat }
 public enum InteractionKind { None, Take, Repair, Store, Retrieve, Rebuild, Wash }
 
 public readonly record struct Interaction(InteractionKind Kind, Supply? Item = null);
@@ -12,7 +12,20 @@ public static class WorldInventory
     public const int PartCount = 10;
     public const int RackItemCount = PartCount + 2;
     public const int FirstCandle = RackItemCount + 10;
-    public const int ItemCount = FirstCandle + 10;
+    public const int FirstMeat = FirstCandle + 10;
+    public const int ItemCount = FirstMeat + ValleyLife.AnimalCount;
+
+    private static IEnumerable<Supply> MeatSlots() => Enumerable.Range(FirstMeat, ItemCount - FirstMeat)
+        .Select(id => new Supply(id, default, false, ItemKind.Meat));
+
+    internal static void CollectMeat(Supply[] items, PlayerState player, WildAnimal animal)
+    {
+        var slot = Array.FindIndex(items, s => s.Id == FirstMeat + animal.Id);
+        items[slot] = items[slot] with { Quantity = ValleyLife.MeatFor(animal.Kind), Carrier = player.Id, Position = player.Position };
+    }
+
+    internal static void SpendMeat(Supply[] items, Supply meat) =>
+        items[Array.IndexOf(items, meat)] = meat with { Quantity = meat.Quantity - 1, Carrier = meat.Quantity == 1 ? 0 : meat.Carrier };
 
     public static IEnumerable<Supply> Candles(ValleyMap map) =>
         map.Shelters.Where(s => !s.IsRailcar).Select((s,i) =>
@@ -23,7 +36,7 @@ public static class WorldInventory
         var depot = map.Shelters.First(s => s.Kind == ShelterKind.Depot);
         return [..parts, new(10, new(260, 730), true, ItemKind.Wrench),
             new(11, depot.Center, true, ItemKind.Bat),
-            ..map.Repairs.Select(r=>new Supply(r.Id,r.Fallen,true,ItemKind.WallSection)), ..Candles(map)];
+            ..map.Repairs.Select(r=>new Supply(r.Id,r.Fallen,true,ItemKind.WallSection)), ..Candles(map), ..MeatSlots()];
     }
 
     public static Supply? Held(Supply[] items, int player) =>
@@ -41,7 +54,8 @@ public static class WorldInventory
         return false;
     }
 
-    public static Interaction Nearby(ValleyMap map, PlayerState player, Supply[] items, int repaired)
+    public static Interaction Nearby(ValleyMap map, PlayerState player, Supply[] items, int repaired,
+        PlayerState[]? players = null, Walker[]? walkers = null, WildAnimal[]? animals = null)
     {
         var held = Held(items, player.Id);
         if (held?.Kind == ItemKind.Part && repaired < RailwayGame.RepairCost && Reachable(map, player.Position, RailwayGame.Train, 200))
@@ -50,14 +64,14 @@ public static class WorldInventory
         if (held?.Kind == ItemKind.Wrench)
         {
             var section = items.Where(s=>s.Kind==ItemKind.WallSection && s.Available && s.Flight==null &&
-                    map.Repairs[s.Id-RackItemCount].Socket.DistanceSquared(s.Position)<=500*500 &&
+                    CanFit(map.Repairs[s.Id-RackItemCount], s, player, players, walkers, animals) &&
                     Reachable(map,player.Position,s.Position,200))
                 .MinBy(s=>player.Position.DistanceSquared(s.Position));
             if (section != null) return new(InteractionKind.Rebuild,section);
         }
         if (held is { Dirt: > 0 } && player.Lift == 0 && map.River.BankDistance(player.Position) <= 75)
             return new(InteractionKind.Wash, held);
-        if (held != null && held.Id < RackItemCount && map.AtRack(player.Position)) return new(InteractionKind.Store, held);
+        if (held != null && map.AtRack(player.Position) && RackPosition(map, items, held) != null) return new(InteractionKind.Store, held);
         if (held != null) return default;
         Supply? closest = null;
         var best = int.MaxValue;
@@ -73,6 +87,24 @@ public static class WorldInventory
 
     public static bool Reachable(ValleyMap map, GroundPoint from, GroundPoint to, int reach) =>
         from.DistanceSquared(to) <= reach * reach && map.Move(from, to.X - from.X, to.Z - from.Z) == to;
+
+    private static bool CanFit(WallRepair repair, Supply section, PlayerState player, PlayerState[]? players, Walker[]? walkers, WildAnimal[]? animals) =>
+        repair.Socket.DistanceSquared(section.Position) <= 500 * 500 && !repair.Bounds.Contains(player.Position, 22) &&
+        players?.Any(p => repair.Bounds.Contains(p.Position, 22)) != true &&
+        walkers?.Any(w => w.Health > 0 && repair.Bounds.Contains(w.Position, 22)) != true &&
+        animals?.Any(a => a.Health > 0 && repair.Bounds.Contains(a.Position, 22)) != true;
+
+    private static GroundPoint? RackPosition(ValleyMap map, Supply[] items, Supply held)
+    {
+        bool Free(GroundPoint point) => !items.Any(s => s.Stowed && s.Position == point);
+        if (held.Id < RackItemCount && Free(map.RackSlot(held.Id))) return map.RackSlot(held.Id);
+        for (var slot = 0; slot < RackItemCount; slot++)
+        {
+            var point = map.RackSlot(slot);
+            if (Free(point)) return point;
+        }
+        return null;
+    }
 
     public static Walker? WireSource(ValleyMap map, PlayerState player, WorldFrame frame) =>
         Held(frame.Supplies, player.Id)?.Kind == ItemKind.Bat
@@ -124,9 +156,10 @@ public static class WorldInventory
             items[Array.IndexOf(items,taken)] = taken with { Available=false, Carrier=player.Id, Stowed=false };
     }
 
-    public static bool ApplyHeld(ValleyMap map, PlayerState player, Supply[] items, ref int repaired, int tick=1, PlayerState[]? players=null, Walker[]? walkers=null)
+    public static bool ApplyHeld(ValleyMap map, PlayerState player, Supply[] items, ref int repaired, int tick=1,
+        PlayerState[]? players=null, Walker[]? walkers=null, WildAnimal[]? animals=null)
     {
-        var action = Nearby(map,player,items,repaired);
+        var action = Nearby(map,player,items,repaired,players,walkers,animals);
         if (action is { Kind: InteractionKind.Wash, Item: {} dirty })
         {
             items[Array.IndexOf(items,dirty)] = dirty with { Dirt = 0 };
@@ -135,15 +168,13 @@ public static class WorldInventory
         if (action is { Kind:InteractionKind.Rebuild, Item:{} section })
         {
             var repair = map.Repairs[section.Id-RackItemCount];
-            if (repair.Bounds.Contains(player.Position,22) || players?.Any(p=>repair.Bounds.Contains(p.Position,22))==true ||
-                walkers?.Any(w=>w.Health>0 && repair.Bounds.Contains(w.Position,22))==true) return false;
             items[Array.IndexOf(items,section)] = section with { Available=false,FittedAt=tick };
             repair.Site.SetRepair(repair.Bounds,true);
             return true;
         }
         if (action.Kind is not (InteractionKind.Repair or InteractionKind.Store) || action.Item is not { } held) return false;
         var store = action.Kind == InteractionKind.Store;
-        items[Array.IndexOf(items,held)] = held with { Position=store ? map.RackSlot(held.Id) : player.Position, Stowed=store, Available=store, Carrier=0 };
+        items[Array.IndexOf(items,held)] = held with { Position=store ? RackPosition(map, items, held)!.Value : player.Position, Stowed=store, Available=store, Carrier=0 };
         if (!store) repaired++;
         return true;
     }
@@ -172,19 +203,24 @@ public static class WorldInventory
     public static PlayerState Swing(ValleyMap map, PlayerState player, Supply[] items, Walker[] walkers, int tick)
         => Swing(map,player,items,walkers,tick,out _);
 
-    public static PlayerState Swing(ValleyMap map, PlayerState player, Supply[] items, Walker[] walkers, int tick,out Walker? killed)
+    public static PlayerState Swing(ValleyMap map, PlayerState player, Supply[] items, Walker[] walkers, int tick,
+        out Walker? killed, WildAnimal[]? animals = null)
     {
         killed=null;
         var held = Held(items, player.Id);
         var weapon = held?.Kind;
         if (weapon is not (ItemKind.Wrench or ItemKind.Bat or ItemKind.WireBat) || tick - player.LastSwingTick < 4 && player.LastSwingTick != 0) return player;
-        var angle = player.Heading * Math.PI / 180;
-        var target = walkers.Where(w => w.Health > 0 &&
-            Reachable(map, player.Position, w.Position, weapon == ItemKind.Wrench ? 170 : 230) &&
-            (w.Position.X - player.Position.X) * Math.Sin(angle) + (w.Position.Z - player.Position.Z) * Math.Cos(angle) >= 0)
-            .MinBy(w => w.Position.DistanceSquared(player.Position));
+        var (target, animal) = MeleeTarget(map, player, weapon, walkers, animals);
+        if (animal != null)
+        {
+            var damage = weapon == ItemKind.WireBat && animal.Kind != AnimalKind.Deer ? 2 : 1;
+            animals![animal.Id] = animal with { Health = Math.Max(0, animal.Health - damage), LastHitTick = tick, Hunter = player.Id };
+            items[Array.IndexOf(items, held!)] = held! with { Dirt = Math.Min(MaxDirt, held.Dirt + 1) };
+            return player with { LastSwingTick = tick };
+        }
         if (target != null)
         {
+            var angle = player.Heading * Math.PI / 180;
             var offset = new System.Numerics.Vector2(target.Position.X-player.Position.X, target.Position.Z-player.Position.Z);
             var push = (offset.LengthSquared() > 0 ? System.Numerics.Vector2.Normalize(offset) :
                 new((float)Math.Sin(angle), (float)Math.Cos(angle))) * (weapon == ItemKind.WireBat ? 42 : 27);
@@ -196,18 +232,16 @@ public static class WorldInventory
         return player with { LastSwingTick = tick };
     }
 
-    public static WorldFrame Migrate(WorldFrame frame)
+    public static (Walker? Walker, WildAnimal? Animal) MeleeTarget(ValleyMap map, PlayerState player,
+        ItemKind? weapon, Walker[] walkers, WildAnimal[]? animals)
     {
-        var items = Stock(new(frame.Seed,frame.Layout), frame.Supplies);
-        var carried = new Queue<Supply>(items.Where(s => !s.Available).Skip(frame.Repaired));
-        var players = frame.Players.ToArray();
-        for (var i = 0; i < players.Length; i++)
-        {
-            var player = players[i];
-            for (var n = 0; n < player.LegacyCargo && carried.TryDequeue(out var part); n++)
-                items[Array.IndexOf(items, part)] = part with { Carrier = n == 0 ? player.Id : 0, Available = n != 0, Position = player.Position };
-            players[i] = player with { LegacyCargo = 0 };
-        }
-        return frame with { Supplies = items, Players = players };
+        if (weapon is not (ItemKind.Wrench or ItemKind.Bat or ItemKind.WireBat)) return default;
+        bool InReach(GroundPoint point) => ValleyLife.Faces(player, point) &&
+            Reachable(map, player.Position, point, weapon == ItemKind.Wrench ? 170 : 230);
+        var walker = walkers.Where(w => w.Health > 0 && InReach(w.Position)).MinBy(w => w.Position.DistanceSquared(player.Position));
+        var animal = player.Lift <= 85 ? animals?.Where(a => a.Owner == 0 && a.Health > 0 && InReach(a.Position))
+            .MinBy(a => a.Position.DistanceSquared(player.Position)) : null;
+        return animal != null && (walker == null || animal.Position.DistanceSquared(player.Position) < walker.Position.DistanceSquared(player.Position))
+            ? (null, animal) : (walker, null);
     }
 }

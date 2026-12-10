@@ -32,8 +32,16 @@
             }
             else
             {
-              <button id="solo-continue" class="primary" disabled="@Busy" @onclick="() => OpenWorldAsync(solo)">Продолжить рейс</button>
-              <button id="solo-new" class="secondary" disabled="@Busy" @onclick="() => _replaceSolo = true">Начать новый рейс</button>
+              @if (!solo.CanResume)
+              {
+                <span role="status">@CrewCheckpoint.UnsupportedMessage</span>
+                <button id="solo-new" class="primary" disabled="@Busy" @onclick="() => _replaceSolo = true">Начать заново</button>
+              }
+              else
+              {
+                <button id="solo-continue" class="primary" disabled="@Busy" @onclick="() => OpenWorldAsync(solo)">Продолжить рейс</button>
+                <button id="solo-new" class="secondary" disabled="@Busy" @onclick="() => _replaceSolo = true">Начать новый рейс</button>
+              }
             }
           }
           else
@@ -167,7 +175,19 @@
             <li @key="world.Key">
               <div><strong>@StartDate(voyage)</strong><p>@Names(voyage.Players)</p></div>
               <div class="world-actions">
-                @foreach (var entry in world.OrderByDescending(w => w.Host))
+                @if (world.Any(entry => !entry.CanResume))
+                {
+                  <span role="status">@CrewCheckpoint.UnsupportedMessage</span>
+                  @if (Configuring)
+                  {
+                    <button class="secondary" disabled="@(ControlsLocked || UseServer && string.IsNullOrWhiteSpace(ServerAddress))" @onclick="HostAsync">Начать заново</button>
+                  }
+                  else
+                  {
+                    <a class="secondary" href="@Navigation.BaseUri">Начать новый рейс</a>
+                  }
+                }
+                @foreach (var entry in world.Where(w => w.CanResume).OrderByDescending(w => w.Host))
                 {
                   <button @key="entry.Key" class="secondary" disabled="@ControlsLocked" @onclick="() => OpenWorldAsync(entry)">@(entry.Host ? "Собрать экипаж" : "Вернуться") · @Callsign.Get(entry.Name).Name</button>
                 }

@@ -5,13 +5,15 @@ using Microsoft.JSInterop;
 
 namespace Dawntoll.Web;
 
-public sealed record WorldEntry(string Key, Guid Crew, int Name, bool Host, bool Solo, DateTimeOffset StartedAt, int Tick, int[] Players)
+public sealed record WorldEntry(string Key, Guid Crew, int Name, bool Host, bool Solo, DateTimeOffset StartedAt, int Tick, int[] Players, string? Version = null, int Format = 0)
 {
+    public bool CanResume => Version == SignalCodec.Version && Format == CrewCheckpoint.CurrentFormat;
+
     public static WorldEntry From(CrewCheckpoint data, WorldFrame frame, DateTimeOffset startedAt)
     {
         var solo = data.Capacity == 1;
         var key = solo ? "solo" : data.Host ? $"{data.Crew}:host" : $"{data.Crew}:guest:{data.Name}";
-        return new(key, data.Crew, data.Name, data.Host, solo, startedAt, frame.Tick, frame.Players.Select(p => p.Id).ToArray());
+        return new(key, data.Crew, data.Name, data.Host, solo, startedAt, frame.Tick, frame.Players.Select(p => p.Id).ToArray(), data.Version, data.Format);
     }
 }
 
@@ -35,7 +37,9 @@ public partial class App
     private async Task<CrewCheckpoint?> ReadWorldAsync(WorldEntry entry)
     {
         var json = await (await Browser.ModuleAsync()).InvokeAsync<string?>("readWorld", entry.Key);
-        return CrewLobby.Load(json);
+        var data = CrewLobby.Load(json, out var unsupported);
+        if (unsupported) throw new ConnectionException("SAVE_VERSION", CrewCheckpoint.UnsupportedMessage + " Начните новый рейс.");
+        return data;
     }
 
     private async Task OpenWorldAsync(WorldEntry entry)
@@ -44,7 +48,7 @@ public partial class App
         Busy = true;
         try
         {
-            _saved = await ReadWorldAsync(entry) ?? throw new ConnectionException("SAVE_INVALID", "Сохранение недоступно или несовместимо.");
+            _saved = await ReadWorldAsync(entry) ?? throw new ConnectionException("SAVE_INVALID", "Не удалось прочитать сохранение.");
             _replaceSolo = false;
             await ResumeAsync();
         }

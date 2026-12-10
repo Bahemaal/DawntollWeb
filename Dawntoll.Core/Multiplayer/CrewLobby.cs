@@ -7,7 +7,7 @@ namespace Dawntoll.Core.Multiplayer;
 public sealed record CrewMember(int Name, bool Gamepad, int? PingMs = null);
 public sealed record SeatDescription(Guid Seat, string Sdp);
 public sealed record CrewSignal(bool Shared, int Capacity, Guid Attempt, SeatDescription[] Seats, int ReturnName = 0);
-public sealed record CrewPacket(string Kind, int Name = 0, bool Gamepad = false, CrewMember[]? Members = null, string? Text = null, string? Id = null, WorldFrame? Frame = null, WorldDelta? Delta = null, PlayerOrder? Order = null, int[]? Regions = null, Supply[]? Supplies = null, int Tick = 0, DateTimeOffset? StartedAt = null);
+public sealed record CrewPacket(string Kind, int Name = 0, bool Gamepad = false, CrewMember[]? Members = null, string? Text = null, string? Id = null, WorldFrame? Frame = null, WorldDelta? Delta = null, PlayerOrder? Order = null, int[]? Regions = null, Supply[]? Supplies = null, int Tick = 0, DateTimeOffset? StartedAt = null, DogNaming? DogName = null);
 
 public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IAsyncDisposable
 {
@@ -263,6 +263,8 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
                 seat.LastOrderTick = Game.State.Tick;
                 Game.Input(seat.Name, packet.Order);
             }
+            if (Started && packet.Kind == "dog-name" && packet.DogName is { } dogName && Game is { State.Departed: false } game)
+                game.NameDog(seat.Name, dogName);
             if (packet.Kind == "snapshot" && Started && Game != null) await SendPacketAsync(seat, new("world", Frame: Game.State, StartedAt: StartedAt));
             if (packet.Kind == "input") { _members[seat.Name] = _members[seat.Name] with { Gamepad = packet.Gamepad }; await PublishRosterAsync(); }
             if (packet.Kind == "chat" && ChatProtocol.IsValid(packet.Text)) await PublishChatAsync(seat.Name, packet.Text!);
@@ -308,7 +310,7 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
             if (!Game.Apply(packet.Delta))
             {
                 var checks = RailwayGame.Checks(Game.State);
-                if (sequential && packet.Delta.Checks?.Length == checks.Length)
+                if (sequential && Game.State.Tick == packet.Delta.Tick && packet.Delta.Checks?.Length == checks.Length)
                     await SendPacketAsync(seat, new("regions", Regions: Enumerable.Range(0, checks.Length).Where(i => checks[i] != packet.Delta.Checks[i]).ToArray()));
                 else await SendPacketAsync(seat, new("snapshot"));
             }
@@ -404,7 +406,8 @@ public sealed partial class CrewLobby(Func<IPeerTransport> createTransport) : IA
     {
         if (!_seats.TryGetValue(id, out var current) || current != seat) return;
         if (_uplink == seat) _uplink = null;
-        Game?.Input(seat.Name, new(0, 0, 0, false, false));
+        if (Game is { } game)
+            game.Input(seat.Name, new(0, 0, 0, game.State.Life?.Drone.Pilot == seat.Name, false));
         await RemoveAsync(id);
         if (_host && seat.Admitted) { _members.Remove(seat.Name); await PublishRosterAsync(); }
         if (!_host && _seats.Count == 0) StateChanged?.Invoke("failed");

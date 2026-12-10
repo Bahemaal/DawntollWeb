@@ -7,7 +7,13 @@
     var local = game?.State.Players.FirstOrDefault(p => p.Id == Lobby.LocalName.Id);
     var held = game != null && local != null ? WorldInventory.Held(game.State.Supplies,local.Id) : null;
     var nearby = game != null && local is { Health: > 0 } && !game.State.Departed
-        ? WorldInventory.Nearby(game.Map,local,game.State.Supplies,game.State.Repaired) : default;
+        ? WorldInventory.Nearby(game.Map,local,game.State.Supplies,game.State.Repaired,game.State.Players,game.State.Walkers,game.State.Life?.Animals) : default;
+    var drone = game?.State.Life?.Drone;
+    var flight = local is { Health: > 0 } && drone?.Pilot == local.Id && game?.State.Departed == false ? drone : null;
+    var field = game != null && local is { Health: > 0 } && !game.State.Departed && flight == null && nearby.Kind != InteractionKind.Store
+        ? game.State.Life?.Nearby(game.Map, local, held == null ? nearby.Item?.Position : null, held) ?? default : default;
+    var dogs = game?.State.Life?.Animals.Where(a => a.Owner == local?.Id).ToArray() ?? [];
+    var scanned = game != null && flight != null ? ValleyLife.Scan(flight, game.State.Supplies) : null;
     var canWrapBat = game != null && local is { Health: > 0 } && !game.State.Departed &&
         WorldInventory.WireSource(game.Map,local,game.State) != null;
 }
@@ -22,7 +28,7 @@
     <material-switch hidden></material-switch>
     <div class="touch-controls" hidden="@(game?.State.Departed != false || local is not { Health: > 0 })">
         <div class="walk-stick" role="group" aria-label="Стик движения"><span></span></div>
-        <TouchActions Holding="@(held != null)" Nearby="nearby.Kind" CanWrapBat="canWrapBat" />
+        <TouchActions Holding="@(held != null)" Nearby="nearby.Kind" CanWrapBat="canWrapBat" Field="field.Action" Flying="@(flight != null)" />
     </div>
     @if (game != null && local != null)
     {
@@ -32,13 +38,22 @@
         }
         else
         {
-            <FieldHud Game="game" Player="local" Gamepad="Gamepad" Held="held" Nearby="nearby" CanWrapBat="canWrapBat" />
-            <Minimap Map="game.Map" Frame="game.State" LocalId="local.Id" />
+            <FieldHud Game="game" Player="local" Gamepad="Gamepad" Held="held" Nearby="nearby"
+                CanWrapBat="canWrapBat" Field="field.Action" FieldAnimal="field.Animal" Flight="flight" Scanned="scanned" />
+            <Minimap Map="game.Map" Frame="game.State" LocalId="local.Id" Flight="flight" Scanned="scanned" />
         }
         @if (local.Health is >0 and <3 && local.LastHitTick > 0 && game.State.Tick - local.LastHitTick < 6)
         {
             <div @key="local.LastHitTick" class="damage-flash" aria-hidden="true"></div>
         }
+    }
+    @foreach (var dog in game?.State.Life?.Animals.Where(a => a.Owner != 0 && a.Health > 0) ?? [])
+    {
+        <div @key="(-1-dog.Id)" data-crewmate="@(-1-dog.Id)" class="crew-marker dog-marker @(dog.Health <= 2 ? "dog-injured" : "")"
+             aria-label="@($"{DogName(dog)}, здоровье {dog.Health} из {ValleyLife.DogHealth}")">
+            <strong>@DogName(dog) <b>@dog.Health/@ValleyLife.DogHealth</b></strong>
+            <span aria-hidden="true">@for (var i = 0; i < ValleyLife.DogHealth; i++) { <i class="@(dog.Health > i ? "filled" : "")"></i> }</span>
+        </div>
     }
     @if (!Lobby.Solo)
     {
@@ -60,9 +75,33 @@
     }
     <button class="screen-toggle secondary" @ref="_toggle" aria-label="Полноэкранный режим" title="На весь экран"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6" fill="none" stroke="currentColor" stroke-width="2" /></svg></button>
     </div>
+    @if (dogs.Length > 0)
+    {
+        <details class="dog-roster" open>
+            <summary>Собаки · @dogs.Count(d => d.Health > 0)/@ValleyLife.DogLimit</summary>
+            <ul>
+            @foreach (var dog in dogs)
+            {
+                <li @key="dog.Id">
+                    <strong>@DogName(dog)</strong>
+                    <span>@(dog.Health > 0 ? $"Здоровье {dog.Health}/{ValleyLife.DogHealth}" : "Погибла")</span>
+                    @if (dog.Health > 0 && game?.State.Departed == false)
+                    {
+                        <form class="dog-naming" @onsubmit="() => NameDogAsync(dog.Id)" @onsubmit:preventDefault>
+                            <input maxlength="@ValleyLife.DogNameLimit" aria-label="@($"Новая кличка для {DogName(dog)}")" placeholder="Новая кличка"
+                                   value="@_dogNames.GetValueOrDefault(dog.Id)" @oninput="e => _dogNames[dog.Id] = e.Value?.ToString() ?? string.Empty" />
+                            <button class="secondary" type="submit" disabled="@(!ValleyLife.ValidDogName(_dogNames.GetValueOrDefault(dog.Id)?.Trim()))">Назвать</button>
+                        </form>
+                    }
+                </li>
+            }
+            </ul>
+        </details>
+    }
     <p>Соберите четыре детали и доставьте к локомотиву. В хвостовом вагоне есть общий стеллаж для вещей. На рассвете исправный поезд покинет долину.</p>
-    <p class="instructions">WASD / левый стик: движение. Бег: удерживайте Shift, L3 или R3. Мышь / правый стик: обзор. ПКМ / A: подобрать или бросить предмет, обмотать биту проволокой. ЛКМ / X: использовать предмет или ударить оружием. Пробел / B: прыжок. Esc: освободить мышь.</p>
+    <p class="instructions">WASD / левый стик: движение. Бег: удерживайте Shift, L3 или R3. Мышь / правый стик: обзор. ПКМ / A: подобрать, бросить, обмотать биту проволокой или управлять дроном. ЛКМ / X: использовать предмет, кормить или ударить. Пробел / B: прыжок. Esc: освободить мышь.</p>
     <p class="touch-instructions">Передвигайтесь стиком слева. Для обзора ведите пальцем по сцене. Кнопки справа управляют предметами и ударом.</p>
+    <p>Дрон стоит перед стартовой точкой у поезда. Мясом можно приручить волка или подлечить свою собаку. Собаки защищают от заражённых и помогают добить зверя, по которому вы попали.</p>
     @if (_error != null) { <p class="notice error">@_error</p> }
 </section>
 
@@ -78,6 +117,21 @@
     private ValleyRenderer? _renderer;
     private DotNetObjectReference<Valley>? _receiver;
     private bool _hasFrame;
+    private readonly Dictionary<int, string> _dogNames = [];
+
+    private static string DogName(WildAnimal dog) => dog.Name ?? $"Собака {dog.Id + 1}";
+
+    private async Task NameDogAsync(int id)
+    {
+        var name = _dogNames.GetValueOrDefault(id)?.Trim();
+        if (!ValleyLife.ValidDogName(name)) return;
+        try
+        {
+            await Lobby.NameDogAsync(new(id, name!));
+            _dogNames.Remove(id);
+        }
+        catch (ConnectionException error) { _error = error.Message; }
+    }
 
     [JSInvokable]
     public void RenderFrame(double time, float mouseX, float mouseY, float stickX, float stickY)
@@ -125,7 +179,8 @@
         {
             while (await timer.WaitForNextTickAsync(cancellation) && Lobby.Game != null)
             {
-                var order = await _view!.InvokeAsync<PlayerOrder>("input", _renderer!.Heading);
+                var flying = Lobby.Game.State.Life?.Drone.Pilot == Lobby.LocalName.Id;
+                var order = await _view!.InvokeAsync<PlayerOrder>("input", _renderer!.Heading, flying ? _renderer.Pitch : 0);
                 ticksSinceOrder++;
                 if (order != previous || order.Use || order.Attack || order.Drop || order.Jump || ticksSinceOrder >= 8)
                 {

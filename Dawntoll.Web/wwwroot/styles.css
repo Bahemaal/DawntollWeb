@@ -248,7 +248,6 @@ footer p { letter-spacing: 0; font-size: .75rem; margin: 0; }
 .item-slot { width: clamp(3rem, 7.3cqw, 8.5rem); aspect-ratio: 1.1; border: clamp(3px,.3cqw,6px) solid var(--hud-outline); border-radius: .42em; background: var(--hud-slot); display: grid; place-items: center; }
 .held-icon { width: 96%; height: 96%; overflow: visible; }
 .equipped { grid-column: 1 / -1; display: grid; gap: .12em; }
-.equipped .throw-key { font-size: .85em; }
 .game-screen kbd { border: 1px solid var(--hud-line); padding: .05rem .3rem; border-radius: .2rem; font: inherit; font-weight: 700; }
 .interaction-prompt { --map-clearance: calc(var(--radar-size) + 1rem); position: absolute; inset-block-end: clamp(2.875rem, 6.5%, 4.5rem); inset-inline: var(--map-clearance) clamp(.5rem, 100% - 44rem, var(--map-clearance)); margin-inline: auto; inline-size: fit-content; padding: .84rem min(3vw, 1.3rem); border-radius: .65rem; font-size: 1.7rem; line-height: 1.15; text-align: center; overflow-wrap: anywhere; pointer-events: none; }
 .interaction-prompt kbd { padding: .1rem .6rem; border-radius: .4rem; }
@@ -256,6 +255,9 @@ footer p { letter-spacing: 0; font-size: .75rem; margin: 0; }
 .death-screen strong { font-size: clamp(5rem, 16vmin, 12rem); line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; }
 .interaction-prompt .repair-hint { font-size: clamp(1rem, 2.5vw, 1.25rem); }
 .interaction-prompt div + .repair-hint { margin-block-start: .4rem; }
+.fpv-status { font-size: clamp(.85rem, 2.2vw, 1.15rem); }
+.fpv-reticle { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); color: var(--hud-ink); text-shadow: 0 0 .25rem #000; pointer-events: none; }
+.game-screen[data-touch] .interaction-prompt kbd { display: none; }
 .game-screen .scoreboard { inset: calc(var(--tool-top) + 2.5rem) auto auto var(--tool-left); padding: .35rem .55rem; pointer-events: auto; }
 .game-screen:fullscreen .scoreboard { inset-block-start: var(--tool-top); }
 .game-screen .scoreboard summary { cursor: pointer; }
@@ -274,7 +276,6 @@ footer p { letter-spacing: 0; font-size: .75rem; margin: 0; }
 .touch-actions button:active { background: var(--hud-empty); }
 .game-screen[data-touch] .minimap { inset-inline-start: var(--tool-left); inset-block-end: calc(max(.65rem, env(safe-area-inset-bottom)) + var(--stick-size) + .4rem); inline-size: clamp(3.75rem, 15vmin, 6.5rem); }
 .game-screen[data-touch] .interaction-prompt { inset-inline: clamp(4.5rem, 17vmin, 7.5rem) .5rem; inset-block-end: 7rem; font-size: clamp(.95rem, 3vmin, 1.5rem); padding: .45rem .7rem; }
-.game-screen[data-touch] .throw-key { display: none; }
 .game-screen[data-touch] kbd, .game:has([data-touch]) > .instructions { display: none; }
 .game:has([data-touch]) > .touch-instructions { display: block; font-size: .875rem; color: var(--muted); }
 .radar-base { fill: var(--map-ground); stroke: var(--hud-outline); stroke-width: 5; }
@@ -285,6 +286,12 @@ footer p { letter-spacing: 0; font-size: .75rem; margin: 0; }
 .crew-marker span { display: flex; gap: 2px; margin-block-start: 2px; }
 .crew-marker i { flex: 1; height: 3px; background: var(--hud-empty); }
 .crew-marker i.filled { background: var(--hud-health); }
+.dog-marker b { margin-inline-start: .25rem; color: var(--hud-health); }
+.dog-injured b, .dog-injured i.filled { --hud-health: #ff8874; }
+.dog-roster { margin-block: 1rem; }
+.dog-roster ul { display: grid; gap: .55rem; margin-block: .6rem 0; padding: 0; list-style: none; }
+.dog-roster li, .dog-naming { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+.dog-naming input { inline-size: min(12rem, 100%); }
 .radar-river { fill: var(--map-river); }
 .radar-ballast { fill: none; stroke: var(--map-ballast); stroke-width: 295; }
 .radar-track { fill: none; stroke: var(--map-track); stroke-width: 60; }
@@ -297,6 +304,9 @@ footer p { letter-spacing: 0; font-size: .75rem; margin: 0; }
 .radar-house, .radar-car { stroke-width: 36; }
 .radar-enemy { fill: var(--map-enemy); }
 .radar-item { fill: var(--map-item); }
+.radar-scan { fill: #fff3a5; stroke: #f0ad55; stroke-width: 1.5; }
+.radar-animal { fill: #d6bd91; stroke: var(--hud-outline); stroke-width: .8; }
+.radar-drone { fill: none; stroke: #ffcf83; stroke-width: 1.4; }
 .radar-friend { fill: var(--map-friend); }
 
 .solo-menu, .archive li, .world-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; }

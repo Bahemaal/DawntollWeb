@@ -42,9 +42,11 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
     private Vector3 _eye;
     private Vector3 _travel;
     private bool _watchingBody;
+    private bool _flying;
     private static readonly Vector3 Iron = new(.16f,.22f,.21f);
     private static readonly Vector3 Timber = new(.46f,.30f,.19f);
     public int Heading => ((int)Math.Round(_yaw * 180 / Math.PI) % 360 + 360) % 360;
+    public int Pitch => (int)Math.Round(_pitch * 180 / Math.PI);
 
     private void Box(Vector3 center, Vector3 size, Vector3 color, float angle=0, float taper=1, Vector3 travel=default, float roll=0,
         Surface material=Surface.Plain, float turn=0, float pitch=0, float coating=0,List<Instance>? output=null)
@@ -78,6 +80,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
             }
             else Carried(player,previous,frame.Supplies);
         }
+        if (frame.Life is { } life) Wildlife(life, start.Life ?? life, frame.Tick);
         return InstanceBytes();
     }
 
@@ -108,15 +111,22 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         }
         if (!ReferenceEquals(frame,_frame) || !ReferenceEquals(interval.Start,_start))
         {
-            if (localId != 0 && frame.Players.Length > 1)
+            if (localId != 0)
             {
-                var anchors = new List<float>(7 * (frame.Players.Length-1));
+                var anchors = new List<float>();
                 foreach (var mate in frame.Players.Where(p=>p.Id!=localId && p.Health>0))
                 {
                     var previous = interval.Start.Players.FirstOrDefault(p=>p.Id==mate.Id && p.Health>0) ?? mate;
                     var from = PlayerPosition(previous) + Vector3.UnitY * (1.87f * ActorAppearance.CrewHeight(mate.Id));
                     var travel = PlayerPosition(mate)-PlayerPosition(previous);
                     anchors.AddRange([mate.Id,from.X,from.Y,from.Z,travel.X,travel.Y,travel.Z]);
+                }
+                foreach (var dog in frame.Life?.Animals.Where(animal => animal.Owner != 0 && animal.Health > 0) ?? [])
+                {
+                    var previous = interval.Start.Life?.Animals[dog.Id] ?? dog;
+                    var from = Position(previous.Position) + Vector3.UnitY * .91f;
+                    var travel = Position(dog.Position) - Position(previous.Position);
+                    anchors.AddRange([-1-dog.Id, from.X, from.Y, from.Z, travel.X, travel.Y, travel.Z]);
                 }
                 gpu.InvokeVoid("markers", (object)anchors.ToArray());
             }
@@ -139,7 +149,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         return interval;
     }
 
-    private void Draw(IJSInProcessObjectReference gpu, RenderInterval interval, double now, Vector3 eye, float yaw, float pitch, float departure, float swing)
+    private void Draw(IJSInProcessObjectReference gpu, RenderInterval interval, double now, Vector3 eye, float yaw, float pitch, float departure, float swing, bool fpv = false)
     {
         if(_sound!=null) _sound.Listener=eye;
         Animate(gpu,interval,now,eye);
@@ -155,7 +165,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         var shadowY=MathF.Round(Vector3.Dot(focus,Vector3.Cross(shadowDirection,right))/texel)*texel;
         gpu.InvokeVoid("draw",eye.X,eye.Y,eye.Z,MathF.Sin(yaw),MathF.Cos(yaw),MathF.Cos(pitch),MathF.Sin(pitch),interval.Blend,dawn,
             interval.Tick*.1f, (interval.End.Seed % 8191)*.031f, -yaw, departure,shadowDirection.X,shadowDirection.Y,shadowDirection.Z,swing,shadowX,shadowY,radius,
-            light.Sun.X,light.Sun.Y,light.Sun.Z,light.Moon.X,light.Moon.Y,light.Moon.Z,light.Daylight,light.Gold,light.SunPower,light.MoonPower);
+            light.Sun.X,light.Sun.Y,light.Sun.Z,light.Moon.X,light.Moon.Y,light.Moon.Z,light.Daylight,light.Gold,light.SunPower,light.MoonPower,fpv);
     }
 
     public void Flyover(IJSInProcessObjectReference gpu, WorldFrame frame, double now, Vector3 eye, Vector3 focus)
@@ -185,14 +195,27 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
             Draw(gpu,interval,now,camera,MathF.Atan2(look.X,look.Z),MathF.Asin(look.Y),0,0);
             return;
         }
-        if(_watchingBody)
+        var drone = frame.Life?.Drone;
+        var flying = !frame.Departed && drone?.Pilot == localId;
+        if(_watchingBody || _flying != flying)
         {
             _watchingBody=false;
-            _yaw=player.Heading*MathF.PI/180;
+            _flying=flying;
+            _yaw=(flying ? drone!.Heading : player.Heading)*MathF.PI/180;
             _pitch=-.035f;
         }
         _yaw+=mouseX*.003f+stickX*seconds*2.7f;
         _pitch=Math.Clamp(_pitch-mouseY*.003f-stickY*seconds*2,-1,.8f);
+        if (flying)
+        {
+            var current = interval.End.Life?.Drone;
+            var previous = interval.Start.Life?.Drone;
+            var from = previous?.Pilot == localId ? previous : drone!;
+            var to = current?.Pilot == localId ? current : drone!;
+            var camera = Vector3.Lerp(DronePosition(from), DronePosition(to), interval.Blend);
+            Draw(gpu, interval, now, camera, _yaw, _pitch, 0, 0, fpv: true);
+            return;
+        }
         var eye=frame.Departed ? new Vector3(0,2.1f,_departure+.7f) : _eye+_travel*interval.Blend;
         var lastSwing=player.LastSwingTick;
         var swing=lastSwing==0 ? 0 : MathF.Sin(MathF.PI*Math.Clamp((interval.Tick-lastSwing)/4f,0,1));

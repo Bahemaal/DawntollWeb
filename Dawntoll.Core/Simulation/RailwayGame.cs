@@ -1,5 +1,4 @@
 using Dawntoll.Core.World;
-using System.Numerics;
 using System.Text.Json.Serialization;
 
 namespace Dawntoll.Core.Simulation;
@@ -10,17 +9,17 @@ public readonly record struct GroundPoint(int X, int Z)
     public GroundPoint Offset(double x, double z) => new(Math.Clamp(X + (int)Math.Round(x), -ValleyMap.Limit, ValleyMap.Limit), Math.Clamp(Z + (int)Math.Round(z), -ValleyMap.Limit, ValleyMap.Limit));
 }
 
-public sealed record PlayerState(int Id, GroundPoint Position, int Heading = 0, [property: JsonPropertyName("cargo"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int LegacyCargo = 0, int Health = 3, int LastHitTick = 0, int LastSwingTick = 0, int Lift = 0, int VerticalSpeed = 0);
+public sealed record PlayerState(int Id, GroundPoint Position, int Heading = 0, int Health = 3, int LastHitTick = 0, int LastSwingTick = 0, int Lift = 0, int VerticalSpeed = 0);
 public sealed record Walker(int Id, GroundPoint Position, int Health, int Heading = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int HitTick = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int PushX = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int PushZ = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool BarbedWire = false);
 public sealed record ItemFlight(int Elevation, int SpeedX, int SpeedZ, int Rise);
-public sealed record Supply(int Id, GroundPoint Position, bool Available, ItemKind Kind = ItemKind.Part, int Carrier = 0, bool Stowed = false, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItemFlight? Flight = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int FittedAt = 0, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Dirt = 0);
-public sealed record PlayerOrder(int Forward, int Side, int Heading, bool Use, bool Attack, bool Sprint = false, bool Drop = false, bool Jump = false);
-public sealed record WorldFrame(int Tick, int Repaired, bool Departed, PlayerState[] Players, Walker[] Walkers, Supply[] Supplies, int Seed = 0, FallenBody[]? Bodies = null, int Layout = 0);
-public sealed record WorldDelta(int Tick, int Repaired, bool Departed, PlayerState[] Players, Walker[] Walkers, Supply[] Supplies, int[]? Checks, FallenBody[]? Bodies = null);
+public sealed record Supply(int Id, GroundPoint Position, bool Available, ItemKind Kind = ItemKind.Part, int Carrier = 0, bool Stowed = false, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ItemFlight? Flight = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int FittedAt = 0, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Dirt = 0, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Quantity = 0);
+public sealed record PlayerOrder(int Forward, int Side, int Heading, bool Use, bool Attack, bool Sprint = false, bool Drop = false, bool Jump = false, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Pitch = 0);
+public sealed record WorldFrame(int Tick, int Repaired, bool Departed, PlayerState[] Players, Walker[] Walkers, Supply[] Supplies, int Seed = 0, FallenBody[]? Bodies = null, int Layout = 0, ValleyLife? Life = null);
+public sealed record WorldDelta(int Tick, int Repaired, bool Departed, PlayerState[] Players, Walker[] Walkers, Supply[] Supplies, int[]? Checks, FallenBody[]? Bodies = null, ValleyLife? Life = null);
 
 public sealed class RailwayGame
 {
@@ -30,6 +29,7 @@ public sealed class RailwayGame
     public const int RespawnTicks = 30;
     public static readonly GroundPoint Train = new(0, 310);
     private readonly Dictionary<int, PlayerOrder> _orders = [];
+    private readonly Dictionary<int, string> _dogNames = [];
     public ValleyMap Map { get; }
     public WorldFrame State { get; private set; }
 
@@ -49,7 +49,7 @@ public sealed class RailwayGame
             return new Supply(i, Map.ClearTrunk(point), true);
         }).ToArray();
         var walkers = WalkerPopulation.Spawn(Map, supplies, seed);
-        State = new(0, 0, false, players.Select((id, i) => new PlayerState(id, new(350 + i * 60, 940), Heading: 180)).ToArray(), walkers, WorldInventory.Stock(Map, supplies), seed, [], layout);
+        State = new(0, 0, false, players.Select((id, i) => new PlayerState(id, new(350 + i * 60, 940), Heading: 180)).ToArray(), walkers, WorldInventory.Stock(Map, supplies), seed, [], layout, ValleyLife.Spawn(Map, seed));
     }
 
     public RailwayGame(WorldFrame frame)
@@ -61,18 +61,24 @@ public sealed class RailwayGame
             Supplies = frame.Supplies.Select(s => s.Available && !s.Stowed ? s with { Position = Map.ClearTrunk(s.Position) } : s).ToArray()
         };
         SyncRepairs(State.Supplies);
-        if (State.Bodies==null)
-            State=State with { Bodies=State.Walkers.Where(w=>w.Health==0).Select((w,i)=>BodyDynamics.Create(i,~w.Id,State.Tick,State.Seed,
-                w.Position,(float)Map.WalkingHeight(w.Position)*.01f,w.Heading,Vector2.Zero)).ToArray() };
     }
 
     public void Input(int id, PlayerOrder order)
     {
-        if (Math.Abs((long)order.Forward) > 100 || Math.Abs((long)order.Side) > 100 || order.Heading is < 0 or >= 360 ||
+        if (Math.Abs((long)order.Forward) > 100 || Math.Abs((long)order.Side) > 100 || order.Heading is < 0 or >= 360 || order.Pitch is < -60 or > 60 ||
             !State.Players.Any(p=>p.Id==id && p.Health>0)) return;
         if (_orders.TryGetValue(id, out var pending))
             order = order with { Use = pending.Use || order.Use, Attack = pending.Attack || order.Attack, Drop = pending.Drop || order.Drop, Jump = pending.Jump || order.Jump };
         _orders[id] = order;
+    }
+
+    internal void NameDog(int owner, DogNaming order)
+    {
+        var name = order.Name?.Trim();
+        var animals = State.Life!.Animals;
+        if (!ValleyLife.ValidDogName(name) || (uint)order.AnimalId >= (uint)animals.Length ||
+            animals[order.AnimalId] is not { Health: > 0, Owner: not 0 } animal || animal.Owner != owner) return;
+        _dogNames[animal.Id] = name!;
     }
 
     public WorldDelta Step()
@@ -81,6 +87,10 @@ public sealed class RailwayGame
         var players = previous.Players.ToArray();
         var walkers = previous.Walkers.ToArray();
         var supplies = previous.Supplies.ToArray();
+        var animals = previous.Life!.Animals.ToArray();
+        foreach (var (id, name) in _dogNames) animals[id] = animals[id] with { Name = name };
+        _dogNames.Clear();
+        var drone = previous.Life.Drone;
         var repaired = previous.Repaired;
         var tick = previous.Tick + 1;
         var bodies = new List<FallenBody>(previous.Bodies ?? []);
@@ -88,6 +98,24 @@ public sealed class RailwayGame
         void Fall(int actor,GroundPoint p,int lift,int heading,GroundPoint striker)
         {
             bodies.Add(BodyDynamics.Create(bodies.Count,actor,tick,previous.Seed,p,((float)Map.WalkingHeight(p)+lift)*.01f,heading,new(p.X-striker.X,p.Z-striker.Z)));
+        }
+        void HitPlayer(PlayerState target, GroundPoint striker, int damage)
+        {
+            if (tick - target.LastHitTick < 20) return;
+            var health = Math.Max(0, target.Health - damage);
+            players[Array.IndexOf(players, target)] = target with { Health = health, LastHitTick = tick };
+            if (health > 0) return;
+            Fall(target.Id, target.Position, target.Lift, target.Heading, striker);
+            _orders.Remove(target.Id);
+            if (WorldInventory.Held(supplies, target.Id) is { } held)
+                supplies[Array.IndexOf(supplies, held)] = held with { Position = target.Position, Carrier = 0, Available = true,
+                    Flight = new((int)Map.WalkingHeight(target.Position) + target.Lift + 96, 0, 0, 0) };
+        }
+        void HitWalker(Walker target, int damage, GroundPoint striker)
+        {
+            var health = Math.Max(0, target.Health - damage);
+            walkers[Array.IndexOf(walkers, target)] = target with { Health = health, HitTick = tick };
+            if (health == 0) Fall(~target.Id, target.Position, 0, target.Heading, striker);
         }
         WorldInventory.Advance(Map,supplies);
         for (var i = 0; i < players.Length; i++)
@@ -111,6 +139,14 @@ public sealed class RailwayGame
                 if (player.Lift == 0) continue;
                 order = new(0,0,player.Heading,false,false);
             }
+            if (drone.Pilot == player.Id)
+            {
+                drone = order.Use ? ValleyLife.Dock(drone) : ValleyLife.Fly(Map, drone, order);
+                _orders[player.Id] = order.Use
+                    ? new(0, 0, player.Heading, false, false)
+                    : order with { Attack = false, Drop = false, Jump = false };
+                continue;
+            }
             var angle = order.Heading * Math.PI / 180;
             var scale = (order.Sprint ? 78 : 45) / Math.Max(100, Math.Sqrt(order.Forward * order.Forward + order.Side * order.Side));
             var position = Map.Move(player.Position, (Math.Sin(angle) * order.Forward + Math.Cos(angle) * order.Side) * scale, (Math.Cos(angle) * order.Forward - Math.Sin(angle) * order.Side) * scale);
@@ -123,20 +159,52 @@ public sealed class RailwayGame
                 verticalSpeed = 0;
             }
             player = player with { Position = position, Heading = order.Heading, Lift = lift, VerticalSpeed = lift == 0 ? 0 : verticalSpeed };
-            if (order.Use || order.Drop)
+            if (order.Use && !order.Drop && WorldInventory.Held(supplies, player.Id) == null)
+            {
+                var item = WorldInventory.Nearby(Map, player, supplies, repaired).Item;
+                var (action, animal) = new ValleyLife(animals, drone).Nearby(Map, player, item?.Position);
+                switch (action)
+                {
+                    case FieldAction.Launch:
+                        drone = ValleyLife.Launch(Map, drone, player, order.Heading);
+                        _orders[player.Id] = new(0, 0, player.Heading, false, false);
+                        break;
+                    case FieldAction.Collect:
+                        animals[animal!.Id] = animal with { Harvested = true };
+                        WorldInventory.CollectMeat(supplies, player, animal);
+                        break;
+                    default:
+                        WorldInventory.Handle(Map, player, supplies);
+                        break;
+                }
+            }
+            else if (order.Use || order.Drop)
             {
                 if (order.Drop || !WorldInventory.TryWrapBat(Map, player, supplies, walkers, bodies))
                     WorldInventory.Handle(Map, player, supplies, order.Drop);
             }
-            else if (order.Attack && !WorldInventory.ApplyHeld(Map,player,supplies,ref repaired,tick,players,walkers))
+            else if (order.Attack && !WorldInventory.ApplyHeld(Map,player,supplies,ref repaired,tick,players,walkers,animals))
             {
-                player = WorldInventory.Swing(Map,player,supplies,walkers,tick,out var killed);
-                if(killed!=null) Fall(~killed.Id,killed.Position,0,killed.Heading,player.Position);
+                if (WorldInventory.Held(supplies, player.Id) is { Kind: ItemKind.Meat } meat)
+                {
+                    var (action, animal) = new ValleyLife(animals, drone).Nearby(Map, player, null, meat);
+                    if (action == FieldAction.Tame)
+                        animals[animal!.Id] = animal with { Owner = player.Id, Health = ValleyLife.DogHealth, Hunter = 0, LastHitTick = 0 };
+                    else if (action == FieldAction.Heal)
+                        animals[animal!.Id] = animal with { Health = Math.Min(ValleyLife.DogHealth, animal.Health + 2) };
+                    if (action is FieldAction.Tame or FieldAction.Heal) WorldInventory.SpendMeat(supplies, meat);
+                }
+                else
+                {
+                    player = WorldInventory.Swing(Map,player,supplies,walkers,tick,out var killed,animals);
+                    if(killed!=null) Fall(~killed.Id,killed.Position,0,killed.Heading,player.Position);
+                }
             }
-            if (order.Use || order.Drop || order.Attack || order.Jump)
+            if ((order.Use || order.Drop || order.Attack || order.Jump) && drone.Pilot != player.Id)
                 _orders[player.Id] = order with { Use = false, Drop = false, Attack = false, Jump = false };
             players[i] = player;
         }
+        AnimalBehavior.Advance(Map, animals, players, walkers, tick, HitWalker, (player, source) => HitPlayer(player, source, 1));
         for (var i = 0; i < walkers.Length; i++)
         {
             var walker = walkers[i];
@@ -149,27 +217,24 @@ public sealed class RailwayGame
             }
             var target = players.Where(p=>p.Health>0).MinBy(p => p.Position.DistanceSquared(walker.Position));
             var distance = target == null ? double.PositiveInfinity : Math.Sqrt(target.Position.DistanceSquared(walker.Position));
-            if (target is { Lift: < 95 } && distance <= 70 && Map.Move(walker.Position, target.Position.X - walker.Position.X, target.Position.Z - walker.Position.Z) == target.Position)
+            var animal = animals.Where(a => a.Health > 0 && (a.Owner != 0 || a.Kind == AnimalKind.Bear))
+                .MinBy(a => a.Position.DistanceSquared(walker.Position));
+            var animalDistance = animal == null ? double.PositiveInfinity : Math.Sqrt(animal.Position.DistanceSquared(walker.Position));
+            var huntAnimal = animal != null && animalDistance <= 810 && animalDistance <= distance;
+            if (huntAnimal && WorldInventory.Reachable(Map, walker.Position, animal!.Position, 95))
             {
-                if (tick - target.LastHitTick >= 20)
-                {
-                    var damage = walker.BarbedWire ? 2 : 1;
-                    var health = Math.Max(0, target.Health - damage);
-                    players[Array.IndexOf(players,target)]=target with { Health=health,LastHitTick=tick };
-                    if (health == 0)
-                    {
-                        Fall(target.Id,target.Position,target.Lift,target.Heading,walker.Position);
-                        _orders.Remove(target.Id);
-                        if(WorldInventory.Held(supplies,target.Id) is {} held)
-                            supplies[Array.IndexOf(supplies,held)]=held with { Position=target.Position,Carrier=0,Available=true,
-                                Flight=new((int)Map.WalkingHeight(target.Position)+target.Lift+96,0,0,0) };
-                    }
-                }
+                if (animal.LastHitTick == 0 || tick - animal.LastHitTick >= 14)
+                    animals[animal.Id] = animal with { Health = Math.Max(0, animal.Health - (walker.BarbedWire ? 2 : 1)), LastHitTick = tick };
                 continue;
             }
-            var destination = target?.Position ?? walker.Position;
+            if (!huntAnimal && target is { Lift: < 95 } && WorldInventory.Reachable(Map, walker.Position, target.Position, 70))
+            {
+                HitPlayer(target, walker.Position, walker.BarbedWire ? 2 : 1);
+                continue;
+            }
+            var destination = huntAnimal ? animal!.Position : target?.Position ?? walker.Position;
             var speed = walker.BarbedWire ? 12 : 16;
-            if (distance > 2100)
+            if (!huntAnimal && distance > 2100)
             {
                 var phase = (tick / 90 + walker.Id) * 1.91 + (previous.Seed % 97);
                 destination = WalkerPopulation.Patrol(Map, supplies, walker.Id).Offset(240 * Math.Sin(phase), 240 * Math.Cos(phase));
@@ -193,15 +258,20 @@ public sealed class RailwayGame
             bodies[i]=BodyDynamics.Step(body,Map,previous.Seed,steps);
             if(body.Born==tick || !ReferenceEquals(body,bodies[i])) changed.Add(bodies[i]);
         }
-        State = new(tick, repaired, repaired >= RepairCost && tick >= SunriseTick && players.All(p=>p.Health>0), players, walkers, supplies, previous.Seed, bodies.ToArray(), previous.Layout);
+        var departed = repaired >= RepairCost && tick >= SunriseTick && players.All(p=>p.Health>0);
+        if (drone.Pilot != 0 && (departed || players.Any(p => p.Id == drone.Pilot && p.Health == 0)))
+            drone = ValleyLife.Dock(drone);
+        var life = new ValleyLife(animals, drone);
+        State = new(tick, repaired, departed, players, walkers, supplies, previous.Seed, bodies.ToArray(), previous.Layout, life);
         var verify = tick % 30 == 0;
         return new(tick, repaired, State.Departed, verify ? players : players.Except(previous.Players).ToArray(),
             verify ? walkers : walkers.Except(previous.Walkers).ToArray(), supplies.Except(previous.Supplies).ToArray(),
-            verify ? Checks(State) : null,changed.Count==0 ? null : changed.ToArray());
+            verify ? Checks(State) : null,changed.Count==0 ? null : changed.ToArray(),
+            verify || drone != previous.Life.Drone || !animals.SequenceEqual(previous.Life.Animals) ? life : null);
     }
 
     public static int[] Checks(WorldFrame frame) => frame.Supplies.GroupBy(s => s.Id / 4).OrderBy(g => g.Key)
-        .Select(group => unchecked((int)group.Sum(s => (1L + s.Id) * ((s.Available ? 1 : 0) + 3 * s.Position.X + 7 * s.Position.Z + 13 * s.Carrier + 17 * (int)s.Kind + (s.Stowed ? 23 : 0) + 47L*s.Dirt + 43L*s.FittedAt + (s.Flight is { } f ? 29*f.Elevation+31*f.SpeedX+37*f.SpeedZ+41*f.Rise : 0))))).ToArray();
+        .Select(group => unchecked((int)group.Sum(s => (1L + s.Id) * ((s.Available ? 1 : 0) + 3 * s.Position.X + 7 * s.Position.Z + 13 * s.Carrier + 17 * (int)s.Kind + (s.Stowed ? 23 : 0) + 47L*s.Dirt + 43L*s.FittedAt + 53L*s.Quantity + (s.Flight is { } f ? 29*f.Elevation+31*f.SpeedX+37*f.SpeedZ+41*f.Rise : 0))))).ToArray();
 
     private void SyncRepairs(Supply[] supplies)
     {
@@ -232,8 +302,10 @@ public sealed class RailwayGame
             }
             bodies=merged.ToArray();
         }
-        State = new(delta.Tick, delta.Repaired, delta.Departed, Merge(State.Players, delta.Players, p => p.Id),
-            Merge(State.Walkers, delta.Walkers, w => w.Id), Merge(State.Supplies, delta.Supplies, s => s.Id), State.Seed,bodies,State.Layout);
+        var players = Merge(State.Players, delta.Players, p => p.Id);
+        if (delta.Life is { } life && !ValleyLife.Valid(life, players, delta.Tick)) return false;
+        State = new(delta.Tick, delta.Repaired, delta.Departed, players,
+            Merge(State.Walkers, delta.Walkers, w => w.Id), Merge(State.Supplies, delta.Supplies, s => s.Id), State.Seed,bodies,State.Layout,delta.Life ?? State.Life);
         SyncRepairs(delta.Supplies);
         return delta.Checks == null || Checks(State).SequenceEqual(delta.Checks);
     }

@@ -242,14 +242,18 @@ public partial class App
                 _receiver = DotNetObjectReference.Create(this);
                 _inputWatcher = await module.InvokeAsync<IJSObjectReference>("watchInput", _receiver);
                 _locationWatcher = await module.InvokeAsync<IJSObjectReference>("watchLocation", _receiver);
-                try { _saved = CrewLobby.Load(await module.InvokeAsync<string?>("checkpoint", "read")); }
+                try
+                {
+                    _saved = CrewLobby.Load(await module.InvokeAsync<string?>("checkpoint", "read"), out var unsupported);
+                    if (unsupported) SetNotice(CrewCheckpoint.UnsupportedMessage + " Начните новый рейс.", true);
+                }
                 catch (JSException) { SetNotice("Хранилище вкладки недоступно.", true); }
                 try { await RefreshWorldsAsync(); }
                 catch (JSException) { SetNotice("Хранилище миров недоступно в этом браузере.", true); }
                 if (_saved is { Host: true, World: { } world } live)
                 {
                     var newer = _worlds.FirstOrDefault(w => w.Host && w.Crew == live.Crew && w.Tick > world.Tick);
-                    if (newer != null) _saved = await ReadWorldAsync(newer) ?? live;
+                    if (newer is { CanResume: true }) _saved = await ReadWorldAsync(newer) ?? live;
                 }
                 _ready = true;
                 _maintenance = MaintainAsync(_stop.Token);

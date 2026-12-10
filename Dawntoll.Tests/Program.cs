@@ -22,6 +22,215 @@ async Task RejectAsync(string code, Func<Task> run)
     throw new Exception($"Expected {code}");
 }
 
+Check("seeded wildlife and drone match on independent clients", () =>
+{
+    var original = new RailwayGame([1], 7281);
+    var life = original.State.Life!;
+    var restored = new RailwayGame([1], 7281).State.Life!;
+    Assert(life.Drone == restored.Drone && life.Animals.SequenceEqual(restored.Animals));
+    var other = new RailwayGame([1], 7282).State.Life!;
+    Assert(life.Drone.Pad == other.Drone.Pad && life.Drone.Pad == ValleyLife.DronePad);
+    Assert(!life.Animals.SequenceEqual(other.Animals) && Enum.GetValues<AnimalKind>().All(kind => life.Animals.Any(a => a.Kind == kind)));
+    Assert(life.Animals.All(animal => original.Map.OpenGround(animal.Position, 80)));
+    Assert(life.Nearby(original.Map, original.State.Players[0], null).Action == FieldAction.Launch);
+
+});
+
+Check("hunting and taming update the same animals for guests and saved runs", () =>
+{
+    var initial = new RailwayGame([1], 7281);
+    var frame = initial.State;
+    var life = frame.Life!;
+    var origin = life.Drone.Pad;
+    var prey = origin;
+    var wolf = Enumerable.Range(0, 8).Select(i => origin.Offset(150 * Math.Sin(i * Math.Tau / 8), 150 * Math.Cos(i * Math.Tau / 8)))
+        .First(point => WorldInventory.Reachable(initial.Map, origin, point, 150));
+    var animals = life.Animals.ToArray();
+    animals[0] = animals[0] with { Home = prey, Position = prey };
+    animals[1] = animals[1] with { Home = wolf, Position = wolf };
+    var supplies = frame.Supplies.Select(s => s with { Carrier = s.Kind == ItemKind.Wrench ? 1 : 0, Available = false }).ToArray();
+    var host = new RailwayGame(frame with
+    {
+        Players = [new(1, origin, Heading: 0)],
+        Walkers = frame.Walkers.Select(w => w with { Position = new(-7000, -7000) }).ToArray(),
+        Supplies = supplies,
+        Life = new(animals, new(origin.Offset(-1000, 0), origin.Offset(-1000, 0)))
+    });
+    var guest = new RailwayGame(host.State);
+    void Step(PlayerOrder order)
+    {
+        host.Input(1, order);
+        Assert(guest.Apply(host.Step()));
+        Assert(guest.State.Life!.Animals.SequenceEqual(host.State.Life!.Animals));
+        Assert(guest.State.Players.SequenceEqual(host.State.Players));
+    }
+
+    Step(new(0, 0, 0, false, true));
+    Assert(host.State.Life!.Animals[0].Health == 0);
+    Step(new(0, 0, 0, true, false));
+    Assert(!host.State.Life!.Animals[0].Harvested && WorldInventory.Held(host.State.Supplies, 1) == null);
+    Step(new(0, 0, 0, true, false));
+    Assert(host.State.Life!.Animals[0].Harvested && WorldInventory.Held(host.State.Supplies, 1) is { Kind: ItemKind.Meat, Quantity: 1 });
+    var target = host.State.Life!.Animals[1].Position;
+    var heading = ((int)Math.Round(Math.Atan2(target.X - origin.X, target.Z - origin.Z) * 180 / Math.PI) + 360) % 360;
+    Step(new(0, 0, heading, false, true));
+    Assert(host.State.Life!.Animals[1].Owner == 1 && WorldInventory.Held(host.State.Supplies, 1) == null);
+
+    var saved = new CrewCheckpoint(SignalCodec.Version, Guid.NewGuid(), true, 1, 1, false, 1, true, [], host.State);
+    var resumed = new RailwayGame(CrewLobby.Load(saved.ToJson())!.World!);
+    Assert(resumed.State.Life!.Animals.SequenceEqual(host.State.Life!.Animals));
+});
+
+Check("the drone has one pilot, supports FPV flight and releases on return", () =>
+{
+    var initial = new RailwayGame([1, 2], 7281);
+    var frame = initial.State;
+    var pad = frame.Life!.Drone.Pad;
+    var host = new RailwayGame(frame with { Players = [new(1, pad), new(2, pad)],
+        Walkers = frame.Walkers.Select(w => w with { Position = new(-7000, -7000) }).ToArray() });
+    var guest = new RailwayGame(host.State);
+    void Step()
+    {
+        Assert(guest.Apply(host.Step()));
+        Assert(guest.State.Life!.Drone == host.State.Life!.Drone);
+    }
+
+    host.Input(1, new(0, 0, 0, true, false));
+    host.Input(2, new(0, 0, 0, true, false));
+    Step();
+    var launch = host.State.Life!.Drone;
+    Assert(launch.Pilot == 1);
+    host.Input(1, new(100, 0, 0, false, false, Pitch: 55));
+    for (var i = 0; i < 10; i++) Step();
+    var flown = host.State.Life!.Drone;
+    Assert(flown.Elevation > launch.Elevation && flown.Position != pad);
+    Assert(host.State.Players[0].Position == pad);
+    Assert(ValleyLife.Scan(flown, [new(0, flown.Position, true), new(1, flown.Position.Offset(3000, 0), true)])?.Id == 0);
+    host.Input(1, new(0, 0, 0, true, false));
+    Step();
+    Assert(host.State.Life!.Drone == new SurveyDrone(pad, pad));
+});
+
+Check("dogs hunt wounded game, kill walkers, take damage and can die", () =>
+{
+    var initial = new RailwayGame([1], 7281);
+    var frame = initial.State;
+    var origin = ValleyLife.DronePad;
+    var animals = frame.Life!.Animals.Select(a => a with { Health = 0, Harvested = true }).ToArray();
+    var dog = animals[1] with { Owner = 1, Position = origin, Health = ValleyLife.DogHealth, Harvested = false };
+    animals[dog.Id] = dog;
+    var walker = frame.Walkers[0] with { Position = origin.Offset(55, 0), Health = 3 };
+    var combat = new RailwayGame(frame with { Players = [new(1, origin.Offset(-250, 0))], Walkers = [walker] });
+    combat = new RailwayGame(combat.State with { Life = frame.Life with { Animals = animals } });
+    for (var i = 0; i < 24; i++) combat.Step();
+    Assert(combat.State.Walkers[0].Health == 0 && combat.State.Bodies!.Any(body => body.Actor == ~walker.Id));
+    Assert(combat.State.Life!.Animals[dog.Id].Health is > 0 and < ValleyLife.DogHealth);
+
+    animals[dog.Id] = dog with { Health = 1 };
+    var danger = new RailwayGame(frame with { Players = combat.State.Players, Walkers = [walker],
+        Life = frame.Life with { Animals = animals } });
+    danger.Step();
+    Assert(danger.State.Life!.Animals[dog.Id] is { Health: 0, Owner: 1 });
+
+    animals[dog.Id] = dog;
+    var deer = animals.First(a => a.Kind == AnimalKind.Deer);
+    animals[deer.Id] = deer with { Health = 2, Position = origin, Harvested = false };
+    var hunt = new RailwayGame(frame with { Players = [new(1, origin)], Walkers = [],
+        Supplies = frame.Supplies.Select(s => s.Kind == ItemKind.Wrench ? s with { Carrier = 1, Available = false } : s).ToArray(),
+        Life = frame.Life with { Animals = animals } });
+    hunt.Input(1, new(0, 0, 0, false, true));
+    hunt.Step();
+    Assert(hunt.State.Life!.Animals[deer.Id].Health == 0 && hunt.State.Life.Animals[dog.Id].LastAttackTick == 1);
+});
+
+checks.Add(("pack limit, healing and naming survive synchronization and saving", async () =>
+{
+    var frame = new RailwayGame([1], 7281).State;
+    var origin = ValleyLife.DronePad.Offset(275, 0);
+    var animals = frame.Life!.Animals.ToArray();
+    var wolves = animals.Where(a => a.Kind == AnimalKind.Wolf).ToArray();
+    for (var i = 0; i < 3; i++)
+        animals[wolves[i].Id] = wolves[i] with { Owner = 1, Position = origin.Offset(800, 0), Health = ValleyLife.DogHealth };
+    animals[wolves[3].Id] = wolves[3] with { Position = origin };
+    var supplies = frame.Supplies.Select(s => s with { Available = false }).ToArray();
+    supplies[WorldInventory.FirstMeat] = supplies[WorldInventory.FirstMeat] with { Carrier = 1, Quantity = 2 };
+    var setup = frame with { Players = [new(1, origin)],
+        Walkers = frame.Walkers.Select(w => w with { Position = new(-7000, -7000) }).ToArray(),
+        Supplies = supplies,
+        Life = frame.Life with { Animals = animals } };
+    var full = new RailwayGame(setup);
+    full.Input(1, new(0, 0, 0, false, true));
+    full.Step();
+    Assert(full.State.Life!.Animals.Count(a => a.Owner == 1) == 3 && WorldInventory.Held(full.State.Supplies, 1)?.Quantity == 2);
+
+    var injured = wolves[0].Id;
+    animals[injured] = animals[injured] with { Position = origin, Health = 2 };
+    animals[wolves[3].Id] = animals[wolves[3].Id] with { Position = origin.Offset(750, 0) };
+    await using var lobby = new CrewLobby(() => new FakePeer());
+    lobby.RestoreHost(new(SignalCodec.Version, Guid.NewGuid(), true, 1, 1, false, 1, true, [], setup));
+    var game = lobby.Game!;
+    var replica = new RailwayGame(game.State);
+    game.Input(1, new(0, 0, 0, false, true));
+    await lobby.NameDogAsync(new(injured, "  Гром  "));
+    Assert(replica.Apply(game.Step()));
+    Assert(replica.State.Life!.Animals[injured] is { Health: 4, Name: "Гром" } && WorldInventory.Held(replica.State.Supplies, 1)?.Quantity == 1);
+    await lobby.NameDogAsync(new(wolves[3].Id, "Чужой"));
+    game.Step();
+    var saved = CrewLobby.Load(lobby.Save())!.World!;
+    Assert(saved.Life!.Animals[injured].Name == "Гром" && saved.Life.Animals[wolves[3].Id].Name == null);
+}));
+
+Check("only current save versions and formats can resume", () =>
+{
+    var frame = new RailwayGame([1], 7281).State;
+    var current = new CrewCheckpoint(SignalCodec.Version, Guid.NewGuid(), true, 1, 1, false, 1, true, [], frame);
+    Assert(CrewLobby.Load(current.ToJson(), out var unsupported) is not null && !unsupported);
+    foreach (var version in new[] { "0.1.3", "0.1.4", "0.1.9", "0.1.10" })
+        Assert(CrewLobby.Load((current with { Version = version }).ToJson(), out unsupported) == null && unsupported);
+    var old = System.Text.Json.Nodes.JsonNode.Parse(current.ToJson())!.AsObject();
+    old.Remove("format");
+    Assert(CrewLobby.Load(old.ToJsonString(), out unsupported) == null && unsupported);
+    Assert(CrewLobby.Load((current with { Format = 99 }).ToJson(), out unsupported) == null && unsupported);
+    Assert(CrewLobby.Load("{", out unsupported) == null && !unsupported);
+});
+
+Check("deer withstand two weapon hits and bears attack both players and walkers", () =>
+{
+    var frame = new RailwayGame([1], 7281).State;
+    var origin = ValleyLife.DronePad;
+    var animals = frame.Life!.Animals.Select(a => a with { Health = 0, Harvested = true }).ToArray();
+    var deer = animals.First(a => a.Kind == AnimalKind.Deer);
+    animals[deer.Id] = deer with { Position = origin, Health = 2, Harvested = false };
+    var armed = frame with { Players = [new(1, origin)], Walkers = [],
+        Supplies = frame.Supplies.Select(s => s.Kind == ItemKind.Bat ? s with { Kind = ItemKind.WireBat, Carrier = 1, Available = false } : s).ToArray(),
+        Life = frame.Life with { Animals = animals } };
+    var hunt = new RailwayGame(armed);
+    hunt.Input(1, new(0, 0, 0, false, true));
+    hunt.Step();
+    Assert(hunt.State.Life!.Animals[deer.Id].Health == 1);
+    for (var i = 0; i < 3; i++) hunt.Step();
+    hunt.Input(1, new(0, 0, 0, false, true));
+    hunt.Step();
+    Assert(hunt.State.Life!.Animals[deer.Id].Health == 0);
+    hunt.Input(1, new(0, 0, 0, false, false, Drop: true));
+    hunt.Step();
+    hunt.Input(1, new(0, 0, 0, true, false));
+    hunt.Step();
+    Assert(WorldInventory.Held(hunt.State.Supplies, 1) is { Kind: ItemKind.Meat, Quantity: 3 });
+
+    var bear = animals.First(a => a.Kind == AnimalKind.Bear);
+    animals[bear.Id] = bear with { Position = origin, Home = origin, Health = ValleyLife.HealthFor(AnimalKind.Bear), Harvested = false };
+    animals[deer.Id] = animals[deer.Id] with { Health = 0, Harvested = true };
+    var walker = frame.Walkers[0] with { Health = 2, Position = origin.Offset(45, 0) };
+    var encounter = new RailwayGame(frame with { Tick = 30, Players = [new(1, origin.Offset(95, 0))], Walkers = [walker],
+        Life = frame.Life with { Animals = animals } });
+    encounter.Step();
+    Assert(encounter.State.Walkers[0].Health == 0);
+    for (var i = 0; i < 15; i++) encounter.Step();
+    Assert(encounter.State.Players[0].Health == 2);
+    Assert(ValleyLife.MeatFor(AnimalKind.Bear) > ValleyLife.MeatFor(AnimalKind.Deer));
+});
+
 Check("the moon sets as the sun rises through the playable dawn", () =>
 {
     var sky = new DawnPass(212,ValleyMap.CurrentLayout);
@@ -61,12 +270,11 @@ Check("train has clear sightlines to both lights across seeded station layouts",
     Assert(sectors.Count>=6);
 });
 
-Check("saves without a layout retain the original station", () =>
+Check("current saves retain the selected station layout", () =>
 {
     var original = new RailwayGame([1],4321,0);
-    var checkpoint = new CrewCheckpoint("0.1.3",Guid.NewGuid(),true,1,1,false,1,true,[],original.State);
+    var checkpoint = new CrewCheckpoint(SignalCodec.Version,Guid.NewGuid(),true,1,1,false,1,true,[],original.State);
     var json = System.Text.Json.Nodes.JsonNode.Parse(checkpoint.ToJson())!;
-    json["world"]!.AsObject().Remove("layout");
     var restored = new RailwayGame(CrewLobby.Load(json.ToJsonString())!.World!);
     Assert(restored.State.Layout==0);
     Assert(original.Map.Shelters.Select(s=>s.Bounds).SequenceEqual(restored.Map.Shelters.Select(s=>s.Bounds)));
@@ -255,8 +463,6 @@ checks.Add(("solo saves and restores a playable world without a transport", asyn
     await solo.OrderAsync(new(100, 0, 90, false, false));
     await solo.TickAsync();
     var saved = CrewLobby.Load(solo.Save())!;
-    var legacy = CrewLobby.Load((saved with { Version = "0.1.2", World = saved.World! with { Seed = 0 } }).ToJson())!;
-    Assert(legacy.World!.Tick == saved.World!.Tick && legacy.World.Seed == BitConverter.ToInt32(saved.Crew.ToByteArray()));
     await solo.ResetAsync();
     solo.RestoreHost(saved);
     Assert(solo.Game!.State.Seed == saved.World.Seed);
@@ -572,7 +778,7 @@ Check("each house has a portable candle which survives a throw and checkpoint re
     Assert(houses.All(h=>candles.Count(c=>h.Bounds.Contains(c.Position))==1));
     var save = new CrewCheckpoint(SignalCodec.Version,Guid.NewGuid(),true,1,1,false,1,true,[],frame);
     var prior = save with { World=frame with { Supplies=frame.Supplies.Take(WorldInventory.FirstCandle).ToArray() } };
-    Assert(CrewLobby.Load(prior.ToJson())!.World!.Supplies.SequenceEqual(frame.Supplies));
+    Assert(CrewLobby.Load(prior.ToJson()) == null);
     var candle = candles[0];
     var player = frame.Players[0] with { Position=candle.Position };
     WorldInventory.Handle(game.Map,player,frame.Supplies);
@@ -582,21 +788,6 @@ Check("each house has a portable candle which survives a throw and checkpoint re
     var restored = CrewLobby.Load(save.ToJson())!.World!;
     for (var i=0;i<30;i++) WorldInventory.Advance(game.Map,restored.Supplies);
     Assert(restored.Supplies[candle.Id] is { Available:true, Carrier:0, Flight:null, Kind:ItemKind.Candle });
-});
-
-Check("old saves keep casualties, inventory and time while adding surviving wall sections", () =>
-{
-    var game = new RailwayGame([1],17);
-    var old = game.State with { Tick=782, Walkers=game.State.Walkers.Take(14).ToArray(),
-        Supplies=game.State.Supplies.Take(WorldInventory.RackItemCount).ToArray() };
-    old.Walkers[0]=old.Walkers[0] with { Health=0 };
-    old.Supplies[10]=old.Supplies[10] with { Available=false,Carrier=1 };
-    var save = new CrewCheckpoint("0.1.5",Guid.NewGuid(),true,1,1,false,1,true,[],old);
-    var migrated = CrewLobby.Load(save.ToJson())!;
-    var frame = migrated.World!;
-    Assert(frame.Tick==782 && frame.Walkers.Length==32 && frame.Walkers.Take(14).SequenceEqual(old.Walkers));
-    Assert(frame.Supplies.Take(12).SequenceEqual(old.Supplies) && frame.Supplies.Count(s=>s.Kind==ItemKind.WallSection)==10);
-    Assert(CrewLobby.Load(migrated.ToJson())!.World!.Supplies.SequenceEqual(frame.Supplies));
 });
 
 Check("only a wrench installs local salvage once and replicas restore the same solid wall", () =>
@@ -630,23 +821,6 @@ Check("only a wrench installs local salvage once and replicas restore the same s
     }
     for (var i=0;i<WallRepair.Duration;i++) Assert(guest.Apply(game.Step()));
     Assert(game.State.Supplies.SequenceEqual(guest.State.Supplies));
-});
-
-Check("previous backpack saves keep one part in hand and put surplus within reach", () =>
-{
-    var frame = new RailwayGame([1],23).State;
-    var parts = frame.Supplies.Where(s => s.Kind == ItemKind.Part)
-        .Select(s => s with { Available = s.Id >= 4 }).ToArray();
-    var player = frame.Players[0] with { LegacyCargo = 3 };
-    var previous = new CrewCheckpoint("0.1.3", Guid.NewGuid(), true, 1, 1, false, 1, true, [],
-        frame with { Repaired = 1, Supplies = parts, Players = [player] });
-    var restored = CrewLobby.Load(previous.ToJson())!.World!;
-    Assert(restored.Seed == 23 && restored.Repaired == 1 && restored.Supplies.Length == WorldInventory.ItemCount);
-    Assert(restored.Supplies.Count(s => s.Carrier == 1) == 1 && restored.Players[0].LegacyCargo == 0);
-    Assert(restored.Supplies.Count(s => s.Available && s.Kind == ItemKind.Part && s.Position == player.Position) == 2);
-    Assert(restored.Supplies.Count(s => !s.Available && s.Carrier == 0) == 1);
-    var current = previous with { Version = SignalCodec.Version, World = restored };
-    Assert(CrewLobby.Load(current.ToJson())!.World!.Supplies.SequenceEqual(restored.Supplies));
 });
 
 Check("jump replicates and resumes midair without retriggering", () =>
@@ -698,6 +872,31 @@ Check("all twelve items fit in the shared railcar rack and can be retrieved afte
     Assert(guest.State.Supplies.Count(s => s.Stowed) == 11);
 });
 
+Check("crew can share carried meat from the rack after reopening a save", () =>
+{
+    var game = new RailwayGame([1, 2], 786);
+    var frame = game.State;
+    var players = new[] { new PlayerState(1, game.Map.Rack), new PlayerState(2, game.Map.Rack) };
+    var supplies = frame.Supplies.ToArray();
+    supplies[10] = supplies[10] with { Carrier = 2, Available = false };
+    var slot = WorldInventory.FirstMeat;
+    supplies[slot] = supplies[slot] with { Carrier = 1, Quantity = 3 };
+    var save = new CrewCheckpoint(SignalCodec.Version, Guid.NewGuid(), true, 1, 1, false, 2, true,
+        [new(2, new string('x', 64))], frame with { Players = players, Supplies = supplies });
+    var restored = CrewLobby.Load(save.ToJson())!.World!;
+    var meat = WorldInventory.Held(restored.Supplies, 1)!;
+    Assert(meat is { Kind: ItemKind.Meat, Quantity: 3 });
+
+    var repair = 0;
+    Assert(WorldInventory.ApplyHeld(game.Map, players[0], restored.Supplies, ref repair));
+    var stored = restored.Supplies.Single(s => s.Id == meat.Id);
+    Assert(stored is { Stowed: true, Available: true, Carrier: 0, Quantity: 3 });
+    Assert(WorldInventory.ApplyHeld(game.Map, players[1], restored.Supplies, ref repair));
+    Assert(restored.Supplies.Where(s => s.Stowed).Select(s => s.Position).Distinct().Count() == 2);
+    WorldInventory.Handle(game.Map, players[1] with { Position = stored.Position }, restored.Supplies);
+    Assert(WorldInventory.Held(restored.Supplies, 2) is { Kind: ItemKind.Meat, Quantity: 3, Stowed: false });
+});
+
 Check("unoccupied preview world has moving walkers", () =>
 {
     var world = new RailwayGame([],80);
@@ -716,10 +915,11 @@ Check("replicas apply ordered deltas and identify damaged supplies", () =>
     var sum = RailwayGame.Checks(host.State);
     var supplies = host.State.Supplies.Reverse().ToArray();
     Assert(sum.SequenceEqual(RailwayGame.Checks(host.State with { Supplies = supplies })));
-    supplies[0] = supplies[0] with { Available = false };
+    var changed = Array.FindIndex(supplies, s => s.Kind == ItemKind.Part && s.Available);
+    supplies[changed] = supplies[changed] with { Available = false };
     var damaged = new RailwayGame(host.State with { Supplies = supplies });
     Assert(!sum.SequenceEqual(RailwayGame.Checks(damaged.State)));
-    damaged.RepairRegions(host.State.Supplies.Where(s => s.Id / 4 == supplies[0].Id / 4).ToArray());
+    damaged.RepairRegions(host.State.Supplies.Where(s => s.Id / 4 == supplies[changed].Id / 4).ToArray());
     Assert(sum.SequenceEqual(RailwayGame.Checks(damaged.State)));
     host.Step();
     Assert(!guest.Apply(host.Step()));

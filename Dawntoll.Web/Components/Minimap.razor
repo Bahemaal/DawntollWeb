@@ -1,5 +1,6 @@
 @using System.Text
-<svg class="minimap" viewBox="-64 -64 128 128" role="img" aria-label="Миникарта. Вы в центре, красные точки обозначают врагов, бирюзовые треугольники союзников, охристые ромбы предметы">
+<svg class="minimap" viewBox="-64 -64 128 128" role="img"
+     aria-label="@(Flight == null ? "Миникарта. Красные точки обозначают врагов, светлые точки зверей, ромбы предметы, крест дрон." : "Миникарта дрона. Светлый ромб обозначает ближайшую деталь.")">
     <defs><clipPath id="radar-rim"><circle r="57" /></clipPath></defs>
     <circle class="radar-base" r="62" />
     <g clip-path="url(#radar-rim)">
@@ -16,17 +17,33 @@
                     <rect class="@(site.IsRailcar ? "radar-car" : "radar-house")" x="@b.Left" y="@(-b.Front)" width="@(b.Right-b.Left)" height="@(b.Front-b.Back)" />
                 }
             </g>
-            @foreach (var item in Frame.Supplies.Where(s=>s.Available))
+            @foreach (var item in Frame.Supplies.Where(s => s.Available && (Flight == null || s.Id == Scanned?.Id)))
             {
                 var mark=Marker(item.Position);
-                <path class="radar-item" d="M0 -2.6 L2.6 0 L0 2.6 L-2.6 0 Z" transform="translate(@mark.X @mark.Y)" />
+                <path class="@(item.Id == Scanned?.Id ? "radar-item radar-scan" : "radar-item")" d="M0 -2.6 L2.6 0 L0 2.6 L-2.6 0 Z" transform="translate(@mark.X @mark.Y)" />
+            }
+            @if (Frame.Life is { } life && Flight == null)
+            {
+                @foreach (var animal in life.Animals.Where(a => !a.Harvested))
+                {
+                    var mark = Marker(animal.Position);
+                    @if (!mark.Edge)
+                    {
+                        <circle class="@(animal.Owner == 0 ? "radar-animal" : "radar-friend")" cx="@mark.X" cy="@mark.Y" r="1.8" />
+                    }
+                }
+                var drone = Marker(life.Drone.Position);
+                @if (!drone.Edge)
+                {
+                    <path class="radar-drone" d="M-2.7-2.7l5.4 5.4m0-5.4l-5.4 5.4" transform="translate(@drone.X @drone.Y)" />
+                }
             }
             @foreach (var zombie in Frame.Walkers.Where(w => w.Health > 0))
             {
                 var mark=Marker(zombie.Position);
                 <circle @key="zombie.Id" class="radar-enemy" cx="@mark.X" cy="@mark.Y" r="@(mark.Edge ? "1.8" : "2.8")" />
             }
-            @foreach (var member in Frame.Players.Where(p=>p.Id!=LocalId))
+            @foreach (var member in Frame.Players.Where(p => Flight != null || p.Id != LocalId))
             {
                 var mark=Marker(member.Position);
                 <path class="radar-friend" d="M0 -3.4 L3 2.6 L-3 2.6 Z" transform="translate(@mark.X @mark.Y) rotate(@member.Heading)" />
@@ -45,8 +62,10 @@
     [Parameter, EditorRequired] public ValleyMap Map { get; set; } = null!;
     [Parameter, EditorRequired] public WorldFrame Frame { get; set; } = null!;
     [Parameter] public int LocalId { get; set; }
+    [Parameter] public SurveyDrone? Flight { get; set; }
+    [Parameter] public Supply? Scanned { get; set; }
     private const double MapScale = .024;
-    private GroundPoint Center => Frame.Players.First(p => p.Id == LocalId).Position;
+    private GroundPoint Center => Flight?.Position ?? Frame.Players.First(p => p.Id == LocalId).Position;
     private ValleyMap? _previous;
     private string _foothills = "";
     private string _heights = "";

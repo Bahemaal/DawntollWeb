@@ -11,17 +11,7 @@
     <div class="item-slot" role="img" aria-label="@(Held == null ? "Пустая рука" : Name(Held))"><HeldIcon Item="Held" /></div>
     @if (Held != null)
     {
-        <div class="equipped">
-            <strong>@Name(Held)</strong>
-            @if (Held is { Kind: not ItemKind.Wrench, Dirt: > 0 })
-            {
-                <span>Грязь @Held.Dirt/@WorldInventory.MaxDirt</span>
-            }
-            @if (!CanWrapBat)
-            {
-                <span class="throw-key"><kbd>@(Gamepad ? "A" : "ПКМ")</kbd> Бросить</span>
-            }
-        </div>
+        <div class="equipped"><strong>@Name(Held)@(Held.Kind == ItemKind.Meat ? $" ×{Held.Quantity}" : "")</strong>@if (Held is { Kind: not ItemKind.Wrench, Dirt: > 0 }) { <span>Грязь @Held.Dirt/@WorldInventory.MaxDirt</span> }</div>
     }
 </div>
 @if (Frame.Departed)
@@ -30,19 +20,32 @@
 }
 else
 {
-    var action = Nearby;
     var explainRepair = Held?.Kind != ItemKind.Wrench && WorldInventory.NearUnrepairedWall(Game.Map,Player.Position,Frame.Supplies);
-    @if (action.Kind != InteractionKind.None || CanWrapBat || explainRepair)
+    var left = LeftPrompt();
+    var right = RightPrompt();
+    @if (Flight is { } drone)
+    {
+        var height = (drone.Elevation - Game.Map.GroundHeight(drone.Position)) / 100;
+        <div class="fpv-reticle" aria-hidden="true">+</div>
+        <div class="interaction-prompt fpv-status">
+            <div><strong>FPV</strong> · Высота @height.ToString("0.#") м</div>
+            <div>@(Scanned == null ? "Деталей в радиусе 24 м нет" : "Ближайшая деталь выделена на карте")</div>
+            <div class="repair-hint">Наклоните камеру и двигайтесь вперёд для набора высоты или снижения.</div>
+            <div><kbd>@(Gamepad ? "A" : "ПКМ")</kbd> Вернуть дрон</div>
+        </div>
+    }
+    else if (left != null || right != null || Field == FieldAction.PackFull || explainRepair)
     {
         <div class="interaction-prompt">
-            @if (action.Kind != InteractionKind.None)
+            @if (left != null)
             {
-                <div><kbd>@(action.Kind is InteractionKind.Repair or InteractionKind.Store or InteractionKind.Rebuild or InteractionKind.Wash ? (Gamepad ? "X" : "ЛКМ") : (Gamepad ? "A" : "ПКМ"))</kbd> @Prompt(action)</div>
+                <div><kbd>@(Gamepad ? "X" : "ЛКМ")</kbd> @left</div>
             }
-            @if (CanWrapBat)
+            @if (right != null)
             {
-                <div><kbd>@(Gamepad ? "A" : "ПКМ")</kbd> Снять проволоку и обмотать биту</div>
+                <div><kbd>@(Gamepad ? "A" : "ПКМ")</kbd> @right</div>
             }
+            @if (Field == FieldAction.PackFull) { <div class="repair-hint">У вас уже три собаки</div> }
             @if (explainRepair)
             {
                 <div class="repair-hint">@(Held?.Kind == ItemKind.WallSection ? "Положите обломок у пролома и возьмите гаечный ключ." : "Обломок можно вернуть в стену гаечным ключом.")</div>
@@ -58,6 +61,10 @@ else
     private WorldFrame Frame => Game.State;
     [Parameter] public Supply? Held { get; set; }
     [Parameter] public Interaction Nearby { get; set; }
+    [Parameter] public FieldAction Field { get; set; }
+    [Parameter] public WildAnimal? FieldAnimal { get; set; }
+    [Parameter] public SurveyDrone? Flight { get; set; }
+    [Parameter] public Supply? Scanned { get; set; }
     [Parameter] public bool CanWrapBat { get; set; }
     private int Seconds => Math.Max(0, RailwayGame.SunriseTick - Frame.Tick + 9) / 10;
     private static string Name(Supply item,bool accusative=false) => item.Kind switch
@@ -67,6 +74,7 @@ else
         ItemKind.WireBat => accusative ? "биту с проволокой" : "Бита с проволокой",
         ItemKind.WallSection => accusative ? "обломок стены" : "Обломок стены",
         ItemKind.Candle => accusative ? "свечу" : "Свеча",
+        ItemKind.Meat => accusative ? "мясо" : "Мясо",
         _ => (item.Id%3,accusative) switch
         {
             (1,true) => "катушку", (1,false) => "Катушка",
@@ -84,4 +92,32 @@ else
         InteractionKind.Take => $"Подобрать {Name(action.Item!,true)}",
         _ => ""
     };
+    private string? RightPrompt() => Field switch
+    {
+        FieldAction.Collect => $"Забрать мясо ×{ValleyLife.MeatFor(FieldAnimal!.Kind)}",
+        FieldAction.Launch => "Запустить разведывательный дрон",
+        _ when CanWrapBat => "Снять проволоку и обмотать биту",
+        _ when Held != null => "Бросить",
+        _ when Nearby.Kind is InteractionKind.Take or InteractionKind.Retrieve => Prompt(Nearby),
+        _ => null
+    };
+
+    private string? LeftPrompt()
+    {
+        if (Nearby.Kind is InteractionKind.Repair or InteractionKind.Store or InteractionKind.Rebuild or InteractionKind.Wash)
+            return Prompt(Nearby);
+        if (Field == FieldAction.Tame) return "Приручить волка за 1 порцию мяса";
+        if (Field == FieldAction.Heal) return "Покормить собаку за 1 порцию мяса";
+        if (Player.LastSwingTick != 0 && Frame.Tick + 1 - Player.LastSwingTick < 4) return null;
+        var (walker, animal) = WorldInventory.MeleeTarget(Game.Map, Player, Held?.Kind, Frame.Walkers, Frame.Life?.Animals);
+        if (walker != null) return "Ударить заражённого";
+        return animal?.Kind switch
+        {
+            AnimalKind.Hare => "Ударить зайца",
+            AnimalKind.Wolf => "Ударить волка",
+            AnimalKind.Deer => "Ударить оленя",
+            AnimalKind.Bear => "Ударить медведя",
+            _ => null
+        };
+    }
 }

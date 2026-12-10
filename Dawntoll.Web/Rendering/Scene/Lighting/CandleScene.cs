@@ -33,7 +33,8 @@ internal static class CandleScene
                 (float)(map.WalkingHeight(owner.Position)+owner.Lift)*.01f+.99f*size,
                 owner.Position.Z*.01f+(.38f*MathF.Cos(angle)-.28f*MathF.Sin(angle))*size);
         }
-        var level=item.Flight?.Elevation ?? map.ItemSupportHeight(item.Position);
+        var level = item.Stowed ? map.FreightCar.FloorHeight + ValleyRenderer.RackTop * 100
+            : item.Flight?.Elevation ?? map.ItemSupportHeight(item.Position);
         return new(item.Position.X*.01f,(float)level*.01f,item.Position.Z*.01f);
     }
 
