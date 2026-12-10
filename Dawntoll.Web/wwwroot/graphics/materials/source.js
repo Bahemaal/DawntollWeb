@@ -1,4 +1,4 @@
-export const slots = ['ground', 'cliff', 'wood', 'bark', 'metal', 'rust', 'masonry', 'fabric', 'foliage', 'roof', 'ballast'];
+export const slots = ['ground', 'cliff', 'wood', 'bark', 'metal', 'rust', 'masonry', 'fabric', 'foliage', 'roof', 'ballast', 'snow'];
 const formats = ['webp', 'jpg', 'png'];
 
 async function fetchFile(url, signal) {

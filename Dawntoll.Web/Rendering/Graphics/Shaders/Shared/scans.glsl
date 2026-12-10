@@ -1,7 +1,7 @@
 uniform highp sampler2DArray detailMaps;
 uniform int groundLayer, cliffLayer, woodLayer, barkLayer, metalLayer, rustLayer;
 uniform int masonryLayer, fabricLayer, roofLayer;
-uniform int ballastLayer;
+uniform int ballastLayer, snowLayer;
 in float ballast;
 
 int objectLayer(int kind) {
@@ -38,7 +38,8 @@ void scanned(bool ground,inout vec3 albedo,inout vec3 n,inout float roughness) {
     int layer=ground ? groundLayer : objectLayer(surface);
     float rock=surface==SURFACE_Pebble ? 1. : smoothstep(.16,.76,(1.-n.y)*1.8+world.y*.035);
     bool track=ground && ballastLayer>=0 && ballast>0.;
-    if(layer<0 && !track && !(ground && cliffLayer>=0 && rock>0.)) return;
+    float snow=ground ? smoothstep(.57,.84,min(material.r,material.g)) : 0.;
+    if(layer<0 && !track && !(ground && cliffLayer>=0 && rock>0.) && !(snowLayer>=0 && snow>0.)) return;
     vec2 uv=ground ? world.xz*.32 : planarUV(modelPoint)*.65;
     if(surface==SURFACE_Needles) uv=sprigUV;
     if(surface==SURFACE_Ballast) uv=world.xz*.51;
@@ -77,12 +78,23 @@ void scanned(bool ground,inout vec3 albedo,inout vec3 n,inout float roughness) {
         mapped=mix(mapped,normalize(relief),rock);
         rough=mix(rough,grit,rock);
     }
-    float snow=ground ? smoothstep(.64,.86,min(material.g,material.r)) : 0.;
-    float weight=1.-snow;
+    if(snow>0.) {
+        float exposure=soilGrain(world.xz*.19)+.45*soilGrain(world.xz*.81);
+        float cover=smoothstep(.22,.91,snow+n.y*.55-.38+exposure*.68);
+        vec3 ice=vec3(.85,.87,.88);
+        if(snowLayer>=0) {
+            vec3 coord=vec3(uv*1.35,float(snowLayer));
+            ice=texture(colorMaps,coord).rgb;
+            vec4 detail=texture(detailMaps,coord);
+            mapped=mix(mapped,bumped(n,coord.xy,detail.rgb*2.-1.),cover);
+            rough=mix(rough,detail.a,cover);
+        }
+        color=mix(color,ice,cover);
+    }
     vec3 tint=mix(vec3(1.),clamp(material*2.2,.35,1.5),ground ? .33 : .48);
     if(surface==SURFACE_Cloth || surface==SURFACE_Metal)
         color=mix(color,vec3(dot(color,vec3(.21,.72,.07))),.82);
-    albedo=mix(albedo,color*tint,weight*.94);
-    roughness=mix(.85,rough,weight);
-    n=normalize(mix(n,mapped,weight));
+    albedo=mix(albedo,color*tint,.94);
+    roughness=rough;
+    n=normalize(mapped);
 }
