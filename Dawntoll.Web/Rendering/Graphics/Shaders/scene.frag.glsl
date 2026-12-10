@@ -33,6 +33,7 @@ float soilGrain(vec2 p) {
 #include "Shared/materials.glsl"
 #include "Shared/canopy.glsl"
 #include "Shared/scans.glsl"
+#include "Procedural/ground.glsl"
 float filteredShadow(sampler2D depths,vec2 uv,vec2 slope) {
     ivec2 size=textureSize(depths,0);
     vec2 center=uv*vec2(size);
@@ -73,26 +74,16 @@ void main() {
     if(livingSkin(surface) || surface==SURFACE_FaceDetail || surface==SURFACE_WalkerDetail) finishKind=SURFACE_Skin;
     if(jacket(surface) || surface==SURFACE_Leather) finishKind=SURFACE_Cloth;
     vec3 albedo=weathered(material,modelPoint,finishKind,distanceToEye);
-    vec2 footprint=fwidth(world.xz);
-    if(ground && distanceToEye<32.) {
-        vec2 soilUV=world.xz*mat2(2.1,1.3,-1.3,2.1);
-        float detail=soilGrain(soilUV)*.16;
-        float fine=1.-smoothstep(.015,.09,max(footprint.x,footprint.y));
-        detail+=soilGrain(world.xz*13.)*.12*fine;
-        albedo*=1.+detail*(1.-smoothstep(12.,32.,distanceToEye));
-    }
+    if(ground && surface!=SURFACE_Grass && (!useMaterials || groundLayer<0))
+        valleyGround(albedo,n);
     float roughness=-1.;
     scanned(ground,albedo,n,roughness);
     float facing=max(dot(n,sunlight),0.);
     float visible=visibility(normalize(face));
     float sun=facing*visible;
     float skyFill=.5+.5*n.y;
-    vec3 ambient=mix(vec3(.39,.32,.38),vec3(.64,.65,.82),skyFill);
-    vec3 direct=mix(vec3(1.0,.48,.21),vec3(1.,.72,.42),lens.z)*1.46;
-    if(useMaterials || skySource.z>.5) {
-        ambient=mix(vec3(.24,.25,.27),vec3(.55,.64,.78),skyFill);
-        direct=mix(vec3(1.56,.77,.32),vec3(1.52,1.02,.61),lens.z);
-    }
+    vec3 ambient=mix(vec3(.24,.25,.27),vec3(.55,.64,.78),skyFill);
+    vec3 direct=mix(vec3(1.56,.77,.32),vec3(1.52,1.02,.61),lens.z);
     vec3 linear=pow(max(albedo,vec3(.001)),vec3(1.8))*(ambient*.68+sun*direct);
     vec3 view=normalize(camera-world);
     if(surface==SURFACE_Needles) {
@@ -120,10 +111,9 @@ void main() {
     vec3 ray=normalize(world-camera);
     float glow=pow(max(dot(ray,sunlight),0.),4.);
     vec3 haze=mix(vec3(.55,.53,.67),vec3(1.,.67,.43),glow);
-    float fog=(1.-exp(-max(0.,distanceToEye-5.)*.0105))*mix(.78,.97,glow);
+    float fog=1.-exp(-max(0.,distanceToEye-8.)*.0047);
     if(skySource.z>.5) {
         haze=environmentColor(normalize(vec3(ray.x,.055,ray.z)),5.);
-        fog=1.-exp(-max(0.,distanceToEye-8.)*.0047);
     }
     pixel=vec4(mix(color,dawnAir(haze,ray,lens.z),fog),1.);
 }
