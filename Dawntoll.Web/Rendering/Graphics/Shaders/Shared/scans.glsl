@@ -1,7 +1,7 @@
 uniform highp sampler2DArray detailMaps;
 uniform int groundLayer, cliffLayer, woodLayer, barkLayer, metalLayer, rustLayer;
 uniform int masonryLayer, fabricLayer, roofLayer;
-uniform int ballastLayer, snowLayer;
+uniform int ballastLayer, snowLayer, skinLayer;
 in float ballast;
 
 int objectLayer(int kind) {
@@ -12,6 +12,7 @@ int objectLayer(int kind) {
     if(kind==SURFACE_Rust) return rustLayer;
     if(kind==SURFACE_Masonry) return masonryLayer;
     if(kind==SURFACE_Cloth) return fabricLayer;
+    if(kind==SURFACE_Skin) return skinLayer;
     if(kind==SURFACE_Needles) return foliageLayer;
     if(kind==SURFACE_Roofing) return roofLayer>=0 ? roofLayer : metalLayer;
     return -1;
@@ -44,6 +45,7 @@ void scanned(bool ground,inout vec3 albedo,inout vec3 n,inout float roughness) {
     if(surface==SURFACE_Needles) uv=sprigUV;
     if(surface==SURFACE_Ballast) uv=world.xz*.51;
     if(surface==SURFACE_Cloth) uv*=2.6;
+    if(surface==SURFACE_Skin) uv*=9.;
     vec3 color=albedo, mapped=n;
     float rough=.72;
     if(layer>=0) {
@@ -94,6 +96,12 @@ void scanned(bool ground,inout vec3 albedo,inout vec3 n,inout float roughness) {
     vec3 tint=mix(vec3(1.),clamp(material*2.2,.35,1.5),ground ? .33 : .48);
     if(surface==SURFACE_Cloth || surface==SURFACE_Metal)
         color=mix(color,vec3(dot(color,vec3(.21,.72,.07))),.82);
+    if(surface==SURFACE_Skin) {
+        float tone=dot(color,vec3(.21,.72,.07));
+        color=material*mix(vec3(tone),color,.28)*1.62;
+        tint=vec3(1.);
+        mapped=normalize(mix(n,mapped,.42));
+    }
     albedo=mix(albedo,color*tint,.94);
     roughness=rough;
     n=normalize(mapped);

@@ -233,9 +233,10 @@ public sealed partial class ValleyRenderer
                 for(var digit=0;digit<3;digit++)
                     Bone(wrist+new Vector3((digit-1)*.025f,0,.035f),wrist+new Vector3((digit-1)*.034f,-.032f,.104f-digit*.008f),.012f,.012f,skin,Surface.Skin);
             Skull();
-            Form(head+new Vector3(side*.049f,.022f,.097f),new(.033f,.021f,.014f),skin*.59f,Surface.Skin);
-            Form(head+new Vector3(side*.049f,.020f,.111f),new(.014f,.007f,.005f),infected ? new(.48f,.49f,.43f) : Iron,Surface.Skin);
-            Form(head+new Vector3(side*.052f,.041f,.105f),new(.037f,.014f,.014f),skin*.80f,Surface.Skin,roll:side*.19f);
+            Form(head+new Vector3(side*.041f,.022f,.101f),new(.022f,.010f,.008f),skin*.52f,Surface.Skin);
+            Form(head+new Vector3(side*.041f,.022f,.108f),new(.012f,.0048f,.003f),new(.52f,.49f,.43f),Surface.Plain);
+            Form(head+new Vector3(side*.040f,.022f,.111f),new(.004f,.0043f,.002f),Iron,Surface.Plain);
+            Form(head+new Vector3(side*.044f,.036f,.105f),new(.027f,.006f,.009f),skin*.69f,Surface.Skin,roll:side*.12f);
             Form(head+new Vector3(side*.11f,.004f,-.002f),new(.023f,.04f,.021f),skin,Surface.Skin);
         }
     }
