@@ -13,6 +13,10 @@
     <div class="panel-title"><h3>Горный перегон</h3><label><input type="checkbox" data-game-sound checked /> Звук</label></div>
     <div class="game-screen" @ref="_screen">
     <canvas tabindex="0" @ref="_canvas" aria-label="Игровая сцена. Нажмите для управления"></canvas>
+    @if (!_hasFrame && _error == null)
+    {
+        <RailLoading Text="Готовим рейс" />
+    }
     <material-switch hidden></material-switch>
     <div class="touch-controls" hidden="@(game?.State.Departed != false || local is not { Health: > 0 })">
         <div class="walk-stick" role="group" aria-label="Стик движения"><span></span></div>
@@ -71,12 +75,16 @@
     private IJSInProcessObjectReference? _view;
     private ValleyRenderer? _renderer;
     private DotNetObjectReference<Valley>? _receiver;
+    private bool _hasFrame;
 
     [JSInvokable]
     public void RenderFrame(double time, float mouseX, float mouseY, float stickX, float stickY)
     {
-        if (_view != null && Lobby.Game != null)
-            _renderer!.Render(_view, Lobby.Game.State, time, mouseX, mouseY, stickX, stickY);
+        if (_view == null || Lobby.Game == null) return;
+        _renderer!.Render(_view, Lobby.Game.State, time, mouseX, mouseY, stickX, stickY);
+        if (_hasFrame) return;
+        _hasFrame = true;
+        StateHasChanged();
     }
     private readonly CancellationTokenSource _stop = new();
     private Task? _loop;
