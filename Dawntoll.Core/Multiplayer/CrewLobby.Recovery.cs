@@ -56,7 +56,10 @@ public sealed partial class CrewLobby
             var bat = Array.FindIndex(items, item => item is { Id: 11, Kind: ItemKind.Meat });
             if (bat >= 0) items[bat] = items[bat] with { Kind = ItemKind.Bat };
         }
-        if (data.World != null && (!ValidCheckpoint(data.World, data.Version != SignalCodec.Version || data.World.Bodies==null || data.Version=="0.1.3" && data.World.Supplies?.Length==WorldInventory.PartCount) || !ValidCrew(data, data.World)))
+        var legacyWorld = data.Version != SignalCodec.Version || data.World?.Bodies == null
+            || data.Version == "0.1.3" && data.World.Supplies?.Length == WorldInventory.PartCount
+            || data.Version == "0.1.5" && data.World.Supplies?.Length == WorldInventory.RackItemCount;
+        if (data.World != null && (!ValidCheckpoint(data.World, legacyWorld) || !ValidCrew(data, data.World)))
         {
             if (data.Host) return null;
             data = data with { World = null };
