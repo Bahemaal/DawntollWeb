@@ -30,10 +30,12 @@ float soilGrain(vec2 p) {
                mix(grain(cell+vec2(0,1)),grain(cell+1.),t.x),t.y)-.5;
 }
 #include "surface-ids"
+#include "Procedural/detail.glsl"
 #include "Shared/materials.glsl"
 #include "Shared/canopy.glsl"
 #include "Shared/scans.glsl"
 #include "Procedural/ground.glsl"
+#include "Procedural/structures.glsl"
 float filteredShadow(sampler2D depths,vec2 uv,vec2 slope) {
     ivec2 size=textureSize(depths,0);
     vec2 center=uv*vec2(size);
@@ -73,10 +75,12 @@ void main() {
     int finishKind=ground ? SURFACE_Plain : surface;
     if(livingSkin(surface) || surface==SURFACE_FaceDetail || surface==SURFACE_WalkerDetail) finishKind=SURFACE_Skin;
     if(jacket(surface) || surface==SURFACE_Leather) finishKind=SURFACE_Cloth;
+    if(metalSurface(surface)) finishKind=SURFACE_Metal;
     vec3 albedo=weathered(material,modelPoint,finishKind,distanceToEye);
     if(ground && surface!=SURFACE_Grass && (!useMaterials || groundLayer<0))
         valleyGround(albedo,n);
     float roughness=-1.;
+    if(!ground && (!useMaterials || objectLayer(surface)<0)) builtSurface(albedo,roughness);
     scanned(ground,albedo,n,roughness);
     float facing=max(dot(n,sunlight),0.);
     float visible=visibility(normalize(face));
@@ -93,15 +97,17 @@ void main() {
     vec3 halfway=normalize(view+sunlight);
     float silver=1.-smoothstep(.035,.18,max(material.r,max(material.g,material.b))-min(material.r,min(material.g,material.b)));
     float highlight=pow(max(dot(n,halfway),0.),mix(24.,85.,silver));
-    float sheen=finishKind==SURFACE_Cloth ? .008 : finishKind==SURFACE_Skin ? .022 : surface==SURFACE_Metal ? mix(.12,.52,silver) : .035;
+    float sheen=finishKind==SURFACE_Cloth ? .008 : finishKind==SURFACE_Skin ? .022 : metalSurface(surface) ? mix(.12,.52,silver) : .035;
     if(roughness>=0.) {
         highlight=pow(max(dot(n,halfway),0.),mix(110.,5.,roughness*roughness));
         sheen*=mix(1.65,.3,roughness);
     }
     linear+=sun*highlight*sheen*direct;
-    if(skySource.z>.5 && surface==SURFACE_Metal && roughness>=0.) {
+    if(metalSurface(surface) && roughness>=0.) {
         vec3 reflection=reflect(-view,n);
-        vec3 reflected=dawnAir(environmentColor(reflection,2.+roughness*7.),reflection,lens.z);
+        vec3 sky=skySource.z>.5 ? environmentColor(reflection,2.+roughness*7.) :
+             mix(vec3(.76,.68,.62),vec3(.48,.55,.69),smoothstep(.02,.8,reflection.y));
+        vec3 reflected=dawnAir(sky,reflection,lens.z);
         float fresnel=.08+.46*pow(1.-max(dot(view,n),0.),5.);
         linear=mix(linear,pow(reflected,vec3(2.2)),fresnel*(1.-roughness*.7));
     }

@@ -34,7 +34,7 @@ public sealed partial class ValleyRenderer
                 Box(rail+Vector3.UnitY*.124f,new(.153f,.01f,.097f),Iron,yaw,material:Surface.Metal);
                 Box(rail+Vector3.UnitY*.14f,new(.09f,.018f,half),new(.40f,.25f,.16f),yaw,material:Surface.Rust);
                 Box(rail+Vector3.UnitY*.20f,new(.026f,.052f,half),new(.42f,.29f,.22f),yaw,material:Surface.Rust);
-                Box(rail+Vector3.UnitY*.269f,new(.047f,.021f,half),new(.64f,.65f,.63f),yaw,material:Surface.Metal);
+                Box(rail+Vector3.UnitY*.269f,new(.047f,.021f,half),new(.64f,.65f,.63f),yaw,material:Surface.RailHead);
             }
         }
     }
@@ -55,7 +55,7 @@ public sealed partial class ValleyRenderer
             ShelterKind.Engine => new Vector3(.20f,.30f,.29f), ShelterKind.Coach => new(.45f,.29f,.19f),
             ShelterKind.Depot => new(.51f,.39f,.30f), ShelterKind.SignalBox => new(.64f,.60f,.44f), _ => new(.56f,.36f,.23f)
         };
-        var siding = site.IsRailcar ? Surface.Metal : Surface.Cladding;
+        var siding = site.IsRailcar ? Surface.CoachPanel : Surface.Cladding;
         var trim = new Vector3(.72f,.60f,.42f);
         var b = site.Bounds;
         var width = (b.Right-b.Left)*.005f;
@@ -139,13 +139,13 @@ public sealed partial class ValleyRenderer
             Box(center+new Vector3(width+.95f-(step+.5f)*.2375f,top*.5f-floor,0),new(.119f,top*.5f,.75f),Timber,material:Surface.Timber);
         }
         foreach (var end in new[] {-depth*.65f,depth*.65f})
-            Box(center+new Vector3(0,-.19f,end),new(width*.86f,.17f,.27f),Iron);
+            Box(center+new Vector3(0,-.19f,end),new(width*.86f,.17f,.27f),Iron,material:Surface.Metal);
         if (site.Kind == ShelterKind.Engine)
         {
             if (site.HasRoof(site.Center.Offset(0,86)))
-                Box(center+new Vector3(0,height+.63f,.86f),new(.23f,.48f,.23f),Iron);
+                Box(center+new Vector3(0,height+.63f,.86f),new(.23f,.48f,.23f),Iron,material:Surface.Metal);
             var front = center+Vector3.UnitZ*depth;
-            Box(front+new Vector3(0,-.02f,.13f),new(width*.94f,.105f,.17f),new(.53f,.25f,.16f));
+            Box(front+new Vector3(0,-.02f,.13f),new(width*.94f,.105f,.17f),new(.53f,.25f,.16f),material:Surface.Rust);
             foreach (var side in new[] {-1,1})
             {
                 Box(front+new Vector3(side*.92f,.72f,.08f),new(.16f,.16f,.105f),Iron);

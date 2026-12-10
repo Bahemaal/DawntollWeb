@@ -37,12 +37,10 @@ vec3 weathered(vec3 base, vec3 p, int kind, float distanceToEye) {
         base*=mix(vec3(1.),vec3(.86,.76,.72),smoothstep(.04,.37,mottle)*fade);
         detail=mottle*.29+fleck*.12;
     } else if(kind==SURFACE_Ballast) {
-        vec2 gravel=world.xz*mat2(11.,6.,-7.,14.);
-        gravel+=vec2(soilGrain(world.xz*5.),soilGrain(world.zx*5.+3.))*.85;
-        vec2 edge=abs(fract(gravel)-.5);
-        float groove=smoothstep(.33,.51,max(edge.x,edge.y));
-        float width=max(length(dFdx(gravel)),length(dFdy(gravel)));
-        detail=(soilGrain(floor(gravel))*.81-groove*.24)*(1.-smoothstep(.2,1.1,width))+patchiness*.22;
+        vec2 gravel=world.xz*mat2(18.,7.,-9.,21.);
+        gravel+=vec2(soilGrain(world.xz*4.3),soilGrain(world.zx*5.1+3.))*.65;
+        vec3 chips=rockFragments(gravel);
+        detail=.48*chips.x-.24*chips.y+.35*chips.z+patchiness*.27+fleck*.16;
     } else if(kind==SURFACE_Metal || kind==SURFACE_Roofing) {
         float streak=soilGrain(vec2(uv.x*16.,uv.y*1.6)+patchiness);
         float tarnish=smoothstep(.15,.43,patchiness+streak*.32);

@@ -11,12 +11,13 @@ bool livingSkin(int kind) {
     return kind==SURFACE_Skin || kind==SURFACE_WalkerSkin || kind==SURFACE_Face || kind==SURFACE_WalkerFace;
 }
 bool jacket(int kind) { return kind==SURFACE_Workwear || kind==SURFACE_WornWorkwear; }
+bool metalSurface(int kind) { return kind==SURFACE_Metal || kind==SURFACE_CoachPanel || kind==SURFACE_RailHead; }
 
 int objectLayer(int kind) {
     if(kind==SURFACE_Ballast) return ballastLayer;
     if(kind==SURFACE_Timber || kind==SURFACE_Cladding) return woodLayer;
     if(kind==SURFACE_Bark) return barkLayer;
-    if(kind==SURFACE_Metal) return metalLayer;
+    if(metalSurface(kind)) return metalLayer;
     if(kind==SURFACE_Rust) return rustLayer;
     if(kind==SURFACE_Masonry) return masonryLayer;
     if(kind==SURFACE_Cloth) return fabricLayer;
@@ -105,7 +106,7 @@ void scanned(bool ground,inout vec3 albedo,inout vec3 n,inout float roughness) {
         color=mix(color,ice,cover);
     }
     vec3 tint=mix(vec3(1.),clamp(material*2.2,.35,1.5),ground ? .33 : .48);
-    if(surface==SURFACE_Cloth || surface==SURFACE_Metal)
+    if(surface==SURFACE_Cloth || metalSurface(surface))
         color=mix(color,vec3(dot(color,vec3(.21,.72,.07))),.82);
     if(jacket(surface)) {
         float weave=dot(color,vec3(.21,.72,.07));
