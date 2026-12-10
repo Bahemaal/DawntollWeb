@@ -1,5 +1,6 @@
 using Dawntoll.Core.Simulation;
 using Dawntoll.Core.World;
+using Dawntoll.Core.World.Landscape;
 using System.Numerics;
 using System.Runtime.InteropServices;
 
@@ -55,6 +56,7 @@ internal sealed partial class ValleyTerrain(ValleyMap map, int seed)
 
     private void Meadow()
     {
+        var horizon = new TerrainHorizon(map);
         const int stride = ValleyMap.Cells + 1;
         for (var z = 0; z < stride; z++)
         for (var x = 0; x < stride; x++)
@@ -68,7 +70,7 @@ internal sealed partial class ValleyTerrain(ValleyMap map, int seed)
             var dz = (map.Corner(x,front) - map.Corner(x,back)) / (float)((front-back) * ValleyMap.Cell);
             var normal = Vector3.Normalize(new(-dx,1,-dz));
             var color = Soil(position, normal, out var trackWeight);
-            Add(position, normal, color, trackWeight: trackWeight);
+            Add(position, normal, color, trackWeight: trackWeight, uv: horizon.At(x,z));
             if (x == 0 || z == 0) continue;
             var d = (uint)(z * stride + x);
             Triangle(d-stride-1, d-1, d-stride);
@@ -101,13 +103,12 @@ internal sealed partial class ValleyTerrain(ValleyMap map, int seed)
                 var angle = column * MathF.Tau / segments;
                 var x = MathF.Sin(angle);
                 var z = MathF.Cos(angle);
-                var shoulder = Math.Clamp((MathF.Abs(x) - .035f) * 2.8f, 0, 1);
                 var broad = SurfaceNoise.Sample(ridgeSeed + layer, x * 5, z * 5);
                 var ridge = 1 - MathF.Abs(2 * SurfaceNoise.Sample(~ridgeSeed, x * 17 + t, z * 17 + layer) - 1);
                 var erosion = SurfaceNoise.Sample(ridgeSeed, x * 43 + t * 1.8f, z * 43 - t);
-                var height = 3 + shoulder * (8 + broad * 25 + ridge * 8 + erosion * 3);
+                var height = 7 + broad * 30 + ridge * 11 + erosion * 4;
                 var radius = 150 + 55 * layer + t * 25 + broad * 11 + ridge * (5 - t * 3);
-                var summit = Dawntoll.Core.World.Landscape.DawnPass.Height(x * radius, z * radius, t * (height + layer * 8));
+                var summit = map.Sky.Height(x * radius, z * radius, t * (height + layer * 8));
                 return new(x * radius, summit - 2, z * radius);
             }
             for (var col = 0; col <= segments; col++)
@@ -120,7 +121,7 @@ internal sealed partial class ValleyTerrain(ValleyMap map, int seed)
                 var normal = Vector3.Normalize(Vector3.Cross(climb, tangent));
                 var snow = Math.Clamp((p.Y - 22) * .075f + (normal.Y - .6f) * .8f, 0, 1);
                 var stone = Vector3.Lerp(new(.37f,.39f,.41f), new(.72f,.75f,.76f), snow);
-                var i = Add(p, normal, stone);
+                var i = Add(p, normal, stone, uv: new(-1,-1));
                 if (row == 0 || col == 0) continue;
                 Triangle(i - bands - 2, i - bands - 1, i);
                 Triangle(i - bands - 2, i, i - 1);

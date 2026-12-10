@@ -145,7 +145,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         Animate(gpu,interval,now,eye);
         _sound?.Update(gpu,interval.End,now);
         var dawn=Math.Min(1,interval.Tick/RailwayGame.SunriseTick);
-        var light=ValleyLight.At(dawn);
+        var light=ValleyLight.At(map.Sky,dawn);
         var shadowDirection=light.ShadowDirection;
         var right=Vector3.Normalize(new Vector3(shadowDirection.Z,0,-shadowDirection.X));
         var focus=eye+new Vector3(MathF.Sin(yaw),0,MathF.Cos(yaw))*12;

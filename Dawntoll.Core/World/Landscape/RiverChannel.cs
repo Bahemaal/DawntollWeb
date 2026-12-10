@@ -8,22 +8,24 @@ public sealed class RiverChannel
     private readonly double[] _centers = new double[ValleyMap.Cells + 1];
     private readonly double _phase;
 
-    public RiverChannel(int seed, Shelter[] shelters)
+    public RiverChannel(int seed, Shelter[] shelters, int layout, RailLine track)
     {
         var random = new Random(seed ^ 0x75ba);
         _phase = random.NextDouble() * Math.Tau;
         var bend = random.NextDouble() * Math.Tau;
+        var side = layout == 0 || random.Next(2) == 0 ? 1 : -1;
         for (var row = 0; row < _centers.Length; row++)
         {
             var z = row * ValleyMap.Cell - ValleyMap.Limit;
             var center = 3150 + 840 * Math.Sin(z / 1920d + _phase) + 360 * Math.Sin(z / 830d + bend);
-            foreach (var site in shelters.Where(s => s.Center.X > 0))
+            foreach (var site in shelters.Where(s => s.Center.X * side > 0))
             {
                 var bounds = site.Bounds;
                 var clearance = Math.Max(0, Math.Max(bounds.Back - z, z - bounds.Front));
-                center = Math.Max(center, bounds.Right + 1300 - clearance * .63);
+                center = Math.Max(center, (side > 0 ? bounds.Right : -bounds.Left) + 1300 - clearance * .63);
             }
-            _centers[row] = center;
+            if (layout != 0) center = Math.Max(center,side*track.Center(z)+1550);
+            _centers[row] = side * center;
         }
     }
 

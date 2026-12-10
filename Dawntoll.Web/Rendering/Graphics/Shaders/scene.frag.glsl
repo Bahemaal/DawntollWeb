@@ -69,7 +69,18 @@ void main() {
     }
     float facing=max(dot(n,keyDirection),0.);
     vec3 receiverNormal=normalize(face);
-    float visible=visibility(receiverNormal);
+    float ridgeBlend=0.;
+    if(surface==SURFACE_Plain && mesh) {
+        float grazing=1.-smoothstep(.0,.14,dot(normalize(terrainNormal),keyDirection));
+        ridgeBlend=max(grazing,smoothstep(25.,65.,length(world-camera)));
+    }
+    float visible=1.;
+    if(ridgeBlend<1.) visible=visibility(receiverNormal);
+    if(ridgeBlend>0.) {
+        float slope=solarDirection.y>0. ? sprigUV.x : sprigUV.y;
+        float elevation=keyDirection.y/max(.001,length(keyDirection.xz));
+        visible=mix(visible,smoothstep(slope-.06,slope+.06,elevation),ridgeBlend);
+    }
     float sun=facing*visible;
     float skyFill=.5+.5*n.y;
     vec3 shade=mix(vec3(.34,.14,.12),vec3(.34,.16,.075),skyPhase.y);
