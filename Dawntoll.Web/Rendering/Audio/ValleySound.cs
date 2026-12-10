@@ -39,7 +39,7 @@ internal sealed class ValleySound(ValleyMap map,int localId)
         if(actor<0)
             _walkers.Observe(actor,at,Vector3.Distance(at,Listener),contact,drag);
         else if(actor==localId && contact)
-            PlayFoot(at,false,.62f);
+            PlayFoot(at,false,.31f);
     }
 
     private void PlayFoot(Vector3 at,bool drag,float gain)
