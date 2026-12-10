@@ -247,7 +247,7 @@ Check("only current save versions and formats can resume", () =>
     var frame = new RailwayGame([1], 7281).State;
     var current = new CrewCheckpoint(SignalCodec.Version, Guid.NewGuid(), true, 1, 1, false, 1, true, [], frame);
     Assert(CrewLobby.Load(current.ToJson(), out var unsupported) is not null && !unsupported);
-    foreach (var version in new[] { "0.1.3", "0.1.4", "0.1.9", "0.1.10" })
+    foreach (var version in new[] { "0.1.3", "0.1.4", "0.1.5", "0.1.9", "0.1.10" })
         Assert(CrewLobby.Load((current with { Version = version }).ToJson(), out unsupported) == null && unsupported);
     var old = System.Text.Json.Nodes.JsonNode.Parse(current.ToJson())!.AsObject();
     old.Remove("format");
