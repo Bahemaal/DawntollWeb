@@ -22,11 +22,11 @@ async Task RejectAsync(string code, Func<Task> run)
     throw new Exception($"Expected {code}");
 }
 
-Check("seeded wildlife and drone migrate into existing runs", () =>
+Check("seeded wildlife and drone match on independent clients", () =>
 {
     var original = new RailwayGame([1], 7281);
     var life = original.State.Life!;
-    var restored = new RailwayGame(original.State with { Life = null }).State.Life!;
+    var restored = new RailwayGame([1], 7281).State.Life!;
     Assert(life.Drone == restored.Drone && life.Animals.SequenceEqual(restored.Animals));
     var other = new RailwayGame([1], 7282).State.Life!;
     Assert(life.Drone.Pad == other.Drone.Pad && life.Drone.Pad == ValleyLife.DronePad);
@@ -34,13 +34,6 @@ Check("seeded wildlife and drone migrate into existing runs", () =>
     Assert(life.Animals.All(animal => original.Map.OpenGround(animal.Position, 80)));
     Assert(life.Nearby(original.Map, original.State.Players[0], null).Action == FieldAction.Launch);
 
-    var legacyAnimals = life.Animals.Take(12).Select(a => a.Kind == AnimalKind.Wolf ? a with { Owner = 1 } : a).ToArray();
-    var oldPad = new GroundPoint(700, 1100);
-    var checkpoint = new CrewCheckpoint("0.1.7", Guid.NewGuid(), true, 1, 1, false, 1, true, [],
-        original.State with { Life = new(legacyAnimals, new(oldPad, oldPad)) });
-    var migrated = new RailwayGame(CrewLobby.Load(checkpoint.ToJson())!.World!).State.Life!;
-    Assert(migrated.Drone.Pad == ValleyLife.DronePad && migrated.Animals.Length == life.Animals.Length);
-    Assert(migrated.Animals.Count(a => a.Owner == 1 && a.Health == ValleyLife.DogHealth) == ValleyLife.DogLimit);
 });
 
 Check("hunting and taming update the same animals for guests and saved runs", () =>
@@ -187,24 +180,18 @@ checks.Add(("pack limit, healing and naming survive synchronization and saving",
     Assert(saved.Life!.Animals[injured].Name == "Гром" && saved.Life.Animals[wolves[3].Id].Name == null);
 }));
 
-Check("bat and wildlife checkpoints retain distinct item kinds and station layouts", () =>
+Check("only current save versions and formats can resume", () =>
 {
     var frame = new RailwayGame([1], 7281).State;
-    var oldItems = frame.Supplies.Take(WorldInventory.FirstMeat).ToArray();
-    oldItems[11] = oldItems[11] with { Kind = (ItemKind)5, Carrier = 1, Available = false, Dirt = 4 };
-    var previous = new CrewCheckpoint("0.1.10", Guid.NewGuid(), true, 1, 1, false, 1, true, [],
-        frame with { Supplies = oldItems, Life = null });
-    var migrated = CrewLobby.Load(previous.ToJson())!.World!;
-    Assert(WorldInventory.Held(migrated.Supplies, 1) is { Kind: ItemKind.Bat, Dirt: 4 });
-    var host = new RailwayGame(migrated);
-    var guest = new RailwayGame(host.State);
-    Assert(guest.Apply(host.Step()) && guest.State.Layout == frame.Layout);
-    Assert(guest.State.Life!.Animals.SequenceEqual(host.State.Life!.Animals));
-
-    var wildlifeItems = frame.Supplies.Select(s => s.Kind == ItemKind.Bat ? s with { Kind = ItemKind.WireBat } : s).ToArray();
-    var wildlife = previous with { Version = "0.1.9", World = frame with { Layout = 0, Supplies = wildlifeItems } };
-    var restored = CrewLobby.Load(wildlife.ToJson())!.World!;
-    Assert(restored.Layout == 0 && restored.Supplies.Skip(WorldInventory.FirstMeat).All(s => s.Kind == ItemKind.Meat));
+    var current = new CrewCheckpoint(SignalCodec.Version, Guid.NewGuid(), true, 1, 1, false, 1, true, [], frame);
+    Assert(CrewLobby.Load(current.ToJson(), out var unsupported) is not null && !unsupported);
+    foreach (var version in new[] { "0.1.3", "0.1.4", "0.1.9", "0.1.10" })
+        Assert(CrewLobby.Load((current with { Version = version }).ToJson(), out unsupported) == null && unsupported);
+    var old = System.Text.Json.Nodes.JsonNode.Parse(current.ToJson())!.AsObject();
+    old.Remove("format");
+    Assert(CrewLobby.Load(old.ToJsonString(), out unsupported) == null && unsupported);
+    Assert(CrewLobby.Load((current with { Format = 99 }).ToJson(), out unsupported) == null && unsupported);
+    Assert(CrewLobby.Load("{", out unsupported) == null && !unsupported);
 });
 
 Check("deer withstand two weapon hits and bears attack both players and walkers", () =>
@@ -283,12 +270,11 @@ Check("train has clear sightlines to both lights across seeded station layouts",
     Assert(sectors.Count>=6);
 });
 
-Check("saves without a layout retain the original station", () =>
+Check("current saves retain the selected station layout", () =>
 {
     var original = new RailwayGame([1],4321,0);
-    var checkpoint = new CrewCheckpoint("0.1.3",Guid.NewGuid(),true,1,1,false,1,true,[],original.State);
+    var checkpoint = new CrewCheckpoint(SignalCodec.Version,Guid.NewGuid(),true,1,1,false,1,true,[],original.State);
     var json = System.Text.Json.Nodes.JsonNode.Parse(checkpoint.ToJson())!;
-    json["world"]!.AsObject().Remove("layout");
     var restored = new RailwayGame(CrewLobby.Load(json.ToJsonString())!.World!);
     Assert(restored.State.Layout==0);
     Assert(original.Map.Shelters.Select(s=>s.Bounds).SequenceEqual(restored.Map.Shelters.Select(s=>s.Bounds)));
@@ -477,8 +463,6 @@ checks.Add(("solo saves and restores a playable world without a transport", asyn
     await solo.OrderAsync(new(100, 0, 90, false, false));
     await solo.TickAsync();
     var saved = CrewLobby.Load(solo.Save())!;
-    var legacy = CrewLobby.Load((saved with { Version = "0.1.2", World = saved.World! with { Seed = 0 } }).ToJson())!;
-    Assert(legacy.World!.Tick == saved.World!.Tick && legacy.World.Seed == BitConverter.ToInt32(saved.Crew.ToByteArray()));
     await solo.ResetAsync();
     solo.RestoreHost(saved);
     Assert(solo.Game!.State.Seed == saved.World.Seed);
@@ -794,7 +778,7 @@ Check("each house has a portable candle which survives a throw and checkpoint re
     Assert(houses.All(h=>candles.Count(c=>h.Bounds.Contains(c.Position))==1));
     var save = new CrewCheckpoint(SignalCodec.Version,Guid.NewGuid(),true,1,1,false,1,true,[],frame);
     var prior = save with { World=frame with { Supplies=frame.Supplies.Take(WorldInventory.FirstCandle).ToArray() } };
-    Assert(CrewLobby.Load(prior.ToJson())!.World!.Supplies.SequenceEqual(frame.Supplies));
+    Assert(CrewLobby.Load(prior.ToJson()) == null);
     var candle = candles[0];
     var player = frame.Players[0] with { Position=candle.Position };
     WorldInventory.Handle(game.Map,player,frame.Supplies);
@@ -804,21 +788,6 @@ Check("each house has a portable candle which survives a throw and checkpoint re
     var restored = CrewLobby.Load(save.ToJson())!.World!;
     for (var i=0;i<30;i++) WorldInventory.Advance(game.Map,restored.Supplies);
     Assert(restored.Supplies[candle.Id] is { Available:true, Carrier:0, Flight:null, Kind:ItemKind.Candle });
-});
-
-Check("old saves keep casualties, inventory and time while adding surviving wall sections", () =>
-{
-    var game = new RailwayGame([1],17);
-    var old = game.State with { Tick=782, Walkers=game.State.Walkers.Take(14).ToArray(),
-        Supplies=game.State.Supplies.Take(WorldInventory.RackItemCount).ToArray() };
-    old.Walkers[0]=old.Walkers[0] with { Health=0 };
-    old.Supplies[10]=old.Supplies[10] with { Available=false,Carrier=1 };
-    var save = new CrewCheckpoint("0.1.5",Guid.NewGuid(),true,1,1,false,1,true,[],old);
-    var migrated = CrewLobby.Load(save.ToJson())!;
-    var frame = migrated.World!;
-    Assert(frame.Tick==782 && frame.Walkers.Length==32 && frame.Walkers.Take(14).SequenceEqual(old.Walkers));
-    Assert(frame.Supplies.Take(12).SequenceEqual(old.Supplies) && frame.Supplies.Count(s=>s.Kind==ItemKind.WallSection)==10);
-    Assert(CrewLobby.Load(migrated.ToJson())!.World!.Supplies.SequenceEqual(frame.Supplies));
 });
 
 Check("only a wrench installs local salvage once and replicas restore the same solid wall", () =>
@@ -852,23 +821,6 @@ Check("only a wrench installs local salvage once and replicas restore the same s
     }
     for (var i=0;i<WallRepair.Duration;i++) Assert(guest.Apply(game.Step()));
     Assert(game.State.Supplies.SequenceEqual(guest.State.Supplies));
-});
-
-Check("previous backpack saves keep one part in hand and put surplus within reach", () =>
-{
-    var frame = new RailwayGame([1],23).State;
-    var parts = frame.Supplies.Where(s => s.Kind == ItemKind.Part)
-        .Select(s => s with { Available = s.Id >= 4 }).ToArray();
-    var player = frame.Players[0] with { LegacyCargo = 3 };
-    var previous = new CrewCheckpoint("0.1.3", Guid.NewGuid(), true, 1, 1, false, 1, true, [],
-        frame with { Repaired = 1, Supplies = parts, Players = [player] });
-    var restored = CrewLobby.Load(previous.ToJson())!.World!;
-    Assert(restored.Seed == 23 && restored.Repaired == 1 && restored.Supplies.Length == WorldInventory.ItemCount);
-    Assert(restored.Supplies.Count(s => s.Carrier == 1) == 1 && restored.Players[0].LegacyCargo == 0);
-    Assert(restored.Supplies.Count(s => s.Available && s.Kind == ItemKind.Part && s.Position == player.Position) == 2);
-    Assert(restored.Supplies.Count(s => s.Kind != ItemKind.Meat && !s.Available && s.Carrier == 0) == 1);
-    var current = previous with { Version = SignalCodec.Version, World = restored };
-    Assert(CrewLobby.Load(current.ToJson())!.World!.Supplies.SequenceEqual(restored.Supplies));
 });
 
 Check("jump replicates and resumes midair without retriggering", () =>
@@ -920,22 +872,20 @@ Check("all twelve items fit in the shared railcar rack and can be retrieved afte
     Assert(guest.State.Supplies.Count(s => s.Stowed) == 11);
 });
 
-Check("old meat moves into the single slot or onto the ground and the crew can share it from the rack", () =>
+Check("crew can share carried meat from the rack after reopening a save", () =>
 {
     var game = new RailwayGame([1, 2], 786);
     var frame = game.State;
-    var players = new[] { new PlayerState(1, game.Map.Rack, LegacyRations: 3),
-        new PlayerState(2, game.Map.Rack, LegacyRations: 6) };
-    var supplies = frame.Supplies.Take(WorldInventory.FirstMeat).ToArray();
+    var players = new[] { new PlayerState(1, game.Map.Rack), new PlayerState(2, game.Map.Rack) };
+    var supplies = frame.Supplies.ToArray();
     supplies[10] = supplies[10] with { Carrier = 2, Available = false };
-    var old = new CrewCheckpoint("0.1.8", Guid.NewGuid(), true, 1, 1, false, 2, true,
+    var slot = WorldInventory.FirstMeat;
+    supplies[slot] = supplies[slot] with { Carrier = 1, Quantity = 3 };
+    var save = new CrewCheckpoint(SignalCodec.Version, Guid.NewGuid(), true, 1, 1, false, 2, true,
         [new(2, new string('x', 64))], frame with { Players = players, Supplies = supplies });
-    var restored = CrewLobby.Load(old.ToJson())!.World!;
-    Assert(restored.Players.All(p => p.LegacyRations == 0));
+    var restored = CrewLobby.Load(save.ToJson())!.World!;
     var meat = WorldInventory.Held(restored.Supplies, 1)!;
     Assert(meat is { Kind: ItemKind.Meat, Quantity: 3 });
-    Assert(WorldInventory.Held(restored.Supplies, 2) is { Kind: ItemKind.Wrench });
-    Assert(restored.Supplies.Any(s => s is { Kind: ItemKind.Meat, Available: true, Quantity: 6 } && s.Position == players[1].Position));
 
     var repair = 0;
     Assert(WorldInventory.ApplyHeld(game.Map, players[0], restored.Supplies, ref repair));

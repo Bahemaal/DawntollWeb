@@ -1,5 +1,4 @@
 using Dawntoll.Core.World;
-using System.Numerics;
 using System.Text.Json.Serialization;
 
 namespace Dawntoll.Core.Simulation;
@@ -10,7 +9,7 @@ public readonly record struct GroundPoint(int X, int Z)
     public GroundPoint Offset(double x, double z) => new(Math.Clamp(X + (int)Math.Round(x), -ValleyMap.Limit, ValleyMap.Limit), Math.Clamp(Z + (int)Math.Round(z), -ValleyMap.Limit, ValleyMap.Limit));
 }
 
-public sealed record PlayerState(int Id, GroundPoint Position, int Heading = 0, [property: JsonPropertyName("cargo"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int LegacyCargo = 0, int Health = 3, int LastHitTick = 0, int LastSwingTick = 0, int Lift = 0, int VerticalSpeed = 0, [property: JsonPropertyName("rations"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int LegacyRations = 0);
+public sealed record PlayerState(int Id, GroundPoint Position, int Heading = 0, int Health = 3, int LastHitTick = 0, int LastSwingTick = 0, int Lift = 0, int VerticalSpeed = 0);
 public sealed record Walker(int Id, GroundPoint Position, int Health, int Heading = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int HitTick = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int PushX = 0,
@@ -56,17 +55,12 @@ public sealed class RailwayGame
     public RailwayGame(WorldFrame frame)
     {
         Map = new(frame.Seed,frame.Layout);
-        frame = WorldInventory.UpgradeMeat(frame);
         State = frame with {
             Players = frame.Players.Select(p => p with { Position = Map.ClearTrunk(p.Position) }).ToArray(),
             Walkers = frame.Walkers.Select(w => w with { Position = Map.ClearTrunk(w.Position) }).ToArray(),
-            Supplies = frame.Supplies.Select(s => s.Available && !s.Stowed ? s with { Position = Map.ClearTrunk(s.Position) } : s).ToArray(),
-            Life = ValleyLife.Restore(Map, frame)
+            Supplies = frame.Supplies.Select(s => s.Available && !s.Stowed ? s with { Position = Map.ClearTrunk(s.Position) } : s).ToArray()
         };
         SyncRepairs(State.Supplies);
-        if (State.Bodies==null)
-            State=State with { Bodies=State.Walkers.Where(w=>w.Health==0).Select((w,i)=>BodyDynamics.Create(i,~w.Id,State.Tick,State.Seed,
-                w.Position,(float)Map.WalkingHeight(w.Position)*.01f,w.Heading,Vector2.Zero)).ToArray() };
     }
 
     public void Input(int id, PlayerOrder order)

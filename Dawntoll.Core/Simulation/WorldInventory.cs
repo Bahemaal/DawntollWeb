@@ -13,28 +13,10 @@ public static class WorldInventory
     public const int RackItemCount = PartCount + 2;
     public const int FirstCandle = RackItemCount + 10;
     public const int FirstMeat = FirstCandle + 10;
-    public const int ItemCount = FirstMeat + ValleyLife.AnimalCount + 6;
+    public const int ItemCount = FirstMeat + ValleyLife.AnimalCount;
 
     private static IEnumerable<Supply> MeatSlots() => Enumerable.Range(FirstMeat, ItemCount - FirstMeat)
         .Select(id => new Supply(id, default, false, ItemKind.Meat));
-
-    internal static WorldFrame UpgradeMeat(WorldFrame frame)
-    {
-        if (frame.Supplies.Length != FirstMeat) return frame;
-        var items = (Supply[])[..frame.Supplies, ..MeatSlots()];
-        var players = frame.Players.ToArray();
-        for (var index = 0; index < players.Length; index++)
-        {
-            var player = players[index];
-            if (player.LegacyRations == 0) continue;
-            var slot = FirstMeat + ValleyLife.AnimalCount + index;
-            var carry = player.Health > 0 && Held(items, player.Id) == null;
-            items[slot] = items[slot] with { Quantity = player.LegacyRations, Position = player.Position,
-                Carrier = carry ? player.Id : 0, Available = !carry };
-            players[index] = player with { LegacyRations = 0 };
-        }
-        return frame with { Supplies = items, Players = players };
-    }
 
     internal static void CollectMeat(Supply[] items, PlayerState player, WildAnimal animal)
     {
@@ -261,20 +243,5 @@ public static class WorldInventory
             .MinBy(a => a.Position.DistanceSquared(player.Position)) : null;
         return animal != null && (walker == null || animal.Position.DistanceSquared(player.Position) < walker.Position.DistanceSquared(player.Position))
             ? (null, animal) : (walker, null);
-    }
-
-    public static WorldFrame Migrate(WorldFrame frame)
-    {
-        var items = Stock(new(frame.Seed,frame.Layout), frame.Supplies);
-        var carried = new Queue<Supply>(items.Where(s => s.Kind == ItemKind.Part && !s.Available).Skip(frame.Repaired));
-        var players = frame.Players.ToArray();
-        for (var i = 0; i < players.Length; i++)
-        {
-            var player = players[i];
-            for (var n = 0; n < player.LegacyCargo && carried.TryDequeue(out var part); n++)
-                items[Array.IndexOf(items, part)] = part with { Carrier = n == 0 ? player.Id : 0, Available = n != 0, Position = player.Position };
-            players[i] = player with { LegacyCargo = 0 };
-        }
-        return frame with { Supplies = items, Players = players };
     }
 }

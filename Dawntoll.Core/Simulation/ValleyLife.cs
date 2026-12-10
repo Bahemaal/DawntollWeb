@@ -19,7 +19,6 @@ public sealed record SurveyDrone(GroundPoint Pad, GroundPoint Position, int Elev
 
 public sealed record ValleyLife(WildAnimal[] Animals, SurveyDrone Drone)
 {
-    private const int LegacyAnimalCount = 12;
     internal const int AnimalCount = 18;
     public const int DogLimit = 3;
     public const int DogHealth = 5;
@@ -81,20 +80,8 @@ public sealed record ValleyLife(WildAnimal[] Animals, SurveyDrone Drone)
         return new(animals, new(DronePad, DronePad));
     }
 
-    internal static ValleyLife Restore(ValleyMap map, WorldFrame frame)
-    {
-        if (frame.Life is { Animals.Length: AnimalCount } current) return current;
-        var fresh = Spawn(map, frame.Seed);
-        if (frame.Life is not { Animals.Length: LegacyAnimalCount } prior) return fresh;
-        var excess = prior.Animals.Where(a => a.Owner != 0 && a.Health > 0).GroupBy(a => a.Owner)
-            .SelectMany(pack => pack.Skip(DogLimit)).Select(a => a.Id).ToHashSet();
-        return fresh with { Animals = [..prior.Animals.Select(a => a.Owner == 0 || a.Health == 0 ? a :
-            excess.Contains(a.Id) ? a with { Owner = 0, Name = null, Health = HealthFor(a.Kind) } : a with { Health = DogHealth }),
-            ..fresh.Animals.Skip(LegacyAnimalCount)] };
-    }
-
-    internal static bool Valid(ValleyLife life, PlayerState[] players, int tick, bool legacy = false) =>
-        (life.Animals is { Length: AnimalCount } || legacy && life.Animals is { Length: LegacyAnimalCount }) &&
+    internal static bool Valid(ValleyLife life, PlayerState[] players, int tick) =>
+        life.Animals is { Length: AnimalCount } &&
         life.Animals.Select((animal, index) =>
             animal != null && animal.Id == index && Enum.IsDefined(animal.Kind) &&
             animal.Heading is >= 0 and < 360 && animal.Health >= 0 && animal.Health <= (animal.Owner == 0 ? HealthFor(animal.Kind) : DogHealth) &&
@@ -103,7 +90,7 @@ public sealed record ValleyLife(WildAnimal[] Animals, SurveyDrone Drone)
             (!animal.Harvested || animal.Health == 0 && animal.Owner == 0) && InBounds(animal.Home) && InBounds(animal.Position) &&
             (animal.Owner == 0 ? animal.Name == null : animal.Kind == AnimalKind.Wolf && players.Any(p => p.Id == animal.Owner) &&
                 (animal.Name == null || ValidDogName(animal.Name)))).All(valid => valid)
-        && (legacy || life.Animals.Where(a => a.Owner != 0 && a.Health > 0).GroupBy(a => a.Owner).All(pack => pack.Count() <= DogLimit))
+        && (life.Animals.Where(a => a.Owner != 0 && a.Health > 0).GroupBy(a => a.Owner).All(pack => pack.Count() <= DogLimit))
         && life.Drone is { Heading: >= 0 and < 360, Elevation: >= -1000 and <= FlightCeiling } drone &&
         InBounds(drone.Pad) && InBounds(drone.Position) &&
         (drone.Pilot == 0 ? drone.Position == drone.Pad : players.Any(p => p.Id == drone.Pilot && p.Health > 0));
