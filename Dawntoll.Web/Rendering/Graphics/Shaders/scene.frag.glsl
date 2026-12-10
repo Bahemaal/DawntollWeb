@@ -87,10 +87,11 @@ void main() {
     float skyFill=.5+.5*n.y;
     vec3 shade=mix(vec3(.34,.14,.12),vec3(.34,.16,.075),skyPhase.y);
     vec3 skyFillColor=mix(vec3(.60,.33,.40),vec3(.95,.60,.27),skyPhase.y);
-    vec3 nightFill=vec3(.036,.054,.096)+moonSpectrum*.16*skyPhase.w;
+    vec3 nightFill=vec3(.022,.032,.058)+moonSpectrum*.055*skyPhase.w;
     vec3 ambient=mix(nightFill*(.5+.5*skyFill),mix(shade,skyFillColor,skyFill),skyPhase.x);
     vec3 direct=directLight();
     vec3 diffuse=pow(max(albedo,vec3(.001)),vec3(1.8));
+    diffuse=mix(diffuse,vec3(dot(diffuse,vec3(.2126,.7152,.0722))),.42*(1.-skyPhase.x));
     float openSky=mix(1.,visible,max(skyPhase.z,skyPhase.w));
     float fill=mix(mix(.48,.36,skyPhase.y),mix(.66,.88,skyPhase.y),openSky);
     vec3 linear=diffuse*(ambient*fill+sun*direct);

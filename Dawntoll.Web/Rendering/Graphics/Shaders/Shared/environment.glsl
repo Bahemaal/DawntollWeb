@@ -4,13 +4,13 @@ uniform vec3 solarDirection;
 uniform vec3 lunarDirection;
 uniform vec4 skyPhase;
 
-const vec3 moonSpectrum=vec3(.84,.91,1.);
+const vec3 moonSpectrum=vec3(.24,.47,1.);
 
 vec3 sunSpectrum() {
     return mix(vec3(1.,.080,.032),vec3(1.,.56,.137),skyPhase.y);
 }
 vec3 directLight() {
-    return sunSpectrum()*mix(5.8,2.64,skyPhase.y)*skyPhase.z + moonSpectrum*1.65*skyPhase.w;
+    return sunSpectrum()*mix(5.8,2.64,skyPhase.y)*skyPhase.z + moonSpectrum*.74*skyPhase.w;
 }
 vec3 nightAir(vec3 ray) {
     float belt=exp(-8.*abs(ray.y-.025));
