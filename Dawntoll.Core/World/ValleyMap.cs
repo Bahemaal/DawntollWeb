@@ -5,6 +5,8 @@ public enum ShelterKind { Coach, Engine, Cottage, Depot, SignalBox }
 
 public readonly record struct Footprint(int Left, int Back, int Right, int Front)
 {
+    public int DistanceSquared(GroundPoint point) =>
+        point.DistanceSquared(new(Math.Clamp(point.X,Left,Right), Math.Clamp(point.Z,Back,Front)));
     public bool Overlaps(Footprint other) => Left < other.Right && Right > other.Left && Back < other.Front && Front > other.Back;
     public bool Contains(GroundPoint point, int margin = 0) =>
         point.X >= Left - margin && point.X <= Right + margin && point.Z >= Back - margin && point.Z <= Front + margin;
@@ -23,6 +25,8 @@ public sealed class Shelter(ShelterKind kind, GroundPoint center, int halfWidth,
     public ShelterShell Shell { get; } = new(seed ^ center.X ^ (center.Z << 8),new(center.X-halfWidth,center.Z-halfDepth,center.X+halfWidth,center.Z+halfDepth),MakeWalls(kind, center, halfWidth, halfDepth),kind is ShelterKind.Coach or ShelterKind.Engine);
     private Footprint[]? _rebuilt;
     public Footprint[] Walls => _rebuilt ?? Shell.Walls;
+    internal Footprint? FittedPanel => _rebuilt?[^1];
+    public bool HasLintel => Shell.Panels.Any(panel => panel.Crown > 0 && panel.Bounds.Contains(Door,76));
     internal void SetRepair(Footprint panel, bool fitted)
     {
         if (fitted && _rebuilt == null) _rebuilt = [..Shell.Walls,panel];
@@ -87,6 +91,7 @@ public sealed class ValleyMap
     public const int CurrentLayout = 1;
     public Landscape.DawnPass Sky { get; }
     public RailLine Track { get; }
+    internal Flight.DroneAirspace Airspace { get; }
     public WallRepair[] Repairs { get; }
 
     public Shelter FreightCar => Shelters[2];
@@ -174,6 +179,7 @@ public sealed class ValleyMap
             _heights[ix, iz] = River.Bed(x, z, Sky.Height(x * .01f, z * .01f, (float)height * .01f) * 100);
         }
         Forest = new(this,seed);
+        Airspace = new(this);
     }
 
     public int Corner(int x, int z) => _heights[x, z];
@@ -219,7 +225,14 @@ public sealed class ValleyMap
 
     public bool OpenGround(GroundPoint point, int margin) => River.BankDistance(point) > margin && !Shelters.Any(s => s.Bounds.Contains(point, margin));
 
-    private static readonly Footprint Boiler = new(-98, 225, 98, 580);
+    internal static readonly Footprint Boiler = new(-98, 225, 98, 580);
+
+    public bool AtLocomotive(GroundPoint point)
+    {
+        const int reach = 140;
+        return (Boiler.DistanceSquared(point) <= reach * reach || Shelters[0].Bounds.DistanceSquared(point) <= reach * reach)
+            && !Shelters[1].Bounds.Contains(point);
+    }
 
     public bool CanStand(GroundPoint point, int margin = 22)
     {

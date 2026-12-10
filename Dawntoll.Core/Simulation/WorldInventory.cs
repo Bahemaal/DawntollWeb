@@ -62,7 +62,7 @@ public static class WorldInventory
         if (held != null && IsMeleeWeapon(held.Kind) && walkers != null && MeleeTarget(map, player, held.Kind, walkers, animals).Walker != null)
             return new(InteractionKind.Attack, held);
 
-        if (held?.Kind == ItemKind.Part && repaired < RailwayGame.RepairCost && Reachable(map, player.Position, RailwayGame.Train, 200))
+        if (held?.Kind == ItemKind.Part && repaired < RailwayGame.RepairCost && map.AtLocomotive(player.Position))
             return new(InteractionKind.Repair, held);
 
         if (held?.Kind == ItemKind.Wrench)

@@ -1,6 +1,11 @@
 namespace Dawntoll.Core.World;
 
-public readonly record struct WallBay(Footprint Bounds,int Sill,int Crown,float Wear);
+public readonly record struct WallBay(Footprint Bounds,int Sill,int Crown,float Wear)
+{
+    public float CrownBase(int wallHeight) => wallHeight - Crown * .01f * (wallHeight - 193);
+    public Footprint Post => Bounds.Right-Bounds.Left > Bounds.Front-Bounds.Back
+        ? Bounds with { Right=Bounds.Left+10 } : Bounds with { Front=Bounds.Back+10 };
+}
 public readonly record struct RoofBay(Footprint Bounds,float Sag);
 
 public sealed class ShelterShell

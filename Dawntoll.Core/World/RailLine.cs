@@ -40,15 +40,7 @@ public sealed class RailLine(int seed, int layout = ValleyMap.CurrentLayout)
             var start = Center(z);
             var dx = Center(z + 100) - start;
             var length = Math.Sqrt(dx * dx + 10000);
-            if (layout != 0)
-        {
-            var distance = Math.Max(0, Math.Abs(z) - 2200);
-            var turn = (uint)seed % 307 * .031 + (z<0 ? 1.7 : 0);
-            var wavelength = 1300 + ((uint)seed >> 8) % 1200;
-            return (Math.Sin(distance/wavelength + turn)-Math.Sin(turn))*
-                SurfaceNoise.Fade((float)Math.Min(1,distance/1200))*(600+((uint)seed%650));
-        }
-        var along = ((p.X - start) * dx + (p.Z - z) * 100) / length;
+            var along = ((p.X - start) * dx + (p.Z - z) * 100) / length;
             var across = Math.Abs(((p.X - start) * 100 - (p.Z - z) * dx) / length);
             if (along < 0 || along > length || across > 144) continue;
             support = Math.Max(support, 4.7);
