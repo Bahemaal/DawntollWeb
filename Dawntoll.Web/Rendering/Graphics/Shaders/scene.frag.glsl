@@ -89,7 +89,8 @@ void main() {
         roughness=mix(max(.24,roughness),.91,stain);
     }
     float facing=max(dot(n,keyDirection),0.);
-    float visible=visibility(normalize(face));
+    vec3 receiverNormal=normalize(face);
+    float visible=visibility(receiverNormal);
     float sun=facing*visible;
     float skyFill=.5+.5*n.y;
     vec3 shade=mix(vec3(.34,.14,.12),vec3(.34,.16,.075),skyPhase.y);
@@ -116,7 +117,7 @@ void main() {
         sheen*=mix(1.65,.3,roughness);
     }
     linear+=sun*highlight*sheen*direct;
-    linear+=lamplight(n,diffuse,view,sheen);
+    linear+=lamplight(n,receiverNormal,diffuse,view,sheen);
     if(metalSurface(surface) && roughness>=0.) {
         vec3 reflection=reflect(-view,n);
         vec3 sky=skySource.z>.5 ? environmentColor(reflection,2.+roughness*7.) :
