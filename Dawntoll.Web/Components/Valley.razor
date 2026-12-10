@@ -86,15 +86,24 @@
         if (!firstRender) return;
         try
         {
-            _module = await Runtime.InvokeAsync<IJSObjectReference>("import", ValleyDevice.ModulePath);
+            var module = await Runtime.InvokeAsync<IJSObjectReference>("import", ValleyDevice.ModulePath);
+            if (_stop.IsCancellationRequested) { await module.DisposeAsync(); return; }
+            _module = module;
             var player = Lobby.Game?.State.Players.FirstOrDefault(p => p.Id == Lobby.LocalName.Id);
             if (player == null) return;
             _renderer = new(player.Id, player.Heading, Lobby.Game!.Map);
             _receiver = DotNetObjectReference.Create(this);
-            _view = await ValleyDevice.OpenAsync(_module,"createDevice",_canvas,_screen,_toggle,_receiver);
+            var view = await ValleyDevice.OpenAsync(_module,"createDevice",_canvas,_screen,_toggle,_receiver);
+            if (_stop.IsCancellationRequested)
+            {
+                view.InvokeVoid("dispose");
+                view.Dispose();
+                return;
+            }
+            _view = view;
             _loop = RunAsync(_stop.Token);
         }
-        catch (JSException error) { _error = error.Message; StateHasChanged(); }
+        catch (JSException error) { if (!_stop.IsCancellationRequested) { _error = error.Message; StateHasChanged(); } }
     }
 
     private async Task RunAsync(CancellationToken cancellation)

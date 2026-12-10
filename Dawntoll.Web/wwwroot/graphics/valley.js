@@ -9,29 +9,17 @@ import { frameBudget } from './spatial/frame-budget.js';
 import { touchControls } from './touch.js';
 import { materialDevice } from './materials/device.js';
 import { environmentDevice } from './materials/environment.js';
+import { linkPrograms } from './programs.js';
 
-function createPipeline(canvas, screen, preview, sound, vertexSource, fragmentSource, vertices, skyVertex, skyFragment, shadowVertex, shadowFragment, bodyVertices, bodyIndices, distantIndices, tileSource, starsSource) {
+async function createPipeline(canvas, screen, preview, sound, vertexSource, fragmentSource, vertices, skyVertex, skyFragment, shadowVertex, shadowFragment, bodyVertices, bodyIndices, distantIndices, tileSource, starsSource) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, preserveDrawingBuffer: preview });
   if (!gl) throw Error('Для сцены требуется WebGL 2.');
-  function compile(vertex, fragment) {
-    const linked = gl.createProgram();
-    for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
-      const shader = gl.createShader(type);
-      gl.shaderSource(shader, source);
-      gl.compileShader(shader);
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
-      gl.attachShader(linked, shader);
-      gl.deleteShader(shader);
-    }
-    gl.linkProgram(linked);
-    if (!gl.getProgramParameter(linked, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(linked));
-    return linked;
-  }
-  const program = compile(vertexSource, fragmentSource);
-  const skyProgram = compile(skyVertex, skyFragment);
-  const depthProgram = compile(shadowVertex, shadowFragment);
-  const proceduralTile=bakeTile(gl,compile,skyVertex,tileSource,[skyProgram,program],'proceduralTile',5,1024,1024);
-  const starField=bakeTile(gl,compile,skyVertex,starsSource,[skyProgram],'starField',6,2048,1024);
+  const [program,skyProgram,depthProgram,tileProgram,starsProgram]=await linkPrograms(gl,[
+    [vertexSource,fragmentSource],[skyVertex,skyFragment],[shadowVertex,shadowFragment],
+    [skyVertex,tileSource],[skyVertex,starsSource]
+  ]);
+  const proceduralTile=bakeTile(gl,tileProgram,[skyProgram,program],'proceduralTile',5,1024,1024);
+  const starField=bakeTile(gl,starsProgram,[skyProgram],'starField',6,2048,1024);
   const shadows = createShadowTarget(gl, preview || canvas.clientWidth < 600 ? 1024 : 2048);
   const nearShadows = createShadowTarget(gl, 1024);
   const lamps=lampShadows(gl,program,depthProgram,preview);
@@ -411,30 +399,47 @@ function controls(canvas, screen, toggle, receiver) {
   };
 }
 
-export function createDevice(canvas, screen, toggle, receiver, ...shaders) {
+export async function createDevice(canvas, screen, toggle, receiver, ...shaders) {
   const sound=valleyAudio(screen);
   try {
-    const gpu = createPipeline(canvas,screen,false,sound,...shaders);
+    const gpu = await createPipeline(canvas,screen,false,sound,...shaders);
     const input = controls(canvas,screen,toggle,receiver);
     return {...gpu, ambience:sound.ambience, playSounds:sound.playSounds, input:input.input,
       dispose() { sound.dispose(); input.dispose(); gpu.dispose(); }};
   } catch(error) { sound.dispose(); throw error; }
 }
 
-export function createFlyover(canvas, still, receiver, ...shaders) {
+export async function createFlyover(canvas, still, receiver, ...shaders) {
   canvas.hidden = false;
   still.hidden = true;
-  const gpu = createPipeline(canvas,null,true,null,...shaders);
-  let frame, last = -Infinity;
+  const gpu = await createPipeline(canvas,null,true,null,...shaders);
+  let frame = null, last = -Infinity, visible = false, frozen = false;
   const render = now => {
     frame = requestAnimationFrame(render);
-    if (now-last < 1000/24 || document.hidden) return;
+    if (now-last < 1000/24) return;
     last = now;
     receiver.invokeMethod('Fly',now);
   };
-  frame = requestAnimationFrame(render);
+  function updatePlayback() {
+    if (visible && !document.hidden && !frozen) {
+      if (frame === null) frame = requestAnimationFrame(render);
+    } else {
+      cancelAnimationFrame(frame);
+      frame = null;
+      last = -Infinity;
+    }
+  }
+  const observer = new IntersectionObserver(entries => {
+    visible = entries[entries.length-1].isIntersecting;
+    updatePlayback();
+  });
+  observer.observe(canvas);
+  document.addEventListener('visibilitychange',updatePlayback);
   return {...gpu, freeze() {
-    cancelAnimationFrame(frame);
+    frozen = true;
+    updatePlayback();
+    observer.disconnect();
+    document.removeEventListener('visibilitychange',updatePlayback);
     still.width=canvas.width; still.height=canvas.height;
     still.getContext('2d').drawImage(canvas,0,0);
     still.hidden=false; canvas.hidden=true;

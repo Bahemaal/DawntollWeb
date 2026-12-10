@@ -44,12 +44,12 @@
         try
         {
             _module ??= await Runtime.InvokeAsync<IJSObjectReference>("import",ValleyDevice.ModulePath);
-            if (_disposed) return;
+            if (_disposed) { await _module.DisposeAsync(); return; }
             _receiver ??= DotNetObjectReference.Create(this);
             _seed = Seed;
             _tour = new ValleyTour(Seed);
             _gpu = await ValleyDevice.OpenAsync(_module,"createFlyover",_canvas,_still,_receiver);
-            Fly(0);
+            if (!_disposed) Fly(0);
             if (Paused || _disposed) Freeze();
         }
         catch (JSException) { _unavailable = true; }
