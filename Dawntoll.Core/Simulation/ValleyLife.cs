@@ -25,6 +25,7 @@ public sealed record ValleyLife(WildAnimal[] Animals, SurveyDrone Drone)
     public const int DogLimit = 3;
     public const int DogHealth = 5;
     public const int DogNameLimit = 24;
+    public const int DroneStride = 110;
     internal const int MaxRations = AnimalCount * 6;
     private const int Reach = 195;
     private const int FlightCeiling = 6500;
@@ -140,7 +141,7 @@ public sealed record ValleyLife(WildAnimal[] Animals, SurveyDrone Drone)
     {
         var yaw = order.Heading * Math.PI / 180;
         var pitch = order.Pitch * Math.PI / 180;
-        var stride = 110 / Math.Max(100, Math.Sqrt(order.Forward * order.Forward + order.Side * order.Side));
+        var stride = DroneStride / Math.Max(100, Math.Sqrt(order.Forward * order.Forward + order.Side * order.Side));
         var forward = order.Forward * Math.Cos(pitch);
         var dx = (Math.Sin(yaw) * forward + Math.Cos(yaw) * order.Side) * stride;
         var dz = (Math.Cos(yaw) * forward - Math.Sin(yaw) * order.Side) * stride;

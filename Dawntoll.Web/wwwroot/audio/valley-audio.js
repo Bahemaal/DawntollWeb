@@ -43,7 +43,7 @@ function mixer(ctx) {
   const motorPan=panner(32);
   motorPan.connect(master);
   let motor=null;
-  function rotors(x,y,z,flying,pilot) {
+  function rotors(x,y,z,flying,pilot,travel,climb) {
     const time=ctx.currentTime;
     if (!flying) {
       if (!motor) return;
@@ -59,24 +59,34 @@ function mixer(ctx) {
     position(motorPan,pilot ? eyeX : x,pilot ? eyeY : y,pilot ? eyeZ : z);
     if (!motor) {
       const gain=ctx.createGain();
+      const filter=ctx.createBiquadFilter();
+      filter.type='lowpass';
+      filter.frequency.value=400;
+      filter.Q.value=.55;
       gain.gain.value=0;
-      gain.connect(motorPan);
-      const voices=[108,114].map((rate,i)=>{
+      filter.connect(gain).connect(motorPan);
+      const voices=['triangle','sawtooth'].map((shape,i)=>{
         const voice=ctx.createOscillator();
-        voice.type='triangle';
+        voice.type=shape;
         voice.frequency.value=35+i*2;
-        voice.frequency.setTargetAtTime(rate,time,.13);
-        voice.connect(gain);
+        voice.connect(filter);
         voice.onended=()=>{
           voice.disconnect();
-          if (i===1) gain.disconnect();
+          if (i===1) { filter.disconnect(); gain.disconnect(); }
         };
         voice.start();
         return voice;
       });
-      motor={gain,voices};
+      motor={gain,filter,voices};
     }
-    motor.gain.gain.setTargetAtTime(pilot ? .0475 : .095,time,.11);
+    const rise=Math.max(0,climb), sink=Math.max(0,-climb);
+    const pitch=108+42*rise+21*travel-17*sink;
+    const spread=6+9*travel+4*sink;
+    motor.voices[0].frequency.setTargetAtTime(pitch,time,.13);
+    motor.voices[1].frequency.setTargetAtTime(pitch+spread,time,.13);
+    motor.filter.frequency.setTargetAtTime(475+810*rise+490*travel+120*sink,time,.15);
+    const gain=.095*(1+.28*rise+.16*travel-.12*sink);
+    motor.gain.gain.setTargetAtTime(pilot ? gain*.5 : gain,time,.11);
   }
 
   function play(kind,x,y,z,level,seed,radius=actionRadius) {
@@ -108,8 +118,8 @@ function mixer(ctx) {
         ear.upX.value=-dx*sp; ear.upY.value=cp; ear.upZ.value=dz*sp;
       } else ear.setOrientation(dx*cp,sp,-dz*cp,-dx*sp,cp,dz*sp);
     },
-    ambience(x,z,inside,departed,tick,seed,droneX,droneY,droneZ,flying,pilot) {
-      rotors(droneX,droneY,droneZ,flying,pilot);
+    ambience(x,z,inside,departed,tick,seed,droneX,droneY,droneZ,flying,pilot,travel,climb) {
+      rotors(droneX,droneY,droneZ,flying,pilot,travel,climb);
       const time=ctx.currentTime;
       const distance=Math.hypot(x-eyeX,.18-eyeY,z-eyeZ);
       const near=Math.max(0,1-distance/ambienceRadius);
