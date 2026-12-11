@@ -214,11 +214,13 @@ footer p { letter-spacing: 0; font-size: .75rem; margin: 0; }
 
 .game-screen { position: relative; }
 .game-screen:fullscreen { inline-size: 100%; block-size: 100%; background: var(--surface); }
-#game-viewport:empty { display: contents; }
-#game-viewport:fullscreen { background: var(--surface); }
-#game-viewport:fullscreen .game-screen { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
-#game-viewport:fullscreen .game-screen canvas { block-size: 100%; }
-#game-viewport:fullscreen :is(.screen-toggle,material-switch) { display:none; }
+#game-viewport:has(.game-opening) { display:none; }
+#game-viewport.immersive, #game-viewport:fullscreen { position:fixed; z-index:20; inset:0; display:block; background:var(--surface); }
+#game-viewport.immersive:has(.game-opening) { display:grid; place-items:center; }
+#game-viewport:is(.immersive,:fullscreen) .game-screen { position:absolute; inset:0; inline-size:100%; block-size:100%; }
+#game-viewport:is(.immersive,:fullscreen) .game-screen canvas { block-size:100%; }
+#game-viewport:is(.immersive,:fullscreen) :is(.screen-toggle,material-switch) { display:none; }
+#game-viewport.immersive:not(:fullscreen) [data-touch] .screen-toggle { display:inline-flex; }
 .victory table { border-collapse:collapse; min-inline-size:min(18rem,75vw); }
 .victory :is(th,td) { text-align:start; padding:.25em .6em; }
 .victory :is(th,td):last-child { text-align:end; font-variant-numeric:tabular-nums; }

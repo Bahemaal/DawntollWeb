@@ -9,6 +9,7 @@
 
     <div id="game-viewport">
         @if (Session.Started) { <Valley Lobby="Session" Gamepad="LocalGamepad" Leave="LeaveAsync" /> }
+        else { <div class="game-opening"><RailLoading Text="Готовим рейс" /></div> }
     </div>
     @if (Session.Solo)
     {
