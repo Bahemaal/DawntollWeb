@@ -90,7 +90,8 @@ public sealed partial class CrewLobby
     }
 
     private static bool ValidCheckpoint(WorldFrame frame) =>
-        frame.Layout is >= 0 and <= ValleyMap.CurrentLayout && frame.Tick >= 0 && frame.Repaired is >= 0 and <= RailwayGame.RepairCost
+        frame.Layout is >= 0 and <= ValleyMap.CurrentLayout && frame.Tick >= 0 && frame.Voyage.Leg is >= 0 and < Simulation.Voyages.Voyage.MaximumLevel
+        && frame.Repaired >= 0 && frame.Repaired <= frame.Voyage.RequiredParts
         && (frame.Bodies!=null && frame.Bodies.Select((body,i)=>RailwayGame.ValidBody(body) && body.Id==i && body.Born<=frame.Tick).All(valid=>valid))
         && frame.Players is { Length: >= 1 and <= 6 } && frame.Players.All(p => p != null && Callsign.IsValid(p.Id) &&
             (p.DressingReadyTick == 0 || p.Health is > 0 and < 3 && p.DressingReadyTick > frame.Tick &&

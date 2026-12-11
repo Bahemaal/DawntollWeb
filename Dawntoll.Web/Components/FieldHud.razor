@@ -4,7 +4,7 @@
         <div class="health-meter" role="meter" aria-label="Здоровье" aria-valuemin="0" aria-valuemax="3" aria-valuenow="@Player.Health" title="Здоровье @Player.Health/3">
             @for (var i = 0; i < 3; i++) { <i class="@(i < Player.Health ? "filled" : "")"></i> }
         </div>
-        <span>Ремонт <b>@Frame.Repaired/@RailwayGame.RepairCost</b></span>
+        <span>Ремонт <b>@Frame.Repaired/@Frame.Voyage.RequiredParts</b></span>
         <span>В вагоне <b>@Frame.Supplies.Count(s => s.Stowed)</b></span>
     </div>
     <div class="item-slot" role="img" aria-label="@(Held == null ? "Пустая рука" : Name(Held))"><HeldIcon Item="Held" /></div>

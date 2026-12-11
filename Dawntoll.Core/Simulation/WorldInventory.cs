@@ -105,13 +105,13 @@ public static class WorldInventory
     }
 
     public static Interaction Nearby(ValleyMap map, PlayerState player, Supply[] items, int repaired,
-        PlayerState[]? players = null, Walker[]? walkers = null, WildAnimal[]? animals = null, DefenseState? defense = null)
+        PlayerState[]? players = null, Walker[]? walkers = null, WildAnimal[]? animals = null, DefenseState? defense = null, int requiredParts = RailwayGame.RepairCost)
     {
         var held = Held(items, player.Id);
         if (held != null && IsMeleeWeapon(held.Kind) && walkers != null && MeleeTarget(map, player, held.Kind, walkers, animals).Walker != null)
             return new(InteractionKind.Attack, held);
 
-        if (held?.Kind == ItemKind.Part && repaired < RailwayGame.RepairCost && map.AtLocomotive(player.Position))
+        if (held?.Kind == ItemKind.Part && repaired < requiredParts && map.AtLocomotive(player.Position))
             return new(InteractionKind.Repair, held);
 
         var building = DefenseRules.Nearby(map, defense, player, held, players, walkers, animals);
@@ -227,9 +227,9 @@ public static class WorldInventory
     }
 
     public static bool ApplyHeld(ValleyMap map, PlayerState player, Supply[] items, ref int repaired, int tick,
-        PlayerState[]? players, Walker[]? walkers, WildAnimal[]? animals, ref DefenseState? defense)
+        PlayerState[]? players, Walker[]? walkers, WildAnimal[]? animals, ref DefenseState? defense, int requiredParts = RailwayGame.RepairCost)
     {
-        var action = Nearby(map,player,items,repaired,players,walkers,animals,defense);
+        var action = Nearby(map,player,items,repaired,players,walkers,animals,defense,requiredParts);
         if (DefenseRules.Apply(map, player, items, action, ref defense, tick)) return true;
         if (action is { Kind: InteractionKind.Wash, Item: {} dirty })
         {

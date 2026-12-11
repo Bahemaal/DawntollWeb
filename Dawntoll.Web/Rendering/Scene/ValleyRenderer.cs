@@ -142,8 +142,10 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
                 foreach (var dog in frame.Life?.Animals.Where(animal => animal.Owner != 0 && animal.Health > 0) ?? [])
                 {
                     var previous = interval.Start.Life?.Animals[dog.Id] ?? dog;
-                    var from = Position(previous.Position) + Vector3.UnitY * .91f;
-                    var travel = Position(dog.Position) - Position(previous.Position);
+                    var before = frame.Voyage.Cinematic ? _film.Companion(frame, dog, interval.Start.Tick, FilmShot) : Position(previous.Position);
+                    var after = frame.Voyage.Cinematic ? _film.Companion(frame, dog, frame.Tick, FilmShot) : Position(dog.Position);
+                    var from = before + Vector3.UnitY * .91f;
+                    var travel = after - before;
                     anchors.AddRange([-1-dog.Id, from.X, from.Y, from.Z, travel.X, travel.Y, travel.Z]);
                 }
                 gpu.InvokeVoid("markers", (object)anchors.ToArray());

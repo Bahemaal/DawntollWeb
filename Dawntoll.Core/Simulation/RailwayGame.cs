@@ -121,7 +121,7 @@ public sealed class RailwayGame
                 voyage = voyage with { Phase = VoyagePhase.Travel, Since = tick };
             else if (voyage.Phase == VoyagePhase.Travel && tick - voyage.Since >= Voyage.TravelTicks)
                 voyage = voyage with { Phase = VoyagePhase.Victory, Since = tick };
-            else if (voyage.Phase == VoyagePhase.Victory && tick - voyage.Since >= Voyage.VictoryTicks)
+            else if (voyage.Phase == VoyagePhase.Victory && !voyage.FinalLevel && tick - voyage.Since >= Voyage.VictoryTicks)
             {
                 voyage = new(voyage.Leg + 1, tick, VoyagePhase.Repair, tick);
                 Arrive(voyage);
@@ -176,7 +176,10 @@ public sealed class RailwayGame
         Map = next.Map;
         _nextStation=null;
         _pursuit=new();
-        State = next.State with { Tick = voyage.Arrival, Voyage = voyage };
+        State = next.State with {
+            Tick = voyage.Arrival, Voyage = voyage,
+            Life = CompanionJourney.Arrive(Map, State.Life!, next.State.Life!)
+        };
         _orders.Clear();
         _dogNames.Clear();
     }
@@ -299,7 +302,7 @@ public sealed class RailwayGame
                     WorldInventory.Handle(Map, player, supplies, order.Drop);
             }
             else if (order.Attack && player.SwingItem == null && player.DressingReadyTick == 0 &&
-                !WorldInventory.ApplyHeld(Map, player, supplies, ref repaired, tick, players, walkers, animals, ref defense))
+                !WorldInventory.ApplyHeld(Map, player, supplies, ref repaired, tick, players, walkers, animals, ref defense, previous.Voyage.RequiredParts))
             {
                 if (WorldInventory.Held(supplies, player.Id) is { Kind: ItemKind.Dressing } && player.Health < 3)
                     player = player with { DressingReadyTick = tick + DressingTicks };
@@ -349,7 +352,7 @@ public sealed class RailwayGame
                 continue;
             }
             var target = players.Where(p=>p.Health>0).MinBy(p => p.Position.DistanceSquared(walker.Position));
-            var alarm = repaired >= RepairCost;
+            var alarm = repaired >= previous.Voyage.RequiredParts;
             var decoy = walker.Roof==null ? decoys.Where(s => s.Position.DistanceSquared(walker.Position) <= WorldInventory.ScrapNoiseRadius * WorldInventory.ScrapNoiseRadius)
                 .MinBy(s => s.Position.DistanceSquared(walker.Position)) : null;
             if (decoy==null && target is { Roof: null, Lift: < 95 } && walker.Roof == null && tick-target.LastHitTick >= HitProtectionTicks &&

@@ -447,7 +447,7 @@ Check("crew appearance follows the nominative callsign across worlds", () =>
     {
         var sign = Callsign.Get(id);
         var seed = Dawntoll.Core.World.Actors.ActorAppearance.Seed(id,-7281);
-        Assert(seed == new Callsign(id+100,sign.Name,"").AppearanceSeed && seeds.Add(seed));
+        Assert(seed == new Callsign(id+100,sign.Name,"","").AppearanceSeed && seeds.Add(seed));
         Assert(seed == Dawntoll.Core.World.Actors.ActorAppearance.Seed(id,471029));
         Assert(Dawntoll.Core.World.Actors.ActorAppearance.Height(id,0) == Dawntoll.Core.World.Actors.ActorAppearance.Height(id,173));
     }
@@ -1419,6 +1419,8 @@ Check("a voyage enforces dawn, crew survival and a synchronized overnight arriva
     Assert(guest.State.Seed == host.State.Seed && guest.State.Voyage == host.State.Voyage &&
         guest.State.Supplies.SequenceEqual(host.State.Supplies));
 });
+
+Check("seven levels scale repair deadlines and preserve travelling companions", VoyageProgressionChecks.Run);
 
 Check("roof ladder, cannon, and awning replicate", RoofDefenseChecks.Run);
 Check("building salvage, staging, fastening, and reinforcement persist", BuildingDefenseChecks.Run);

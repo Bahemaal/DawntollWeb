@@ -19,9 +19,16 @@ public sealed partial class ValleyRenderer
             if (animal.Harvested) continue;
             var old = interval.Start.Life?.Animals[animal.Id] ?? animal;
             var root = Vector3.Lerp(Position(old.Position), Position(animal.Position), interval.Blend);
+            var following = animal.Owner != 0 && animal.Health > 0 && interval.End.Voyage.Cinematic;
+            if (following) root = _film.Companion(interval.End, animal, interval.Tick, FilmShot);
             var far = Vector3.DistanceSquared(root, eye) > 30 * 30;
             var output = far ? _distantFigures : _instances;
             var yaw = (old.Heading + MathF.IEEERemainder(animal.Heading - old.Heading, 360) * interval.Blend) * MathF.PI / 180;
+            if (following)
+            {
+                var forward = _film.Companion(interval.End, animal, interval.Tick + .5f, FilmShot) - root;
+                yaw = forward.LengthSquared() > .0001f ? MathF.Atan2(forward.X, forward.Z) : 0;
+            }
             var hare = animal.Kind == AnimalKind.Hare;
             var bear = animal.Kind == AnimalKind.Bear;
             var deer = animal.Kind == AnimalKind.Deer;
@@ -43,7 +50,8 @@ public sealed partial class ValleyRenderer
             var distance = Vector2.Distance(new(root.X,root.Z), new(gait.Previous.X,gait.Previous.Z));
             gait.Previous = root;
             gait.Phase = (gait.Phase + (alive ? Math.Min(distance, 1) / (hare ? .85f : bear ? 2.6f : 1.95f) : 0)) % 1;
-            gait.Weight = float.Lerp(gait.Weight, alive && animal.Speed > 0 ? Math.Min(1, animal.Speed / 32f) : 0, 1 - MathF.Exp(-dt * 10));
+            var speed = following ? distance / Math.Max(.001f, dt) * 10 : animal.Speed;
+            gait.Weight = float.Lerp(gait.Weight, alive && speed > 0 ? Math.Min(1, speed / 32f) : 0, 1 - MathF.Exp(-dt * 10));
             var cycle = gait.Phase * MathF.Tau;
             var weight = gait.Weight;
             var breath = alive ? MathF.Sin(interval.Tick * .23f + animal.Id) : 0;

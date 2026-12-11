@@ -19,7 +19,7 @@
     var cooling = game != null && cannon is { LastShot: > 0 } &&
         game.State.Tick + 1 - cannon.LastShot < RoofDefense.FireInterval;
     var nearby = game != null && local is { Roof: null } && active
-        ? WorldInventory.Nearby(game.Map,local,game.State.Supplies,game.State.Repaired,game.State.Players,game.State.Walkers,game.State.Life?.Animals,game.State.Defense) : default;
+        ? WorldInventory.Nearby(game.Map,local,game.State.Supplies,game.State.Repaired,game.State.Players,game.State.Walkers,game.State.Life?.Animals,game.State.Defense,game.State.Voyage.RequiredParts) : default;
     var drone = game?.State.Life?.Drone;
     if (active && !traversing && cannon == null && held?.Kind == ItemKind.Dressing &&
         local is { Health: < 3, DressingReadyTick: 0 } && nearby.Kind == InteractionKind.None)
@@ -143,7 +143,7 @@
     private bool _hasFrame;
     private readonly Dictionary<int, string> _dogNames = [];
 
-    private static string DogName(WildAnimal dog) => dog.Name ?? $"Собака {dog.Id + 1}";
+    private static string DogName(WildAnimal dog) => CompanionJourney.Label(dog);
 
     private async Task NameDogAsync(int id)
     {
@@ -195,7 +195,8 @@
         if (_landscape!=null)
         {
             if (_landscapeFrame?.Tick!=frame.Tick)
-                _landscapeFrame=_landscape.State with { Tick=frame.Tick, Players=frame.Players, Voyage=frame.Voyage, Departed=true };
+                _landscapeFrame=_landscape.State with { Tick=frame.Tick, Players=frame.Players, Voyage=frame.Voyage, Departed=true,
+                    Life=CompanionJourney.Cast(frame.Life!,_landscape.State.Life!) };
             frame=_landscapeFrame;
         }
         _renderer!.Render(_view,frame,time,mouseX,mouseY,stickX,stickY);

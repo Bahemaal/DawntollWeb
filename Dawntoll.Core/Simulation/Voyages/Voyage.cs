@@ -8,6 +8,8 @@ public enum Loss { None, Dawn, Crew, Casualty }
 
 public readonly record struct Voyage(int Leg, int Arrival, VoyagePhase Phase, int Since, Loss Loss = Loss.None, int Casualty = 0)
 {
+    public const int MaximumLevel = WorldInventory.PartCount - RailwayGame.RepairCost + 1;
+    public const int ExtraRepairTicks = 50;
     public const int BoardingTicks = 48;
     public const int ShotTicks = 76;
     public const int DayShot = 3;
@@ -22,11 +24,14 @@ public readonly record struct Voyage(int Leg, int Arrival, VoyagePhase Phase, in
         ? Math.Clamp((int)(elapsed/ShotTicks),0,DayShot-1)
         : elapsed < ShotStart(ArrivalShot) ? DayShot : ArrivalShot;
     [JsonIgnore] public int Level => Leg + 1;
+    [JsonIgnore] public int RequiredParts => RailwayGame.RepairCost + Leg;
+    [JsonIgnore] public bool FinalLevel => Level == MaximumLevel;
+    [JsonIgnore] public bool Completed => FinalLevel && Phase == VoyagePhase.Victory;
     [JsonIgnore] public int HoldTicks => Level * 600;
     [JsonIgnore] public bool Cinematic => Phase is VoyagePhase.Boarding or VoyagePhase.Travel or VoyagePhase.Victory;
     [JsonIgnore] public bool Interactive => Phase is VoyagePhase.Repair or VoyagePhase.Hold;
 
-    public int SunriseAt(int layout) => Arrival + RailwayGame.SunriseTick;
+    public int SunriseAt(int layout) => Arrival + RailwayGame.SunriseTick + Leg * ExtraRepairTicks;
 
     public int DepartureAt(int layout) => Since + HoldTicks;
 
@@ -51,7 +56,7 @@ public readonly record struct Voyage(int Leg, int Arrival, VoyagePhase Phase, in
         }
         if (frame.Players.All(p => p.Health == 0))
             return this with { Phase = VoyagePhase.Lost, Since = tick, Loss = Loss.Crew };
-        if (frame.Repaired >= RailwayGame.RepairCost)
+        if (frame.Repaired >= RequiredParts)
         {
             var casualty = frame.Players.FirstOrDefault(p => p.Health == 0 && p.LastHitTick == tick);
             return casualty == null ? this with { Phase = VoyagePhase.Hold, Since = tick }
