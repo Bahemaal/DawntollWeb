@@ -97,6 +97,7 @@ public sealed partial class CrewLobby
             && (s.Id is >= WorldInventory.FirstCandle and < WorldInventory.FirstMeat)==(s.Kind==ItemKind.Candle)
             && (s.Id is >= WorldInventory.FirstMeat and < WorldInventory.FirstScrap)==(s.Kind==ItemKind.Meat)
             && (s.Id>=WorldInventory.FirstScrap)==(s.Kind==ItemKind.Scrap)
+            && (s.NoiseTick == 0 || s.Kind == ItemKind.Scrap && s.NoiseTick > 0 && s.NoiseTick <= frame.Tick && s.Available && !s.Stowed && s.Flight == null)
             && (s.Kind==ItemKind.Meat ? s.Quantity is >= 0 and <= ValleyLife.MaxRations &&
                 (s.Quantity > 0 ? s.Available || s.Carrier != 0 : !s.Available && s.Carrier == 0 && s.Flight == null) : s.Quantity==0)
             && s.Dirt is >= 0 and <= WorldInventory.MaxDirt && (s.Dirt == 0 || s.Kind is ItemKind.Wrench or ItemKind.Bat or ItemKind.WireBat)

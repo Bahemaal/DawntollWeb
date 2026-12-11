@@ -16,6 +16,8 @@ public static class WorldInventory
     public const int FirstMeat = FirstCandle + 10;
     public const int FirstScrap = FirstMeat + ValleyLife.AnimalCount;
     public const int ItemCount = FirstScrap + 3;
+    internal const int ScrapNoiseTicks = 60;
+    internal const int ScrapNoiseRadius = 1600;
 
     private static IEnumerable<Supply> MeatSlots() => Enumerable.Range(FirstMeat, ValleyLife.AnimalCount)
         .Select(id => new Supply(id, default, false, ItemKind.Meat));
@@ -170,7 +172,7 @@ public static class WorldInventory
             items[Array.IndexOf(items,held)] = held with { Position=player.Position, Available=true, Carrier=0, Flight=flight };
         }
         else if (!dropOnly && Nearby(map,player,items,0).Item is { } taken)
-            items[Array.IndexOf(items,taken)] = taken with { Available=false, Carrier=player.Id, Stowed=false };
+            items[Array.IndexOf(items,taken)] = taken with { Available=false, Carrier=player.Id, Stowed=false, NoiseTick=0 };
     }
 
     public static bool ApplyHeld(ValleyMap map, PlayerState player, Supply[] items, ref int repaired, int tick=1,
@@ -196,7 +198,7 @@ public static class WorldInventory
         return true;
     }
 
-    public static void Advance(ValleyMap map, Supply[] items)
+    public static void Advance(ValleyMap map, Supply[] items, int tick = 0)
     {
         for (var i = 0; i < items.Length; i++)
         {
@@ -213,7 +215,8 @@ public static class WorldInventory
             }
             var landing = map.ItemSupportHeight(next);
             var flight = elevation <= landing ? null : new ItemFlight(elevation,next.X-item.Position.X,next.Z-item.Position.Z,rise);
-            items[i] = item with { Position=next, Flight=flight };
+            items[i] = item with { Position=next, Flight=flight,
+                NoiseTick=flight == null && item.Kind == ItemKind.Scrap ? tick : 0 };
         }
     }
 
