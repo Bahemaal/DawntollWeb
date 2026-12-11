@@ -69,10 +69,12 @@ public sealed class RailwayGame
     public RailwayGame(WorldFrame frame)
     {
         Map = new(frame.Seed,frame.Layout);
+        var supplies = frame.Supplies.Length == WorldInventory.FirstScrap
+            ? [..frame.Supplies, ..WorldInventory.ScrapStock(Map)] : frame.Supplies;
         State = frame with {
             Players = frame.Players.Select(p => p with { Position = Map.ClearTrunk(p.Position) }).ToArray(),
             Walkers = frame.Walkers.Select(w => w with { Position = Map.ClearTrunk(w.Position) }).ToArray(),
-            Supplies = frame.Supplies.Select(s => s.Available && !s.Stowed ? s with { Position = Map.ClearTrunk(s.Position) } : s).ToArray()
+            Supplies = supplies.Select(s => s.Available && !s.Stowed ? s with { Position = Map.ClearTrunk(s.Position) } : s).ToArray()
         };
         SyncRepairs(State.Supplies);
     }

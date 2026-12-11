@@ -21,6 +21,11 @@ public sealed partial class ValleyRenderer
         }
         switch (kind)
         {
+            case ItemKind.Scrap:
+                Piece(0,.058f,0,.148f,.027f,.069f,Iron,-.28f);
+                Piece(.044f,.100f,-.027f,.106f,.019f,.035f,steel,-.28f);
+                Piece(-.104f,.053f,.037f,.041f,.029f,.055f,Iron,.55f);
+                break;
             case ItemKind.Meat:
                 var flesh = new Vector3(.66f,.22f,.16f);
                 var fat = new Vector3(.90f,.64f,.48f);

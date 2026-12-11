@@ -2,7 +2,7 @@ using Dawntoll.Core.World;
 using System.Numerics;
 namespace Dawntoll.Core.Simulation;
 
-public enum ItemKind { Part, Wrench, WireBat, WallSection, Candle, Meat, Bat }
+public enum ItemKind { Part, Wrench, WireBat, WallSection, Candle, Meat, Bat, Scrap }
 public enum InteractionKind { None, Take, Repair, Store, Retrieve, Rebuild, Wash, Attack }
 
 public readonly record struct Interaction(InteractionKind Kind, Supply? Item = null);
@@ -14,10 +14,18 @@ public static class WorldInventory
     public const int RackItemCount = PartCount + 2;
     public const int FirstCandle = RackItemCount + 10;
     public const int FirstMeat = FirstCandle + 10;
-    public const int ItemCount = FirstMeat + ValleyLife.AnimalCount;
+    public const int FirstScrap = FirstMeat + ValleyLife.AnimalCount;
+    public const int ItemCount = FirstScrap + 3;
 
-    private static IEnumerable<Supply> MeatSlots() => Enumerable.Range(FirstMeat, ItemCount - FirstMeat)
+    private static IEnumerable<Supply> MeatSlots() => Enumerable.Range(FirstMeat, ValleyLife.AnimalCount)
         .Select(id => new Supply(id, default, false, ItemKind.Meat));
+
+    internal static IEnumerable<Supply> ScrapStock(ValleyMap map)
+    {
+        var depot = map.Shelters.First(s => s.Kind == ShelterKind.Depot);
+        GroundPoint[] spots = [depot.Center.Offset(-110, 45), depot.Center.Offset(110, 45), new(420, 825)];
+        return spots.Select((spot, index) => new Supply(FirstScrap + index, map.ClearTrunk(spot), true, ItemKind.Scrap));
+    }
 
     internal static void CollectMeat(Supply[] items, PlayerState player, WildAnimal animal)
     {
@@ -37,7 +45,7 @@ public static class WorldInventory
         var depot = map.Shelters.First(s => s.Kind == ShelterKind.Depot);
         return [..parts, new(10, new(260, 730), true, ItemKind.Wrench),
             new(11, depot.Center, true, ItemKind.Bat),
-            ..map.Repairs.Select(r=>new Supply(r.Id,r.Fallen,true,ItemKind.WallSection)), ..Candles(map), ..MeatSlots()];
+            ..map.Repairs.Select(r=>new Supply(r.Id,r.Fallen,true,ItemKind.WallSection)), ..Candles(map), ..MeatSlots(), ..ScrapStock(map)];
     }
 
     public static Supply? Held(Supply[] items, int player) =>
