@@ -23,7 +23,7 @@ async function createPipeline(canvas, screen, preview, sound, vertexSource, frag
   const shadows = createShadowTarget(gl, preview || canvas.clientWidth < 600 ? 1024 : 2048);
   const nearShadows = createShadowTarget(gl, 1024);
   const lamps=lampShadows(gl,program,depthProgram,preview);
-  const budget = frameBudget(gl, preview);
+  const budget = preview ? null : frameBudget(gl);
   gl.useProgram(program);
   const materials = materialDevice(gl, program, depthProgram, preview);
   const environment = environmentDevice(gl, program, skyProgram, preview);
@@ -235,8 +235,10 @@ async function createPipeline(canvas, screen, preview, sound, vertexSource, frag
         screen.style.setProperty('--map-turn', turn + 'rad');
         previousTurn = turn;
       }
-      const ratio=Math.min(devicePixelRatio,preview ? 1 : 2)*budget.begin();
-      const width=Math.max(1,Math.round(canvas.clientWidth*ratio)),height=Math.max(1,Math.round(canvas.clientHeight*ratio));
+      const ratio=Math.min(devicePixelRatio, preview ? 1 : 2);
+      const nativeHeight=Math.max(1,Math.round(canvas.clientHeight*ratio));
+      const height=budget?.begin(nativeHeight,performance.now()) ?? nativeHeight;
+      const width=Math.max(1,Math.round(canvas.clientWidth*ratio*height/nativeHeight));
       writeHandPose(handPose,x,y,z,dx,dz,cp,sp,width/height,swing);
       if(canvas.width!==width || canvas.height!==height) {canvas.width=width;canvas.height=height;}
       for (let i=0; i<anchors.length; i+=7) {
@@ -318,7 +320,7 @@ async function createPipeline(canvas, screen, preview, sound, vertexSource, frag
         instances(heldItem);
         instances(heldCandle);
       }
-      budget.end();
+      budget?.end();
     },
     dispose() {
       if(staged) releaseLandscape(staged.layers,staged.elements);
@@ -327,7 +329,7 @@ async function createPipeline(canvas, screen, preview, sound, vertexSource, frag
         gl.deleteBuffer(layer.data);
       }
       gl.deleteBuffer(buffer);
-      budget.dispose();
+      budget?.dispose();
       gl.deleteTexture(proceduralTile);
       gl.deleteTexture(starField);
       gl.deleteBuffer(distantElements);
