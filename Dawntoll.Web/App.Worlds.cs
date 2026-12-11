@@ -1,3 +1,4 @@
+using Dawntoll.Core.Simulation.Game;
 using Dawntoll.Core.Multiplayer;
 using Dawntoll.Core.Networking;
 using Dawntoll.Core.Simulation;
@@ -7,7 +8,7 @@ namespace Dawntoll.Web;
 
 public sealed record WorldEntry(string Key, Guid Crew, int Name, bool Host, bool Solo, DateTimeOffset StartedAt, int Tick, int[] Players, string? Version = null, int Format = 0, bool Lost = false)
 {
-    public bool CanResume => !Lost && Version == SignalCodec.Version && Format == CrewCheckpoint.CurrentFormat;
+    public bool CanResume => !Lost && CrewCheckpoint.Supports(Version, Format);
 
     public static WorldEntry From(CrewCheckpoint data, WorldFrame frame, DateTimeOffset startedAt)
     {

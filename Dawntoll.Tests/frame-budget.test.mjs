@@ -48,15 +48,19 @@ test('resizing to a short viewport never upscales it', () => {
 });
 
 test('GPU cost can trigger a drop and disjoint results are ignored', () => {
-  let disjoint = true;
+  let disjoint = true, gpuNs = 60e6;
   const gl = {
     getExtension: () => ({}), getQuery: () => null, createQuery: () => ({}),
     beginQuery() {}, endQuery() {}, deleteQuery() {}, QUERY_RESULT_AVAILABLE: 1,
-    getQueryParameter: (_, parameter) => parameter === 1 ? true : 60e6,
+    getQueryParameter: (_, parameter) => parameter === 1 ? true : gpuNs,
     getParameter: () => disjoint
   };
   const run = display(720, gl);
   assert.equal(run(16, 64).at(-1), 720);
   disjoint = false;
+  gpuNs = 20e6;
+  // A missed 60 Hz GPU budget may use fine scale steps while still meeting 30 FPS.
+  assert.equal(run(16, 160).at(-1), 504);
+  gpuNs = 60e6;
   assert.equal(run(16, 160).at(-1), 360);
 });

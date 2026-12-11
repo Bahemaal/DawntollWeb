@@ -17,14 +17,14 @@ internal static class ShaderSources
     private static string Read(string path)
     {
         var type = typeof(ShaderSources);
-        var resource = $"{type.Namespace}.Shaders.{path.Replace('/','.')}";
+        var resource = $"{type.Namespace}.Shaders.{path.Replace('/', '.')}";
         using var stream = type.Assembly.GetManifestResourceStream(resource)
             ?? throw new InvalidOperationException($"Отсутствует ресурс шейдера {path}.");
         using var reader = new StreamReader(stream);
         var source = new System.Text.StringBuilder();
         while (reader.ReadLine() is { } line)
         {
-            if (line.StartsWith("#include \"",StringComparison.Ordinal) && line.EndsWith('"'))
+            if (line.StartsWith("#include \"", StringComparison.Ordinal) && line.EndsWith('"'))
             {
                 var include = line[10..^1];
                 line = include == "surface-ids" ? SurfaceIds : Read(include);

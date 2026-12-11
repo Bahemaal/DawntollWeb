@@ -1,8 +1,9 @@
+using Dawntoll.Core.Simulation.Game;
 using Dawntoll.Core.World;
 
 namespace Dawntoll.Core.Simulation;
 
-internal static class AnimalBehavior
+internal static partial class AnimalBehavior
 {
     private const int DogLeash = 3600;
     internal const int RecoveryInterval = 25;
@@ -13,18 +14,18 @@ internal static class AnimalBehavior
     {
         foreach (var animal in animals)
         {
-            if (animal.Health == 0) continue;
+            if (animal.Health == 0) { animals[animal.Id] = animal with { Watering = null }; continue; }
             if (animal.Owner != 0)
             {
                 if (animal.Health < ValleyLife.DogHealth)
                 {
-                    animals[animal.Id] = Recover(map, animal, walkers);
+                    animals[animal.Id] = Recover(map, animal with { Watering = null }, walkers);
                     continue;
                 }
                 var owner = Array.Find(players, p => p.Id == animal.Owner && p.Health > 0);
-                if (owner == null) continue;
+                if (owner == null) { animals[animal.Id] = animal with { Watering = null, Speed = 0 }; continue; }
                 var quarry = owner.Quarry;
-                var walker = quarry is { IsWalker: true } ? Array.Find(walkers, w => w.Id == quarry.Id && w.Health > 0) : null;
+                var walker = quarry is { IsWalker: true } ? Array.Find(walkers, w => w.Id == quarry.Id && w.Health > 0 && w.Roof == null) : null;
                 var prey = quarry is { IsWalker: false } ? Array.Find(animals, a => a.Id == quarry.Id && a.Health > 0 && a.Owner == 0) : null;
                 var destination = walker?.Position ?? prey?.Position;
                 if (destination is { } target && target.DistanceSquared(owner.Position) <= DogLeash * DogLeash &&
@@ -39,7 +40,7 @@ internal static class AnimalBehavior
                 continue;
             }
 
-            var nearest = players.Where(p => p.Health > 0 && p.Lift < 125).MinBy(p => p.Position.DistanceSquared(animal.Position));
+            var nearest = players.Where(p => p.Health > 0 && p.Lift < 125 && p.Roof == null).MinBy(p => p.Position.DistanceSquared(animal.Position));
             if (animal.Kind == AnimalKind.Bear)
             {
                 var walker = TargetWalker(walkers, animal.Position, BearDetection, animal.Home, 1800);
@@ -69,7 +70,7 @@ internal static class AnimalBehavior
                 var dz = animal.Position.Z - nearest.Position.Z;
                 var angle = dx == 0 && dz == 0 ? animal.Heading * Math.PI / 180 : Math.Atan2(dx, dz);
                 var escape = animal.Position.Offset(800 * Math.Sin(angle), 800 * Math.Cos(angle));
-                animals[animal.Id] = Move(map, animal with { AlertUntil = alert }, escape, animal.Kind == AnimalKind.Deer ? 68 : 46);
+                animals[animal.Id] = Move(map, animal with { AlertUntil = alert, Watering = null }, escape, animal.Kind == AnimalKind.Deer ? 68 : 46);
             }
             else
                 animals[animal.Id] = Wander(map, animal, animal.Home, tick, companion: false);
@@ -84,7 +85,7 @@ internal static class AnimalBehavior
         var shortest = clearance * clearance;
         foreach (var walker in walkers)
         {
-            if (walker.Health == 0) continue;
+            if (walker.Health == 0 || walker.Roof != null) continue;
             var distance = dog.Position.DistanceSquared(walker.Position);
             if (distance >= clearance * clearance) continue;
             if (distance < shortest)
@@ -115,12 +116,13 @@ internal static class AnimalBehavior
     }
 
     private static Walker? TargetWalker(Walker[] walkers, GroundPoint from, int reach, GroundPoint anchor, int leash) =>
-        walkers.Where(w => w.Health > 0 && w.Position.DistanceSquared(from) <= reach * reach &&
+        walkers.Where(w => w.Health > 0 && w.Roof == null && w.Position.DistanceSquared(from) <= reach * reach &&
             w.Position.DistanceSquared(anchor) <= leash * leash).MinBy(w => w.Position.DistanceSquared(from));
 
     private static void Engage(ValleyMap map, WildAnimal[] animals, WildAnimal animal, GroundPoint target,
         int speed, int reach, int cooldown, int tick, Action attack)
     {
+        animal = animal with { Watering = null };
         if (!WorldInventory.Reachable(map, animal.Position, target, reach))
         {
             animals[animal.Id] = Move(map, animal, target, speed);
@@ -135,6 +137,9 @@ internal static class AnimalBehavior
 
     private static WildAnimal Wander(ValleyMap map, WildAnimal animal, GroundPoint anchor, int tick, bool companion)
     {
+        if (Watering(map, animal, anchor, tick, companion) is { } drinking) return drinking;
+        animal = animal with { Watering = null };
+
         var clock = tick + animal.Id * 47;
         var period = companion ? 115 : 170;
         var excursion = clock / period;

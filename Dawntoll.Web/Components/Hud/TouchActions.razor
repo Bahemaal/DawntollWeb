@@ -9,7 +9,12 @@
     {
         InteractionKind.Repair or InteractionKind.Rebuild => ("Починить", "M20 3l-4 4 1 2 2 1 4-4a6 6 0 0 1-8 8l-8 8a2.1 2.1 0 0 1-3-3l8-8a6 6 0 0 1 8-8Z"),
         InteractionKind.Wash => ("Вымыть", "M12 2c-2 4-6 7-6 11a6 6 0 0 0 12 0c0-4-4-7-6-11ZM9 13c0 2 1 3 3 3M3 21q2-2 4 0t4 0t4 0t4 0"),
+        InteractionKind.Dress => ("Перевязать рану", "M4 5h16v14H4zM12 8v8m-4-4h8"),
         InteractionKind.Store => ("Оставить", "M12 2v10m-4-4 4 4 4-4M7 10H5l-3 6v5h20v-5l-3-6h-2M2 16h6l2 2h4l2-2h6"),
+        InteractionKind.StageBoard or InteractionKind.StageMetal => ("Оставить материал", "M12 3v10m-4-4 4 4 4-4M4 16h16v5H4z"),
+        InteractionKind.FastenBoard or InteractionKind.Reinforce => ("Закрепить молотком", "m4 20 9-9m-3-3 3-3 6 6 2-2-2-3-4-4h-3L8 6z"),
+        InteractionKind.HarvestBoards => ("Нарубить доски", "m5 21 9-13m-4 0 2-5 9 2-4 7z"),
+        InteractionKind.SalvageMetal => ("Разобрать механизм", "M20 3l-4 4 1 2 2 1 4-4a6 6 0 0 1-8 8l-8 8a2.1 2.1 0 0 1-3-3l8-8a6 6 0 0 1 8-8Z"),
         _ => ("Ударить", "M5 15 3 9q0-2 2-2l2 1V6q0-3 3-2l1 2V4q1-3 3-1l1 3q2-3 4 0l2 5-2 6-3 3H8l-3-5Zm2-7 2 4m2-6 2 5m2-5 2 4M8 20v2h9v-3")
     };
     if (Flying) interact = ("Вернуть дрон", "M3 9l5-5m-5 5 5 5M3 9h12a5 5 0 0 1 0 10h-3");
@@ -17,14 +22,24 @@
     else if (Field is FieldAction.Tame or FieldAction.Heal) strike =
         (Field == FieldAction.Tame ? "Приручить волка" : "Покормить собаку", "M12 20 4 12C-1 6 8 2 12 8c4-6 13-2 8 4Z");
     else if (Field == FieldAction.Collect) interact.Label = "Забрать мясо";
+    if (Roof is RoofAction.Climb or RoofAction.Descend or RoofAction.DropToAwning or RoofAction.DropToGround)
+        interact = (Roof == RoofAction.Climb ? "Подняться" : "Спуститься", "M6 21V3m12 18V3M6 6h12M6 10h12M6 14h12M6 18h12");
+    else if (Roof is RoofAction.Mount or RoofAction.Fire or RoofAction.Dismount)
+        interact = (Roof == RoofAction.Mount ? "Встать за пушку" : "Отойти от пушки", "M5 6h8v13H5m5-7h11m-4-4 4 4-4 4");
+    else if (Roof is RoofAction.DropItem or RoofAction.StageScrap or RoofAction.Repair)
+        interact = ("Положить предмет", "M12 3v10m-4-4 4 4 4-4M4 16h16v5H4z");
+    if (Roof == RoofAction.Fire)
+        strike = ("Выстрелить", "M12 2v4m0 12v4M2 12h4m12 0h4m-10-6a6 6 0 1 0 0 12 6 6 0 0 0 0-12z");
+    else if (Roof is RoofAction.StageScrap or RoofAction.Repair)
+        strike = (Roof == RoofAction.StageScrap ? "Оставить металл у пушки" : "Починить пушку", "M20 3l-4 4 1 2 2 1 4-4a6 6 0 0 1-8 8l-8 8a2.1 2.1 0 0 1-3-3l8-8a6 6 0 0 1 8-8Z");
 }
 <div class="touch-actions">
-    <button type="button" data-action="interact" aria-label="@interact.Label">
+    <button type="button" data-action="interact" aria-label="@interact.Label" disabled="@Traversing">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="@interact.Path" /></svg>
     </button>
-    @if (!Flying)
+    @if (!Flying && Roof != RoofAction.Dismount)
     {
-        <button type="button" data-action="strike" aria-label="@strike.Label">
+        <button type="button" data-action="strike" aria-label="@strike.Label" disabled="@(Traversing || Working || Cooling)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="@strike.Path" /></svg>
         </button>
     }
@@ -36,4 +51,8 @@
     [Parameter] public InteractionKind Nearby { get; set; }
     [Parameter] public FieldAction Field { get; set; }
     [Parameter] public bool Flying { get; set; }
+    [Parameter] public RoofAction Roof { get; set; }
+    [Parameter] public bool Traversing { get; set; }
+    [Parameter] public bool Working { get; set; }
+    [Parameter] public bool Cooling { get; set; }
 }

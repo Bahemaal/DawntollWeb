@@ -1,3 +1,5 @@
+import { displayCadence } from '../timing/display-cadence.js';
+
 const frameMs = 1000 / 30;
 
 // Keep the fine scale steps at high resolutions, then use absolute pixel heights.
@@ -52,6 +54,10 @@ export function frameBudget(gl) {
           // A single loading hitch should not reduce resolution.
           const cadenceMs = (elapsed - longest) / (frames - 1);
           const renderMs = gpuSamples ? gpuMs / gpuSamples : cadenceMs;
+          const displayBudgetMs = displayCadence.frameMs - 2;
+          const recoveryMs = gpuSamples && heights[level] > 480
+            ? Math.min(frameMs * .75, displayBudgetMs * .85)
+            : frameMs * .75;
           if (cadenceMs > frameMs + 1 || renderMs > frameMs + 1) {
             // Skip fine steps for a severe overrun, but visit 480p before 360p.
             const target = Math.max(480, heights[level] * Math.sqrt(frameMs / Math.max(cadenceMs, renderMs)));
@@ -60,7 +66,11 @@ export function frameBudget(gl) {
               while (heights[level] > target && level < heights.length - 1) level++;
             }
             fastWindows = 0;
-          } else if (level > 0 && renderMs < frameMs * .75) {
+          } else if (gpuSamples && heights[level + 1] > 480 && renderMs > displayBudgetMs * 1.05) {
+            // Chase the display refresh rate only within the high-resolution steps.
+            level++;
+            fastWindows = 0;
+          } else if (level > 0 && renderMs < recoveryMs) {
             if (++fastWindows === 6) {
               level--;
               fastWindows = 0;

@@ -26,7 +26,7 @@
   position: relative;
   display: block;
   width: 14em;
-  height: 4.5em;
+  height: 5.7em;
   overflow: hidden;
   background: radial-gradient(circle at 72% 46%,var(--dawn) 0 .99em,transparent 1.03em);
   mask-image: linear-gradient(90deg,transparent,#000 13% 87%,transparent);
@@ -49,44 +49,78 @@
   background: var(--brand-divider);
   box-shadow: .14em .3em 0 -.03em var(--line);
 }
-.rail-loading b {
+.rail-loading .steam-engine {
   position: absolute;
   z-index: 1;
   bottom: .45em;
-  left: 15%;
-  width: 70%;
-  height: 2.5em;
-  background:
-    radial-gradient(circle,var(--rail-shadow) 0 23%,var(--train-base) 27% 64%,transparent 69%) left .52em bottom / .55em .55em no-repeat,
-    radial-gradient(circle,var(--rail-shadow) 0 23%,var(--train-base) 27% 64%,transparent 69%) left 3.62em bottom / .55em .55em no-repeat,
-    radial-gradient(circle,var(--rail-shadow) 0 23%,var(--train-base) 27% 64%,transparent 69%) right 3.75em bottom / .55em .55em no-repeat,
-    radial-gradient(circle,var(--rail-shadow) 0 23%,var(--train-base) 27% 64%,transparent 69%) right .65em bottom / .55em .55em no-repeat,
-    linear-gradient(var(--train-base),var(--train-base)) center bottom .33em / 98% .19em no-repeat;
+  left: 2em;
+  width: 10em;
+  height: 3.8em;
+  border-bottom: .15em solid transparent;
+  background: linear-gradient(var(--train-base),var(--train-base)) left bottom .49em / 100% .23em no-repeat;
 }
-.rail-loading b::before, .rail-loading b::after {
-  content: "";
-  position: absolute;
-  bottom: .47em;
-  border-bottom: .17em solid var(--train-base);
-  background-color: var(--train);
+.rail-loading .steam-engine > span { position: absolute; display: block; }
+.rail-loading .boiler {
+  left: 4.7em; bottom: 1.02em; width: 4.7em; height: 1.22em;
+  border-radius: .2em .48em .48em .2em;
+  border-block: .1em solid var(--train-base);
+  background: repeating-linear-gradient(90deg,transparent 0 1.35em,var(--rail-shadow) 1.35em 1.45em),linear-gradient(var(--train),var(--train-base));
 }
-.rail-loading b::before {
-  left: 0;
-  width: 46%;
-  height: 1.17em;
-  border-radius: .2em .2em .06em .06em;
-  background-image: repeating-linear-gradient(90deg,var(--window) 0 .45em,transparent .45em .7em);
-  background-size: 88% .33em;
-  background-position: center .23em;
-  background-repeat: no-repeat;
+.rail-loading .cab {
+  left: 3.05em; bottom: .78em; width: 1.95em; height: 2em;
+  border: .14em solid var(--train-base);
+  border-top: .2em solid var(--train-base);
+  border-radius: .15em .15em 0 0;
+  background: linear-gradient(var(--window),var(--window)) center .18em / 1em .68em no-repeat,var(--train);
 }
-.rail-loading b::after {
-  right: 0;
-  width: 51%;
-  height: 1.63em;
-  clip-path: polygon(0 42%,55% 42%,58% 5%,81% 5%,87% 45%,96% 56%,100% 100%,0 100%);
-  background-image: linear-gradient(var(--window),var(--window)),linear-gradient(var(--accent),var(--accent));
-  background-position: 72% .24em,center 78%;
-  background-size: .73em .43em,100% .12em;
-  background-repeat: no-repeat;
+.rail-loading .cab::before {
+  content: ""; position: absolute; left: -.3em; top: -.32em; width: 2.3em; height: .2em;
+  border-radius: 50% 50% 0 0; background: var(--train-base);
 }
+.rail-loading .tender {
+  left: .1em; bottom: .8em; width: 2.65em; height: 1.05em;
+  border: .12em solid var(--train-base); background: var(--train);
+}
+.rail-loading .tender::before {
+  content: ""; position: absolute; inset: -.5em 0 auto; height: .4em;
+  background: var(--train-base);
+  clip-path: polygon(0 100%,8% 52%,17% 61%,25% 24%,36% 33%,46% 0,58% 21%,70% 8%,81% 43%,90% 36%,100% 100%);
+}
+.rail-loading .tender::after {
+  content: ""; position: absolute; left: .24em; bottom: -.8em; width: .56em; height: .56em;
+  border: .12em solid var(--train-base); border-radius: 50%; background: var(--rail-shadow);
+  box-shadow: 1.4em 0 0 -.12em var(--rail-shadow),1.4em 0 0 0 var(--train-base);
+}
+.rail-loading .chimney {
+  left: 8.15em; bottom: 2.16em; width: .5em; height: .83em;
+  background: var(--train-base);
+}
+.rail-loading .chimney::before {
+  content: ""; position: absolute; top: -.12em; left: -.16em; width: .82em; height: .25em;
+  border-radius: .06em; background: var(--train-base);
+}
+.rail-loading .dome {
+  left: 5.55em; bottom: 2.18em; width: .6em; height: .42em;
+  border-radius: 50% 50% 0 0; background: var(--accent);
+}
+.rail-loading .headlamp {
+  left: 9.15em; bottom: 1.72em; width: .31em; height: .4em;
+  border: .07em solid var(--accent); background: var(--window); border-radius: .08em;
+}
+.rail-loading .wheel {
+  bottom: 0; width: 1.1em; height: 1.1em;
+  border: .13em solid var(--train-base); border-radius: 50%;
+  background: radial-gradient(circle,var(--accent) 0 17%,transparent 20%),repeating-conic-gradient(var(--rail-shadow) 0 12deg,var(--train) 12deg 60deg);
+}
+.rail-loading .wheel.rear { left: 3.55em; }
+.rail-loading .wheel.middle { left: 5.35em; }
+.rail-loading .wheel.front { left: 7.15em; }
+.rail-loading .coupling {
+  left: 4.1em; bottom: .48em; width: 3.6em; height: .14em;
+  border-radius: .1em; background: var(--window); transform: translateY(-.22em);
+}
+.rail-loading .steam {
+  left: 8.05em; bottom: 3.3em; width: .8em; height: .35em;
+  border-radius: 50%; background: var(--rail-shadow); opacity: .25;
+}
+.rail-loading .steam.delayed { left: 7.3em; bottom: 3.55em; opacity: .12; }

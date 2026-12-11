@@ -8,7 +8,7 @@ const tau=Math.PI*2;
 
 export function soundBuffer(context,kind,variant) {
   const random=randomStream(kind.split('').reduce((n,c)=>Math.imul(n,31)+c.charCodeAt(0),variant+1));
-  const samples=new Float32Array(rate*3);
+  const samples=new Float32Array(rate*(kind==='signalHorn' ? 5 : 3));
   let used=0;
   function layer(start,seconds,generate) {
     const offset=Math.round(start*rate), count=Math.min(samples.length-offset,Math.ceil(seconds*rate));
@@ -64,7 +64,8 @@ export function soundBuffer(context,kind,variant) {
       rustle(.22,.96,1350,.38,.16);
       break;
     case 'signalHorn':
-      for (const [at,seconds] of [[0,.38],[.57,1.65]]) {
+    case 'repairSignal':
+      for (const [at,seconds] of (kind==='signalHorn' ? [[0,.48],[.72,3.8]] : [[0,.38],[.57,1.65]])) {
         for (const hz of [302,381,449])
           layer(at,seconds,(t,u)=>.24*Math.min(1,t*18)*Math.min(1,(1-u)*9)*
             Math.sin(tau*hz*t+.65*Math.sin(13*t)));
@@ -91,10 +92,25 @@ export function soundBuffer(context,kind,variant) {
     case 'scuff': rustle(0,.24,1250,.46,.31); break;
     case 'toss': rustle(0,.17,1450,.52,.33); break;
     case 'metalHit': metal(0,284,.91); break;
+    case 'scrapClatter': metal(0,610,1); metal(.075,420,.82); metal(.19,780,.42); break;
     case 'repair': metal(0,346,.74); metal(.17,304,.92); break;
     case 'clink': metal(0,730,.52); break;
     case 'take': rustle(0,.10,1700,.45); ring(.035,483,.085,.19); break;
     case 'woodHit': wood(0,1.15); break;
+    case 'hammerWood': wood(0,1.20); ring(0,640,.09,.38); break;
+    case 'hammerMetal': metal(0,465,1.05); ring(0,132,.13,.43); break;
+    case 'boardsCrack': wood(0,.72); rustle(.03,.20,3100,.74); rustle(.10,.09,5200,.42); break;
+    case 'boardsBreak':
+      wood(0,1.14); crunch(.25,21,3300); rustle(.15,.31,1800,.76); break;
+    case 'armorRattle':
+      metal(0,223,.78); metal(.092,346,.54); rustle(.12,.17,2100,.34); break;
+    case 'ladder':
+      wood(0,.63); ring(.04,280,.17,.33,-.23); break;
+    case 'roofShot':
+      ring(0,60,.55,1.48,-.38); ring(0,114,.25,.96,-.24); rustle(0,.48,2500,1.5);
+      rustle(.16,.71,890,.64); metal(.04,190,.43); break;
+    case 'roofImpact':
+      ring(0,70,.36,1.12,-.33); crunch(.27,24,1760); rustle(.03,.55,750,.74); break;
     case 'impact': ring(0,112,.19,.83,-.65); rustle(.006,.12,2150,.94); break;
     case 'fall': wood(.016,.65); ring(0,69,.31,.8,-.4); rustle(.06,.32,820,.60); break;
     case 'breath': case 'growl': case 'hurt': {

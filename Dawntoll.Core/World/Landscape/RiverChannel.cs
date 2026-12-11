@@ -1,3 +1,4 @@
+using Dawntoll.Core.Simulation.Game;
 using Dawntoll.Core.Simulation;
 
 namespace Dawntoll.Core.World.Landscape;
@@ -24,7 +25,7 @@ public sealed class RiverChannel
                 var clearance = Math.Max(0, Math.Max(bounds.Back - z, z - bounds.Front));
                 center = Math.Max(center, (side > 0 ? bounds.Right : -bounds.Left) + 1300 - clearance * .63);
             }
-            if (layout != 0) center = Math.Max(center,side*track.Center(z)+1550);
+            if (layout != 0) center = Math.Max(center, side * track.Center(z) + 1550);
             _centers[row] = side * center;
         }
     }

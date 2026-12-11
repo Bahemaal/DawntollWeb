@@ -4,13 +4,20 @@
         <div class="health-meter" role="meter" aria-label="Здоровье" aria-valuemin="0" aria-valuemax="3" aria-valuenow="@Player.Health" title="Здоровье @Player.Health/3">
             @for (var i = 0; i < 3; i++) { <i class="@(i < Player.Health ? "filled" : "")"></i> }
         </div>
-        <span>Ремонт <b>@Frame.Repaired/@RailwayGame.RepairCost</b></span>
+        <span>Ремонт <b>@Frame.Repaired/@Frame.Voyage.RequiredParts</b></span>
         <span>В вагоне <b>@Frame.Supplies.Count(s => s.Stowed)</b></span>
     </div>
     <div class="item-slot" role="img" aria-label="@(Held == null ? "Пустая рука" : Name(Held))"><HeldIcon Item="Held" /></div>
     @if (Held != null)
     {
         <div class="equipped"><strong>@Name(Held)@(Held.Kind == ItemKind.Meat ? $" ×{Held.Quantity}" : "")</strong>@if (Held is { Kind: not ItemKind.Wrench, Dirt: > 0 }) { <span>Грязь @Held.Dirt/@WorldInventory.MaxDirt</span> }</div>
+        @if (Held.Kind == ItemKind.ScrapMetal) { <div class="equipped"><span>Бросок отвлечёт зомби</span></div> }
+    }
+    @if (Frame.Voyage.Interactive && Player.DressingReadyTick > Frame.Tick)
+    {
+        <div class="equipped">
+            <label>Перевязка <progress max="@RailwayGame.DressingTicks" value="@(RailwayGame.DressingTicks - (Player.DressingReadyTick - Frame.Tick))"></progress></label>
+        </div>
     }
 </div>
 @if (!Frame.Departed)
@@ -29,7 +36,17 @@
             <div><kbd>@(Gamepad ? "A" : "ПКМ")</kbd> Вернуть дрон</div>
         </div>
     }
-    else if (left != null || right != null || Field == FieldAction.PackFull || explainRepair)
+    else if (Operating is { } cannon)
+    {
+        <div class="fpv-reticle cannon-reticle" aria-hidden="true">+</div>
+        <div class="interaction-prompt fpv-status">
+            <div>Выстрелы <strong>@cannon.Shots/@RoofDefense.ShotCount</strong></div>
+            @if (left != null) { <div class="action-row"><kbd>@(Gamepad ? "X" : "ЛКМ")</kbd><span>@left</span></div> }
+            @if (right != null) { <div class="action-row"><kbd>@(Gamepad ? "A" : "ПКМ")</kbd><span>@right</span></div> }
+            @if (cannon.Shots > 0 && left == null) { <div class="repair-hint">Пауза между выстрелами</div> }
+        </div>
+    }
+    else if (left != null || right != null || Field == FieldAction.PackFull || explainRepair || WorkLabel != null || CannonStatus != null || Traversing)
     {
         <div class="interaction-prompt">
             @if (left != null)
@@ -41,6 +58,9 @@
                 <div class="action-row"><kbd>@(Gamepad ? "A" : "ПКМ")</kbd><span>@right</span></div>
             }
             @if (Field == FieldAction.PackFull) { <div class="repair-hint">У вас уже три собаки</div> }
+            @if (WorkLabel is { } work) { <div class="repair-hint">@work</div> }
+            @if (CannonStatus is { } status) { <div class="repair-hint">@status</div> }
+            @if (Traversing) { <div class="repair-hint">Переход между уровнями</div> }
             @if (explainRepair)
             {
                 <div class="repair-hint">@(Held?.Kind == ItemKind.WallSection ? "Положите обломок у пролома и возьмите гаечный ключ." : "Обломок можно вернуть в стену гаечным ключом.")</div>
@@ -61,6 +81,29 @@
     [Parameter] public SurveyDrone? Flight { get; set; }
     [Parameter] public Supply? Scanned { get; set; }
     [Parameter] public bool CanWrapBat { get; set; }
+    [Parameter] public RoofAction Roof { get; set; }
+    private RoofCannon? Operating => Frame.Cannons?.FirstOrDefault(cannon => cannon.OperatorId == Player.Id);
+    private bool Traversing => Player.Roof is { Travel: not (RoofTravel.Deck or RoofTravel.Awning) };
+    private string? CannonStatus
+    {
+        get
+        {
+            if (Player.Roof is not { Travel: RoofTravel.Deck } route ||
+                RoofDefense.Sites(Game.Map).FirstOrDefault(site => site.Id == route.Site) is not { } site ||
+                Player.Position.DistanceSquared(site.Cannon) > 180 * 180 ||
+                Frame.Cannons?.FirstOrDefault(cannon => cannon.Site == route.Site) is not { } cannon) return null;
+            if (cannon.Repaired) return cannon.Shots == 0 ? "Боезапас израсходован" : null;
+            return cannon.Material == RoofDefense.RepairCost ? "Нужен гаечный ключ" : $"Металлолом {cannon.Material}/{RoofDefense.RepairCost}";
+        }
+    }
+    private string? WorkLabel => Frame.Defense?.Jobs.FirstOrDefault(job => job.PlayerId == Player.Id)?.Work switch
+    {
+        DefenseWork.FastenBoard => "Прибиваем доску",
+        DefenseWork.Reinforce => "Крепим металлическую накладку",
+        DefenseWork.HarvestBoards => "Рубим древесину",
+        DefenseWork.SalvageMetal => "Разбираем механизм",
+        _ => null
+    };
     private static string Name(Supply item,bool accusative=false) => item.Kind switch
     {
         ItemKind.Wrench => accusative ? "гаечный ключ" : "Гаечный ключ",
@@ -69,6 +112,11 @@
         ItemKind.WallSection => accusative ? "обломок стены" : "Обломок стены",
         ItemKind.Candle => accusative ? "свечу" : "Свеча",
         ItemKind.Meat => accusative ? "мясо" : "Мясо",
+        ItemKind.Dressing => accusative ? "перевязочный пакет" : "Перевязочный пакет",
+        ItemKind.Hammer => accusative ? "молоток" : "Молоток",
+        ItemKind.Axe => accusative ? "топор" : "Топор",
+        ItemKind.Board => accusative ? "доску" : "Доска",
+        ItemKind.ScrapMetal => accusative ? "металлолом" : "Металлолом",
         _ => (item.Id%3,accusative) switch
         {
             (1,true) => "катушку", (1,false) => "Катушка",
@@ -76,17 +124,39 @@
             _ => accusative ? "контактор" : "Контактор"
         }
     };
-    private static string Prompt(Interaction action) => action.Kind switch
+    private BarricadeState? TargetBarrier(int target) => Frame.Defense is { } defense &&
+        (uint)target < (uint)defense.Barricades.Length ? defense.Barricades[target] : null;
+    private string Prompt(Interaction action) => action.Kind switch
     {
         InteractionKind.Repair => "Установить деталь на локомотив",
         InteractionKind.Rebuild => "Восстановить стену ключом",
         InteractionKind.Wash => "Смыть грязь в реке",
+        InteractionKind.Dress => "Перевязать рану",
         InteractionKind.Store => $"Оставить {Name(action.Item!,true)} на складе",
         InteractionKind.Retrieve => $"Взять со склада {Name(action.Item!,true)}",
         InteractionKind.Take => $"Подобрать {Name(action.Item!,true)}",
+        InteractionKind.StageBoard => "Оставить доску у пролома",
+        InteractionKind.FastenBoard => TargetBarrier(action.Target) is { Wood: > 0 } ? "Заменить повреждённую доску" : "Прибить доску",
+        InteractionKind.StageMetal => "Оставить металл у баррикады",
+        InteractionKind.Reinforce => TargetBarrier(action.Target) is { Metal: > 0 } ? "Заменить повреждённую накладку" : "Усилить баррикаду",
+        InteractionKind.HarvestBoards => "Нарубить две доски",
+        InteractionKind.SalvageMetal => "Разобрать механизм",
         _ => ""
     };
-    private string? RightPrompt() => Field switch
+    private string? RightPrompt() => Roof switch
+    {
+        RoofAction.Climb => "Подняться на крышу",
+        RoofAction.Descend => "Спуститься по лестнице",
+        RoofAction.DropToAwning => "Спуститься на навес",
+        RoofAction.DropToGround => "Спуститься на землю",
+        RoofAction.Mount => "Встать за пушку",
+        RoofAction.Fire or RoofAction.Dismount => "Отойти от пушки",
+        RoofAction.DropItem or RoofAction.StageScrap or RoofAction.Repair => "Положить предмет",
+        RoofAction.TakeItem when RoofDefense.NearbyItem(Player, Frame.Supplies) is { } item => $"Подобрать {Name(item,true)}",
+        _ when Traversing => null,
+        _ => GroundRightPrompt()
+    };
+    private string? GroundRightPrompt() => Field switch
     {
         FieldAction.Collect => $"Забрать мясо ×{ValleyLife.MeatFor(FieldAnimal!.Kind)}",
         FieldAction.Launch => "Запустить разведывательный дрон",
@@ -98,13 +168,23 @@
 
     private string? LeftPrompt()
     {
-        if (Nearby.Kind is InteractionKind.Repair or InteractionKind.Store or InteractionKind.Rebuild or InteractionKind.Wash)
+        if (Player.DressingReadyTick != 0) return null;
+        if (Roof == RoofAction.Fire && Operating is { } cannon)
+            return cannon.LastShot == 0 || Frame.Tick + 1 - cannon.LastShot >= RoofDefense.FireInterval ? "Выстрелить" : null;
+        if (Roof == RoofAction.StageScrap) return "Оставить металл у пушки";
+        if (Roof == RoofAction.Repair) return "Починить пушку ключом";
+        if (Operating != null || Traversing || WorkLabel != null) return null;
+        if (Nearby.Kind is InteractionKind.Repair or InteractionKind.Store or InteractionKind.Rebuild or InteractionKind.Wash or
+            InteractionKind.StageBoard or InteractionKind.FastenBoard or InteractionKind.StageMetal or InteractionKind.Reinforce or
+            InteractionKind.HarvestBoards or InteractionKind.SalvageMetal or InteractionKind.Dress)
             return Prompt(Nearby);
         if (Field == FieldAction.Tame) return "Приручить волка за 1 порцию мяса";
         if (Field == FieldAction.Heal) return "Покормить собаку за 1 порцию мяса";
         if (Player.LastSwingTick != 0 && Frame.Tick + 1 - Player.LastSwingTick < RailwayGame.SwingDurationTicks) return null;
         if (Nearby.Kind == InteractionKind.Attack) return "Ударить заражённого";
-        var (walker, animal) = WorldInventory.MeleeTarget(Game.Map, Player, Held?.Kind, Frame.Walkers, Frame.Life?.Animals);
+        var walkers = Player.Roof == null ? Frame.Walkers : Frame.Walkers.Where(walker =>
+            walker.Roof?.Site == Player.Roof.Site && Math.Abs(walker.Lift - Player.Lift) < 70).ToArray();
+        var (walker, animal) = WorldInventory.MeleeTarget(Game.Map, Player, Held?.Kind, walkers, Player.Roof == null ? Frame.Life?.Animals : null);
         if (walker != null) return "Ударить заражённого";
         return animal?.Kind switch
         {

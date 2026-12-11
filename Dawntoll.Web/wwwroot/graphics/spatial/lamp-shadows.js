@@ -3,6 +3,21 @@ import { createShadowTarget } from './shadow-map.js';
 const capacity=24;
 const lightStride=10;
 
+export function lampFacePlanes(face,x,y,z,radius) {
+  const axis=Math.floor(face/2), direction=face%2===0 ? 1 : -1;
+  const planes=[[1,0,0,radius-x],[-1,0,0,radius+x],[0,1,0,radius-y],[0,-1,0,radius+y],[0,0,1,radius-z],[0,0,-1,radius+z]];
+  for(let side=0;side<3;side++) {
+    if(side===axis) continue;
+    for(const sign of [-1,1]) {
+      const normal=[0,0,0];
+      normal[axis]=direction;
+      normal[side]=sign;
+      planes.push([...normal,-normal[0]*x-normal[1]*y-normal[2]*z]);
+    }
+  }
+  return planes;
+}
+
 export function lampShadows(gl,scene,depth,preview) {
   const faceSize=preview || gl.canvas.clientWidth<600 ? 96 : 160;
   const atlas=createShadowTarget(gl,faceSize*12);
@@ -60,7 +75,6 @@ export function lampShadows(gl,scene,depth,preview) {
     }
     function renderShadow(index) {
       const k=index*4, x=lights[k],y=lights[k+1],z=lights[k+2],r=lights[k+3];
-      const planes=[[1,0,0,r-x],[-1,0,0,r+x],[0,1,0,r-y],[0,-1,0,r+y],[0,0,1,r-z],[0,0,-1,r+z]];
       atlas.begin(false);
       gl.enable(gl.SCISSOR_TEST);
       gl.uniform4f(source,x,y,z,r);
@@ -70,7 +84,7 @@ export function lampShadows(gl,scene,depth,preview) {
         gl.scissor(col*faceSize,row*faceSize,faceSize,faceSize);
         gl.clear(gl.DEPTH_BUFFER_BIT);
         gl.uniform1i(pass,face+1);
-        draw(planes,face,x,y,z,r);
+        draw(lampFacePlanes(face,x,y,z,r),face,x,y,z,r);
       }
       gl.disable(gl.SCISSOR_TEST);
       gl.uniform1i(pass,0);
