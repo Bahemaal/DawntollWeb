@@ -7,7 +7,7 @@ namespace Dawntoll.Web;
 
 public sealed record WorldEntry(string Key, Guid Crew, int Name, bool Host, bool Solo, DateTimeOffset StartedAt, int Tick, int[] Players, string? Version = null, int Format = 0)
 {
-    public bool CanResume => Version == SignalCodec.Version && Format == CrewCheckpoint.CurrentFormat;
+    public bool CanResume => CrewCheckpoint.Supports(Version, Format);
 
     public static WorldEntry From(CrewCheckpoint data, WorldFrame frame, DateTimeOffset startedAt)
     {

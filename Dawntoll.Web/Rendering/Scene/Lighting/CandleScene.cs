@@ -34,7 +34,7 @@ internal static class CandleScene
                 owner.Position.Z*.01f+(.38f*MathF.Cos(angle)-.28f*MathF.Sin(angle))*size);
         }
         var level = item.Stowed ? map.FreightCar.FloorHeight + ValleyRenderer.RackTop * 100
-            : item.Flight?.Elevation ?? map.ItemSupportHeight(item.Position);
+            : item.Flight?.Elevation ?? RoofDefense.ItemElevation(map,item) ?? map.ItemSupportHeight(item.Position);
         return new(item.Position.X*.01f,(float)level*.01f,item.Position.Z*.01f);
     }
 

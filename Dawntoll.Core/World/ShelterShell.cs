@@ -9,6 +9,13 @@ public sealed class ShelterShell
     public Footprint[] Walls { get; }
     public RoofBay[] Roof { get; }
 
+    internal ShelterShell(WallBay[] panels, RoofBay[] roof)
+    {
+        Panels = panels;
+        Walls = panels.Where(panel => panel.Sill > 0).Select(panel => panel.Bounds).ToArray();
+        Roof = roof;
+    }
+
     public ShelterShell(int seed,Footprint bounds,IEnumerable<Footprint> sides,bool railcar)
     {
         var random = new Random(seed);

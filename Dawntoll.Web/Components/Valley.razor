@@ -8,15 +8,23 @@
     if (local != null && _renderer != null && local.Heading != _renderer.Heading)
         local = local with { Heading = _renderer.Heading };
     var held = game != null && local != null ? WorldInventory.Held(game.State.Supplies,local.Id) : null;
-    var nearby = game != null && local is { Health: > 0 } && !game.State.Departed
-        ? WorldInventory.Nearby(game.Map,local,game.State.Supplies,game.State.Repaired,game.State.Players,game.State.Walkers,game.State.Life?.Animals) : default;
+    var active = game != null && local is { Health: > 0 } && !game.State.Departed;
+    var roofAction = game != null && local != null && active
+        ? RoofDefense.Nearby(game.Map,local,game.State.Supplies,game.State.Cannons) : RoofAction.None;
+    var working = local != null && game?.State.Defense?.Jobs.Any(job => job.PlayerId == local.Id) == true;
+    var traversing = local?.Roof is { Travel: not (RoofTravel.Deck or RoofTravel.Awning) };
+    var cannon = game?.State.Cannons?.FirstOrDefault(c => c.OperatorId == local?.Id);
+    var cooling = game != null && cannon is { LastShot: > 0 } &&
+        game.State.Tick + 1 - cannon.LastShot < RoofDefense.FireInterval;
+    var nearby = game != null && local is { Roof: null } && active
+        ? WorldInventory.Nearby(game.Map,local,game.State.Supplies,game.State.Repaired,game.State.Players,game.State.Walkers,game.State.Life?.Animals,game.State.Defense) : default;
     var drone = game?.State.Life?.Drone;
-    var flight = local is { Health: > 0 } && drone?.Pilot == local.Id && game?.State.Departed == false ? drone : null;
-    var field = game != null && local is { Health: > 0 } && !game.State.Departed && flight == null && nearby.Kind != InteractionKind.Store
+    var flight = active && local != null && drone?.Pilot == local.Id ? drone : null;
+    var field = game != null && local is { Roof: null } && active && flight == null && nearby.Kind != InteractionKind.Store
         ? game.State.Life?.Nearby(game.Map, local, held == null ? nearby.Item?.Position : null, held) ?? default : default;
     var dogs = game?.State.Life?.Animals.Where(a => a.Owner == local?.Id).ToArray() ?? [];
     var scanned = game != null && flight != null ? ValleyLife.Scan(flight, game.State.Supplies) : null;
-    var canWrapBat = game != null && local is { Health: > 0 } && !game.State.Departed &&
+    var canWrapBat = game != null && local is { Roof: null } && active &&
         WorldInventory.WireSource(game.Map,local,game.State) != null;
 }
 <section class="game panel" aria-label="Горная долина">
@@ -28,20 +36,21 @@
         <RailLoading Text="Готовим рейс" />
     }
     <material-switch hidden></material-switch>
-    <div class="touch-controls" hidden="@(game?.State.Departed != false || local is not { Health: > 0 })">
+    <div class="touch-controls" hidden="@(!active)">
         <div class="walk-stick" role="group" aria-label="Стик движения"><span></span></div>
-        <TouchActions Holding="@(held != null)" Nearby="nearby.Kind" CanWrapBat="canWrapBat" Field="field.Action" Flying="@(flight != null)" />
+        <TouchActions Holding="@(held != null)" Nearby="nearby.Kind" CanWrapBat="canWrapBat" Field="field.Action"
+            Flying="@(flight != null)" Roof="roofAction" Traversing="traversing" Working="working" Cooling="cooling" />
     </div>
     @if (game != null && local != null)
     {
-        @if (local.Health==0)
+        @if (local.Health==0 && !game.State.Departed)
         {
             <div class="death-screen" role="status"><span>До возвращения в вагон</span><strong>@((RailwayGame.RespawnTicks+local.LastHitTick-game.State.Tick+9)/10)</strong></div>
         }
         else
         {
             <FieldHud Game="game" Player="local" Gamepad="Gamepad" Held="held" Nearby="nearby"
-                CanWrapBat="canWrapBat" Field="field.Action" FieldAnimal="field.Animal" Flight="flight" Scanned="scanned" />
+                CanWrapBat="canWrapBat" Field="field.Action" FieldAnimal="field.Animal" Flight="flight" Scanned="scanned" Roof="roofAction" />
             <Minimap Map="game.Map" Frame="game.State" LocalId="local.Id" Flight="flight" Scanned="scanned" />
         }
         @if (local.Health is >0 and <3 && local.LastHitTick > 0 && game.State.Tick - local.LastHitTick < 6)
@@ -100,7 +109,7 @@
             </ul>
         </details>
     }
-    <p>Соберите четыре детали и доставьте к локомотиву. В хвостовом вагоне есть общий стеллаж для вещей. На рассвете исправный поезд покинет долину.</p>
+    <p>Соберите четыре детали и доставьте к локомотиву. В хвостовом вагоне есть общий стеллаж для вещей. Исправный поезд может покинуть долину с началом рассвета.</p>
     <p class="instructions">WASD / левый стик: движение. Бег: удерживайте Shift, L3 или R3. Мышь / правый стик: обзор. ПКМ / A: подобрать, бросить, обмотать биту проволокой или управлять дроном. ЛКМ / X: использовать предмет, кормить или ударить. Пробел / B: прыжок. Esc: освободить мышь.</p>
     <p class="touch-instructions">Передвигайтесь стиком слева. Для обзора ведите пальцем по сцене. Кнопки справа управляют предметами и ударом.</p>
     <p>Дрон стоит у люка в конце линии фонарей. Мясом можно приручить волка или подлечить свою собаку. Собака гуляет поблизости и помогает добить зверя или заражённого, по которому вы попали.</p>
@@ -181,8 +190,10 @@
         {
             while (await timer.WaitForNextTickAsync(cancellation) && Lobby.Game != null)
             {
-                var flying = Lobby.Game.State.Life?.Drone.Pilot == Lobby.LocalName.Id;
-                var order = await _view!.InvokeAsync<PlayerOrder>("input", _renderer!.Heading, flying ? _renderer.Pitch : 0);
+                var frame = Lobby.Game.State;
+                var aiming = frame.Life?.Drone.Pilot == Lobby.LocalName.Id ||
+                    frame.Cannons?.Any(cannon => cannon.OperatorId == Lobby.LocalName.Id) == true;
+                var order = await _view!.InvokeAsync<PlayerOrder>("input", _renderer!.Heading, aiming ? _renderer.Pitch : 0);
                 ticksSinceOrder++;
                 if (order != previous || order.Use || order.Attack || order.Drop || order.Jump || ticksSinceOrder >= 8)
                 {

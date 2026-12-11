@@ -1,4 +1,5 @@
 using Dawntoll.Core.World;
+using Dawntoll.Core.Simulation;
 using Dawntoll.Web.Rendering.Graphics;
 using Dawntoll.Web.Rendering.Scene.Lighting;
 using System.Numerics;
@@ -23,6 +24,7 @@ public sealed partial class ValleyRenderer
         foreach (var lamp in _lanterns.Where(l=>!l.OnTrain)) _instances.AddRange(lamp.Housing());
         _instances.AddRange(TrackPowerLine.Build(map,_lanterns));
         foreach (var site in map.Shelters.Where(s => !s.IsRailcar)) Structure(site);
+        foreach (var roof in RoofDefense.Sites(map)) RoofPlatforms(roof);
         return InstanceBytes();
     }
 
@@ -105,7 +107,10 @@ public sealed partial class ValleyRenderer
         var lintel = site.IsRailcar ? new Vector3(.06f,(height-2.18f)*.5f,.75f) : new(.75f,(height-2.18f)*.5f,.06f);
         if (site.Shell.Panels.Any(p=>p.Crown>0 && p.Bounds.Contains(site.Door,76)))
             Box(door+inward*.06f,lintel,body,material:siding);
-        foreach (var panel in site.Shell.Roof)
+        var roofSite = RoofDefense.Sites(map).FirstOrDefault(candidate=>candidate.Shelter==site);
+        var covering = roofSite == null ? site.Shell.Roof : site.Shell.Roof
+            .SelectMany(panel=>CutOpening(panel.Bounds,Hatch(roofSite)).Select(part=>panel with { Bounds=part }));
+        foreach (var panel in covering)
         {
             var roof=panel.Bounds;
             var halfWidth=(roof.Right-roof.Left)*.005f;
@@ -127,9 +132,9 @@ public sealed partial class ValleyRenderer
                     new(Math.Min(.05f,(right-left)*.004f),extension*.5f,Math.Min(.05f,(front-back)*.004f)),trim,material:Surface.Timber);
             }
         }
-        if (site.Kind == ShelterKind.Cottage && site.HasRoof(site.Center.Offset(width*54,depth*34)))
+        if (roofSite == null && site.Kind == ShelterKind.Cottage && site.HasRoof(site.Center.Offset(width*54,depth*34)))
             Box(center+new Vector3(width*.54f,height+.85f,depth*.34f),new(.24f,.72f,.27f),Timber,material:Surface.Masonry);
-        if (site.Kind == ShelterKind.SignalBox && site.HasRoof(site.Center))
+        if (roofSite == null && site.Kind == ShelterKind.SignalBox && site.HasRoof(site.Center))
         {
             Box(center+Vector3.UnitY*(height+1.6f),new(.065f,1.6f,.065f),Iron);
             Box(center+Vector3.UnitY*(height+2.75f),new(.85f,.045f,.055f),Iron);

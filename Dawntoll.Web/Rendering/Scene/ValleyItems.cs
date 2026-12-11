@@ -45,6 +45,39 @@ public sealed partial class ValleyRenderer
                 Piece(-.069f,.445f,0,.024f,.063f,.028f,steel,-.14f);
                 Piece(.057f,.445f,0,.024f,.049f,.028f,steel,.26f);
                 break;
+            case ItemKind.Hammer:
+                var handle = new Vector3(.66f,.36f,.15f);
+                var head = new Vector3(.53f,.57f,.60f);
+                Piece(0,.15f,0,.032f,.255f,.027f,handle,material:Surface.Timber);
+                Piece(0,-.071f,0,.035f,.028f,.03f,handle*.88f,material:Surface.Timber);
+                Piece(0,.398f,0,.129f,.068f,.061f,head);
+                Piece(0,.398f,0,.106f,.079f,.071f,head*1.08f);
+                foreach (var side in new[] {-1f, 1f})
+                {
+                    Piece(side*.127f,.398f,0,.015f,.059f,.053f,steel);
+                    Piece(side*.108f,.398f,.057f,.018f,.06f,.012f,head*1.16f);
+                }
+                break;
+            case ItemKind.Axe:
+                var ash = new Vector3(.63f,.41f,.23f);
+                Piece(0,.24f,0,.032f,.34f,.027f,ash,.055f,Surface.Timber);
+                Piece(.013f,-.062f,0,.041f,.055f,.034f,ash*.83f,.11f,Surface.Timber);
+                Piece(0,.58f,0,.072f,.055f,.041f,Iron);
+                Piece(-.104f,.55f,0,.081f,.069f,.032f,Iron,.33f);
+                Piece(-.174f,.527f,0,.035f,.074f,.016f,steel,.18f);
+                break;
+            case ItemKind.Board:
+                var plank = new Vector3(.63f,.43f,.26f);
+                Piece(0,.28f,0,.083f,.49f,.018f,plank,material:Surface.Timber);
+                Piece(-.039f,.766f,-.004f,.041f,.024f,.014f,plank*.92f,.11f,Surface.Timber);
+                break;
+            case ItemKind.ScrapMetal:
+                var oxidized = new Vector3(.49f,.32f,.23f);
+                Piece(0,.105f,0,.131f,.084f,.018f,oxidized,-.21f,Surface.Rust);
+                Piece(-.055f,.18f,.021f,.034f,.07f,.02f,Iron,.55f);
+                Piece(.076f,.16f,.027f,.035f,.105f,.026f,steel,-.48f);
+                Piece(0,.093f,.028f,.072f,.015f,.017f,Iron,.35f);
+                break;
             case ItemKind.Bat:
             case ItemKind.WireBat:
                 var oak = new Vector3(.62f,.35f,.17f);

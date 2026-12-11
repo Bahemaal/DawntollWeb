@@ -24,7 +24,7 @@ internal static class AnimalBehavior
                 var owner = Array.Find(players, p => p.Id == animal.Owner && p.Health > 0);
                 if (owner == null) continue;
                 var quarry = owner.Quarry;
-                var walker = quarry is { IsWalker: true } ? Array.Find(walkers, w => w.Id == quarry.Id && w.Health > 0) : null;
+                var walker = quarry is { IsWalker: true } ? Array.Find(walkers, w => w.Id == quarry.Id && w.Health > 0 && w.Roof == null) : null;
                 var prey = quarry is { IsWalker: false } ? Array.Find(animals, a => a.Id == quarry.Id && a.Health > 0 && a.Owner == 0) : null;
                 var destination = walker?.Position ?? prey?.Position;
                 if (destination is { } target && target.DistanceSquared(owner.Position) <= DogLeash * DogLeash &&
@@ -39,7 +39,7 @@ internal static class AnimalBehavior
                 continue;
             }
 
-            var nearest = players.Where(p => p.Health > 0 && p.Lift < 125).MinBy(p => p.Position.DistanceSquared(animal.Position));
+            var nearest = players.Where(p => p.Health > 0 && p.Lift < 125 && p.Roof == null).MinBy(p => p.Position.DistanceSquared(animal.Position));
             if (animal.Kind == AnimalKind.Bear)
             {
                 var walker = TargetWalker(walkers, animal.Position, BearDetection, animal.Home, 1800);
@@ -84,7 +84,7 @@ internal static class AnimalBehavior
         var shortest = clearance * clearance;
         foreach (var walker in walkers)
         {
-            if (walker.Health == 0) continue;
+            if (walker.Health == 0 || walker.Roof != null) continue;
             var distance = dog.Position.DistanceSquared(walker.Position);
             if (distance >= clearance * clearance) continue;
             if (distance < shortest)
@@ -115,7 +115,7 @@ internal static class AnimalBehavior
     }
 
     private static Walker? TargetWalker(Walker[] walkers, GroundPoint from, int reach, GroundPoint anchor, int leash) =>
-        walkers.Where(w => w.Health > 0 && w.Position.DistanceSquared(from) <= reach * reach &&
+        walkers.Where(w => w.Health > 0 && w.Roof == null && w.Position.DistanceSquared(from) <= reach * reach &&
             w.Position.DistanceSquared(anchor) <= leash * leash).MinBy(w => w.Position.DistanceSquared(from));
 
     private static void Engage(ValleyMap map, WildAnimal[] animals, WildAnimal animal, GroundPoint target,

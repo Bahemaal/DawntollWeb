@@ -256,11 +256,13 @@ checks.Add(("pack limit, healing and naming survive synchronization and saving",
     Assert(saved.Life!.Animals[injured].Name == "Гром" && saved.Life.Animals[wolves[3].Id].Name == null);
 }));
 
-Check("only current save versions and formats can resume", () =>
+Check("current and supported legacy save versions can resume", () =>
 {
     var frame = new RailwayGame([1], 7281).State;
     var current = new CrewCheckpoint(SignalCodec.Version, Guid.NewGuid(), true, 1, 1, false, 1, true, [], frame);
     Assert(CrewLobby.Load(current.ToJson(), out var unsupported) is not null && !unsupported);
+    var legacy = current with { Version = "0.1.6", World = new RailwayGame([1], 7281, layout: 1).State };
+    Assert(CrewLobby.Load(legacy.ToJson(), out unsupported)?.World is { Layout: 1 } && !unsupported);
     foreach (var version in new[] { "0.1.3", "0.1.4", "0.1.5", "0.1.9", "0.1.10" })
         Assert(CrewLobby.Load((current with { Version = version }).ToJson(), out unsupported) == null && unsupported);
     var old = System.Text.Json.Nodes.JsonNode.Parse(current.ToJson())!.AsObject();
@@ -943,16 +945,24 @@ Check("rail bends and damaged wall and roof bays reproduce from the world seed",
     Assert(a.Shelters.Any(s=>s.Shell.Panels.Any(p=>p.Sill==0)));
     Assert(!a.FreightCar.Shell.Panels.SequenceEqual(c.FreightCar.Shell.Panels));
     Assert(a.Shelters.Any(s=>Math.Abs(s.Center.Z)>6400));
+    Assert(a.Defense!.Sockets.SequenceEqual(b.Defense!.Sockets));
     foreach (var site in a.Shelters.Where(s=>!s.IsRailcar))
     {
-        Assert(site.Walls.Length*2 < site.Shell.Panels.Length);
+        var defense = a.Defense.Sites.FirstOrDefault(candidate => candidate.Shelter == site);
+        if (defense == null) Assert(site.Walls.Length*2 < site.Shell.Panels.Length);
+        else
+        {
+            var breaches = a.Defense.Sockets.Where(socket => socket.SiteId == defense.Id).ToArray();
+            Assert(breaches.Length == 2 && breaches.All(socket => a.CanStand(socket.Position, 0)));
+            Assert(a.CanStand(site.Door, 0));
+        }
         foreach (var panel in site.Shell.Panels)
         foreach (var other in site.Shell.Panels.Where(p=>p!=panel))
             Assert(!panel.Bounds.Overlaps(other.Bounds));
         foreach (var roof in site.Shell.Roof)
         {
             Assert(site.RoofUnderside(roof,roof.Bounds.Left)>=site.WallHeight && site.RoofUnderside(roof,roof.Bounds.Right)>=site.WallHeight);
-            Assert(site.Shell.Panels.Any(p=>p.Crown>0 && p.Bounds.Overlaps(roof.Bounds)));
+            Assert(site.Shell.Panels.Any(p=>(p.Crown>0 || p.Sill>=site.WallHeight) && p.Bounds.Overlaps(roof.Bounds)));
         }
     }
 });
@@ -980,7 +990,7 @@ Check("each house has a portable candle which survives a throw and checkpoint re
 
 Check("only a wrench installs local salvage once and replicas restore the same solid wall", () =>
 {
-    var game = new RailwayGame([1],23);
+    var game = new RailwayGame([1],23,layout:1);
     var repair = game.Map.Repairs[0];
     var player = game.State.Players[0] with { Position=repair.Fallen };
     var items = game.State.Supplies.ToArray();
@@ -1142,6 +1152,36 @@ Check("a lone crew member collects parts, repairs the train and leaves at sunris
     while (game.State.Tick < RailwayGame.SunriseTick) game.Step();
     Assert(game.State.Departed);
 });
+
+Check("dawn starts at two minutes and train repair remains possible after four minutes", () =>
+{
+    var initial = new RailwayGame([1], 42);
+    Assert(RailwayGame.SunriseTick == 1200);
+    var moment = initial.State with { Tick = RailwayGame.SunriseTick - 1 };
+    var ready = new RailwayGame(moment with { Repaired = RailwayGame.RepairCost });
+    ready.Step();
+    Assert(ready.State.Departed && ready.State.Tick == RailwayGame.SunriseTick);
+
+    var nearTrain = moment.Players[0] with { Position = RailwayGame.Train };
+    var carriedPart = moment.Supplies[0] with { Available = false, Carrier = nearTrain.Id };
+    var host = new RailwayGame(moment with
+    {
+        Tick = 2399,
+        Players = [nearTrain],
+        Supplies = [carriedPart, .. moment.Supplies.Skip(1)],
+        Repaired = RailwayGame.RepairCost - 1
+    });
+    var guest = new RailwayGame(host.State);
+    Assert(guest.Apply(host.Step()));
+    Assert(host.State is { Tick: 2400, Departed: false } && !guest.State.Departed);
+    var save = new CrewCheckpoint(SignalCodec.Version, Guid.NewGuid(), true, 1, 1, false, 1, true, [], host.State);
+    Assert(CrewLobby.Load(save.ToJson())?.World is { Tick: 2400, Departed: false });
+    host.Input(nearTrain.Id, new(0, 0, nearTrain.Heading, false, true));
+    Assert(guest.Apply(host.Step()) && guest.State.Departed && host.State.Tick == 2401);
+});
+
+Check("roof ladder, cannon, and awning replicate", RoofDefenseChecks.Run);
+Check("building salvage, staging, fastening, and reinforcement persist", BuildingDefenseChecks.Run);
 
 Check("fallen zombie joints settle, wake under another player's feet and replicate after a reload", () =>
 {

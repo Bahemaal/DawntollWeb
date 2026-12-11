@@ -59,20 +59,35 @@ public sealed partial class ValleyRenderer
             var prior=interval.Start.Walkers;
             var old=(uint)w.Id<(uint)prior.Length && prior[w.Id].Id==w.Id ? prior[w.Id] : Array.Find(prior,x=>x.Id==w.Id) ?? w;
             if((interval.Tick<interval.End.Tick ? old.Health : w.Health)==0) continue;
-            var at=Position(w.Position);
+            var at=WalkerPosition(w);
             var impact=interval.Tick>=w.HitTick ? w : old;
-            Figure(~w.Id,Position(old.Position),at,old.Heading,w.Heading,interval.Blend,dt,false,
+            Figure(~w.Id,WalkerPosition(old),at,old.Heading,w.Heading,interval.Blend,dt,false,
                 hit:HitStrength(interval.Tick,impact.HitTick),push:new(impact.PushX,0,impact.PushZ),
                 output:Distant(at) ? _distantFigures : _instances,barbedWire:w.BarbedWire,
-                attack:AttackPose(interval,old,w));
+                attack:AttackPose(interval,old,w),roof:w.Roof);
         }
         void Player(PlayerState p)
         {
             if(p.Health==0) return;
             var old=Array.Find(interval.Start.Players,x=>x.Id==p.Id) ?? p;
             if(old.Health==0) old=p;
-            Figure(p.Id,PlayerPosition(old),PlayerPosition(p),old.Heading,p.Heading,interval.Blend,dt,p.Lift>0,
-                WorldInventory.Held(interval.End.Supplies,p.Id)!=null,output:p.Id!=localId && Distant(PlayerPosition(p)) ? _distantFigures : _instances);
+            var tool = WorldInventory.Held(interval.End.Supplies,p.Id);
+            var job = Work(interval,p.Id);
+            var stroke = job == null ? 0 : WorkStroke(job,interval.Tick);
+            var output=p.Id!=localId && Distant(PlayerPosition(p)) ? _distantFigures : _instances;
+            Figure(p.Id,PlayerPosition(old),PlayerPosition(p),old.Heading,p.Heading,interval.Blend,dt,
+                p.Lift>0 && p.Roof==null,tool!=null,output:output,roof:p.Roof,working:job!=null,stroke:stroke);
+            if (job==null || tool==null || p.Id==localId) return;
+            var yaw = old.Heading*MathF.PI/180+MathF.IEEERemainder((p.Heading-old.Heading)*MathF.PI/180,MathF.Tau)*interval.Blend;
+            var hand = Vector3.Lerp(PlayerPosition(old),PlayerPosition(p),interval.Blend)+
+                Rotate(WorkHand(stroke)*ActorAppearance.CrewHeight(p.Id),yaw);
+            var first=_instances.Count;
+            Item(tool.Kind,hand,yaw,.12f,1,variant:tool.Id,pitch:-.42f+.99f*stroke,dirt:tool.Dirt);
+            if (output==_distantFigures)
+            {
+                output.AddRange(_instances.GetRange(first,_instances.Count-first));
+                _instances.RemoveRange(first,_instances.Count-first);
+            }
         }
         foreach(var p in interval.End.Players) if(p.Id!=localId) Player(p);
         WildlifePose(interval, eye, dt);
@@ -87,6 +102,7 @@ public sealed partial class ValleyRenderer
 
     private static float HitStrength(float tick, int hit) =>
         hit > 0 ? Math.Clamp(1 - Math.Max(0,tick-hit)/3.2f,0,1) : 0;
+    private static Vector3 WorkHand(float stroke) => new(.30f,1.42f-.38f*stroke,.31f+.23f*stroke);
 
     private static (float Windup,float Strike) AttackPose(RenderInterval interval,Walker old,Walker walker)
     {
@@ -105,13 +121,15 @@ public sealed partial class ValleyRenderer
 
     private void Figure(int key,Vector3 from,Vector3 to,int before,int after,float blend,float dt,bool airborne,
         bool carrying=false,FallenRig? rig=null,float hit=0,Vector3 push=default,List<Instance>? output=null,bool barbedWire=false,
-        (float Windup,float Strike) attack=default)
+        (float Windup,float Strike) attack=default,RoofRoute? roof=null,bool working=false,float stroke=0)
     {
         var infected=key<0;
         var variant=ActorAppearance.Seed(key,_costumeSeed);
         var style=(int)(variant%5);
         var root=Vector3.Lerp(from,to,blend);
         var yaw=before*MathF.PI/180+MathF.IEEERemainder((after-before)*MathF.PI/180,MathF.Tau)*blend;
+        var climbing=roof?.Travel is RoofTravel.Up or RoofTravel.Down;
+        if (climbing) yaw=MathF.PI;
         Stride? gait;
         if(rig!=null) gait=new(root,0);
         else if(!_strides.TryGetValue(key,out gait)) _strides[key]=gait=new(root,variant%13*.073f);
@@ -272,9 +290,11 @@ public sealed partial class ValleyRenderer
             var drag=infected && side==badSide;
             var ankle=new Vector3(side*.108f,.084f,0)+travel*(stride*cycle*weight*(drag ? .72f : 1));
             var worldFoot=root+Rotate(ankle*height,yaw);
-            var floor=rig==null ? (float)map.WalkingHeight(new((int)(worldFoot.X*100),(int)(worldFoot.Z*100)))*.01f : root.Y;
+            var floor=rig==null && roof==null ? (float)map.WalkingHeight(new((int)(worldFoot.X*100),(int)(worldFoot.Z*100)))*.01f : root.Y;
             ankle.Y+=airborne ? .12f : Math.Clamp((floor-root.Y)/height,-.23f,.23f);
             ankle.Y+=MathF.Sin(swing*MathF.PI)*weight*(drag ? .043f : .16f);
+            var rung = climbing ? MathF.Sin(root.Y*MathF.PI/.275f) * side : 0;
+            if (climbing) ankle+=new Vector3(0,.12f+.145f*rung,.11f);
             var hip=hips+new Vector3(side*.103f,0,0);
             var axis=Vector3.Normalize(ankle-hip);
             var forward=Vector3.Normalize(Vector3.UnitZ-axis*axis.Z);
@@ -303,6 +323,16 @@ public sealed partial class ValleyRenderer
             {
                 elbow=arm+new Vector3(.055f,-.265f,.091f);
                 wrist=new(.28f,.99f,.38f);
+            }
+            if (climbing)
+            {
+                elbow=arm+new Vector3(side*.07f,.025f,.17f);
+                wrist=arm+new Vector3(side*.055f,.24f-.16f*rung,.30f);
+            }
+            if (working && side>0)
+            {
+                elbow=arm+new Vector3(.095f,.04f-.19f*stroke,.12f+.08f*stroke);
+                wrist=WorkHand(stroke);
             }
             Bind(arm,elbow,left ? Joint.LeftShoulder : Joint.RightShoulder,left ? Joint.LeftElbow : Joint.RightElbow);
             Bone(arm,elbow,.083f,.085f,coat,outerwear);
