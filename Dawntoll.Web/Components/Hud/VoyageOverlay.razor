@@ -47,7 +47,7 @@ else
         else
         {
             <strong>Соберите детали и почините локомотив</strong>
-            <span>@Frame.Repaired из @RailwayGame.RepairCost · до рассвета @Clock</span>
+            <span>@Frame.Repaired из @RailwayGame.RepairCost · @(Frame.Tick < Run.SunriseAt(Frame.Layout) ? $"до рассвета {Clock}" : "рассвело")</span>
         }
     </div>
 }
@@ -64,7 +64,7 @@ else
     };
     private string Clock {
         get {
-            var deadline=Run.Phase==VoyagePhase.Hold ? Run.Since+Run.HoldTicks : Run.Arrival+RailwayGame.SunriseTick;
+            var deadline=Run.Phase==VoyagePhase.Hold ? Run.DepartureAt(Frame.Layout) : Run.SunriseAt(Frame.Layout);
             var seconds=Math.Max(0,deadline-Frame.Tick+9)/10;
             return $"{seconds/60}:{seconds%60:00}";
         }

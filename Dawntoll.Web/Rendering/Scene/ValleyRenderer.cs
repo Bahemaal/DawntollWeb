@@ -40,6 +40,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         _lanterns=ValleyLanterns.Place(map,seed);
         var terrain=await new ValleyTerrain(map,seed).BuildAsync(new(seed ^ 0x7d13),cancel);
         cancel.ThrowIfCancellationRequested();
+        if (FilmShot==Voyage.DayShot) _film.PrepareDaylight();
         await gpu.InvokeVoidAsync("stageLandscape",seed,terrain.Vertices,terrain.Indices,Scenery(),RollingStock(),Foundation());
         _prepared=true;
     }
@@ -55,6 +56,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
     private Vector3 _travel;
     private bool _watchingBody;
     private bool _flying;
+    private bool _atCannon;
     private static readonly Vector3 Iron = new(.16f,.22f,.21f);
     private static readonly Vector3 Timber = new(.46f,.30f,.19f);
     public int Heading => ((int)Math.Round(_yaw * 180 / Math.PI) % 360 + 360) % 360;
@@ -74,6 +76,8 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
     private byte[] Scene(WorldFrame frame, WorldFrame start)
     {
         _instances.Clear();
+        GroundDefense(frame);
+        RoofCannons(frame,start);
         foreach (var item in frame.Supplies.Where(s=>s.FittedAt>0))
             Rebuilding(item,start.Tick,frame.Tick);
         foreach(var s in frame.Supplies.Where(s=>s.Available && !s.Stowed && s.Kind!=ItemKind.Candle))
@@ -90,13 +94,15 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
                 _eye=PlayerPosition(previous)+new Vector3(0,1.65f,0);
                 _travel=PlayerPosition(player)-PlayerPosition(previous);
             }
-            else if (!frame.Voyage.Cinematic) Carried(player,previous,frame.Supplies);
+            else if (!frame.Voyage.Cinematic && frame.Defense?.Jobs.Any(job=>job.PlayerId==player.Id)!=true &&
+                start.Defense?.Jobs.Any(job=>job.PlayerId==player.Id)!=true) Carried(player,previous,frame.Supplies);
         }
         if (frame.Life is { } life) DroneHull(life, start.Life ?? life);
         return InstanceBytes();
     }
 
     private Vector3 PlayerPosition(PlayerState player) => Position(player.Position)+Vector3.UnitY*(player.Lift*.01f);
+    private Vector3 WalkerPosition(Walker walker) => Position(walker.Position)+Vector3.UnitY*(walker.Lift*.01f);
 
     private void Carried(PlayerState player, PlayerState previous, Supply[] items)
     {
@@ -152,7 +158,8 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
                 _instances.AddRange(ItemPose(item));
             gpu.InvokeVoid("upload",actors,body,InstanceBytes());
             CandleScene.Upload(gpu,map,_lanterns,localId,interval.Start,frame);
-            var held = localId == 0 ? null : WorldInventory.Held(frame.Supplies,localId);
+            var held = localId == 0 || frame.Cannons?.Any(cannon=>cannon.OperatorId==localId)==true
+                ? null : WorldInventory.Held(frame.Supplies,localId);
             var appearance = (held?.Id, held?.Kind, held?.Dirt ?? 0);
             if (_frame == null || appearance != _held) { gpu.InvokeVoid("equip",HeldModel(held)); _held=appearance; }
             _frame=frame;
@@ -166,7 +173,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         if(_sound!=null) { _sound.Listener=eye; _sound.Riding=interval.End.Voyage.Phase is VoyagePhase.Travel or VoyagePhase.Victory; }
         Animate(gpu,interval,now,eye);
         _sound?.Update(gpu,interval.Start,now);
-        var dawn=interval.End.Voyage.Light(interval.Tick);
+        var dawn=interval.End.Voyage.Light(interval.Tick,interval.End.Layout);
         if (interval.End.Voyage.Phase is VoyagePhase.Travel or VoyagePhase.Victory)
             dawn = FilmShot switch { 1 => .05f, 2 => .62f, Voyage.DayShot => 1, Voyage.ArrivalShot => 0, _ => dawn };
         var light=ValleyLight.At(map.Sky,dawn);
@@ -215,15 +222,26 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         }
         var drone = frame.Life?.Drone;
         var flying = !frame.Departed && drone?.Pilot == localId;
-        if(_watchingBody || _flying != flying)
+        var cannon = frame.Departed ? null : frame.Cannons?.FirstOrDefault(c=>c.OperatorId==localId);
+        var atCannon = cannon!=null;
+        if(_watchingBody || _flying != flying || _atCannon != atCannon)
         {
             _watchingBody=false;
             _flying=flying;
-            _yaw=(flying ? drone!.Heading : player.Heading)*MathF.PI/180;
-            _pitch=-.035f;
+            _atCannon=atCannon;
+            _yaw=(flying ? drone!.Heading : cannon?.Heading ?? player.Heading)*MathF.PI/180;
+            _pitch=cannon==null ? -.035f : cannon.Pitch*MathF.PI/180;
         }
         _yaw+=mouseX*.003f+stickX*seconds*2.7f;
         _pitch=Math.Clamp(_pitch-mouseY*.003f-stickY*seconds*2,-1,.8f);
+        if (cannon!=null)
+        {
+            var offset = MathF.IEEERemainder(_yaw-MathF.PI,MathF.Tau);
+            _yaw=MathF.PI+Math.Clamp(offset,-65*MathF.PI/180,65*MathF.PI/180);
+            _pitch=Math.Clamp(_pitch,-60*MathF.PI/180,-8*MathF.PI/180);
+            Draw(gpu,interval,now,PlayerPosition(frame.Players.First(p=>p.Id==localId))+Vector3.UnitY*1.65f,_yaw,_pitch,0,0);
+            return;
+        }
         if (flying)
         {
             var current = interval.End.Life?.Drone;
@@ -237,6 +255,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         var eye=_eye+_travel*interval.Blend;
         var lastSwing=player.LastSwingTick;
         var swing=lastSwing==0 ? 0 : MathF.Sin(MathF.PI*Math.Clamp((interval.Tick-lastSwing)/RailwayGame.SwingDurationTicks,0,1));
+        if (Work(interval,localId) is { } job) swing=WorkStroke(job,interval.Tick);
         Draw(gpu,interval,now,eye,_yaw,_pitch,0,swing);
     }
 
@@ -248,9 +267,10 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         {
             var sample=focus+offset*(i/24f);
             var p=new GroundPoint((int)(sample.X*100),(int)(sample.Z*100));
-            if(!map.CanStand(p,9) || sample.Y<(float)map.WalkingHeight(p)*.01f+.12f) break;
             var site=map.Shelters.FirstOrDefault(s=>s.Bounds.Contains(p));
-            if(site?.Ceiling(p) is int ceiling && sample.Y>(site.FloorHeight+ceiling-10)*.01f) break;
+            var above=site!=null && focus.Y>(site.FloorHeight+site.WallHeight+site.RoofRise)*.01f;
+            if((!above && !map.CanStand(p,9)) || sample.Y<(float)map.WalkingHeight(p)*.01f+.12f) break;
+            if(!above && site?.Ceiling(p) is int ceiling && sample.Y>(site.FloorHeight+ceiling-10)*.01f) break;
             eye=sample;
         }
         return eye;

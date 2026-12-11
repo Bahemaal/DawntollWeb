@@ -1,3 +1,4 @@
+using Dawntoll.Core.Simulation.Defense;
 using Dawntoll.Core.Networking;
 using Dawntoll.Core.Simulation;
 using Dawntoll.Core.World;
@@ -9,12 +10,15 @@ namespace Dawntoll.Core.Multiplayer;
 public sealed record ReturnPass(int Name, string Secret);
 public sealed record CrewCheckpoint(string Version, Guid Crew, bool Host, int Name, int Captain, bool Shared, int Capacity, bool Started, ReturnPass[] Passes, WorldFrame? World, SignalRoute? Route = null, DateTimeOffset? StartedAt = null)
 {
-    public const int CurrentFormat = 1;
+    public const int CurrentFormat = 3;
     public const string UnsupportedMessage = "Эта версия сохранения больше не поддерживается.";
 
     [System.Text.Json.Serialization.JsonRequired]
     public int Format { get; init; } = CurrentFormat;
     public string ToJson() => JsonSerializer.Serialize(this, WireJsonContext.Default.CrewCheckpoint);
+
+    public static bool Supports(string? version, int format) =>
+        format == CurrentFormat && version == SignalCodec.Version;
 }
 
 public sealed partial class CrewLobby
@@ -49,8 +53,8 @@ public sealed partial class CrewLobby
             {
                 if (JsonNode.Parse(json) is not JsonObject node) return null;
                 if (node["version"] is not JsonValue version || !version.TryGetValue<string>(out var savedVersion)) return null;
-                if (savedVersion != SignalCodec.Version || node["format"] is not JsonValue format ||
-                    !format.TryGetValue<int>(out var savedFormat) || savedFormat != CrewCheckpoint.CurrentFormat)
+                if (node["format"] is not JsonValue format ||
+                    !format.TryGetValue<int>(out var savedFormat) || !CrewCheckpoint.Supports(savedVersion, savedFormat))
                 {
                     unsupported = true;
                     return null;
@@ -62,7 +66,7 @@ public sealed partial class CrewLobby
             catch (JsonException) { return null; }
         }
         if (data == null) return null;
-        if (data.Version != SignalCodec.Version || data.Format != CrewCheckpoint.CurrentFormat)
+        if (!CrewCheckpoint.Supports(data.Version, data.Format))
         {
             unsupported = true;
             return null;
@@ -91,13 +95,14 @@ public sealed partial class CrewLobby
         && frame.Players is { Length: >= 1 and <= 6 } && frame.Players.All(p => p != null && Callsign.IsValid(p.Id))
         && frame.Life != null && ValleyLife.Valid(frame.Life, frame.Players, frame.Tick)
         && frame.Players.Select(p => p.Id).Distinct().Count() == frame.Players.Length
-        && frame.Supplies is { Length: WorldInventory.ItemCount or WorldInventory.FirstScrap }
+        && frame.Supplies is not null && frame.Supplies.Length == WorldInventory.ExpectedItemCount(frame.Layout)
         && frame.Supplies.All(s => s != null && s.Id >= 0 && s.Id < frame.Supplies.Length
             && Enum.IsDefined(s.Kind) && (s.Id is >= WorldInventory.RackItemCount and < WorldInventory.FirstCandle)==(s.Kind==ItemKind.WallSection)
             && (s.Id is >= WorldInventory.FirstCandle and < WorldInventory.FirstMeat)==(s.Kind==ItemKind.Candle)
-            && (s.Id is >= WorldInventory.FirstMeat and < WorldInventory.FirstScrap)==(s.Kind==ItemKind.Meat)
-            && (s.Id>=WorldInventory.FirstScrap)==(s.Kind==ItemKind.Scrap)
-            && (s.NoiseTick == 0 || s.Kind == ItemKind.Scrap && s.NoiseTick > 0 && s.NoiseTick <= frame.Tick && s.Available && !s.Stowed && s.Flight == null)
+            && (s.Id is >= WorldInventory.FirstMeat and < WorldInventory.ItemCount)==(s.Kind==ItemKind.Meat)
+            && (s.Id < WorldInventory.ItemCount ? s.Kind < ItemKind.Hammer : WorldInventory.NewItemKind(s.Id)==s.Kind)
+            && (frame.Layout < ValleyMap.DefenseLayoutVersion || s.Kind != ItemKind.WallSection || !s.Available && s.Carrier==0 && s.FittedAt==0 && s.Flight==null)
+            && (s.NoiseTick==0 || s.Kind==ItemKind.ScrapMetal && s.NoiseTick>0 && s.NoiseTick<=frame.Tick && s.Available && !s.Stowed && s.Flight==null)
             && (s.Kind==ItemKind.Meat ? s.Quantity is >= 0 and <= ValleyLife.MaxRations &&
                 (s.Quantity > 0 ? s.Available || s.Carrier != 0 : !s.Available && s.Carrier == 0 && s.Flight == null) : s.Quantity==0)
             && s.Dirt is >= 0 and <= WorldInventory.MaxDirt && (s.Dirt == 0 || s.Kind is ItemKind.Wrench or ItemKind.Bat or ItemKind.WireBat)
@@ -106,7 +111,12 @@ public sealed partial class CrewLobby
         && frame.Supplies.Where(s => s.Carrier != 0).GroupBy(s => s.Carrier).All(group => group.Count() == 1)
         && frame.Supplies.Select(s => s.Id).Distinct().Count() == frame.Supplies.Length
         && frame.Walkers is { Length: > 0 and <= RailwayGame.WalkerCount } && frame.Walkers.All(w => w != null && w.HitTick >= 0 && w.HitTick <= frame.Tick && w.PushX is >= -42 and <= 42 && w.PushZ is >= -42 and <= 42 && w.Id is >= 0 and < RailwayGame.WalkerCount)
-        && frame.Walkers.Select(w => w.Id).Distinct().Count() == frame.Walkers.Length;
+        && frame.Walkers.Select(w => w.Id).Distinct().Count() == frame.Walkers.Length
+        && DefenseState.Valid(frame.Defense, frame.Layout, frame.Tick, frame.Players, frame.Supplies)
+        && (frame.Layout < ValleyMap.DefenseLayoutVersion
+            ? (frame.Cannons == null || frame.Cannons.Length == 0) && frame.Players.All(p => p.Roof == null)
+                && frame.Walkers.All(w => w.Roof == null && w.Lift == 0) && frame.Supplies.All(s => s.RoofSurface == 0)
+            : RoofDefense.Valid(new(frame.Seed, frame.Layout), frame.Cannons, frame.Players, frame.Walkers, frame.Tick, frame.Supplies));
 
     public void RestoreHost(CrewCheckpoint data)
     {

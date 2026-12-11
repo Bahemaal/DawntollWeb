@@ -1,3 +1,4 @@
+using Dawntoll.Core.Simulation.Defense;
 using Dawntoll.Core.Simulation;
 using Dawntoll.Core.World;
 using System.Numerics;
@@ -16,7 +17,7 @@ public sealed partial class ValleyRenderer
         var flat = item.Kind != ItemKind.Part || item.Id % 3 == 2;
         var pitch = flat ? MathF.PI * .5f : 0;
         if (item.Stowed) yaw = 0;
-        else if (item.Flight == null)
+        else if (item.Flight == null && item.RoofSurface == 0)
         {
             var dx = (float)(map.GroundHeight(point.Offset(12,0)) - map.GroundHeight(point.Offset(-12,0))) / 24;
             var dz = (float)(map.GroundHeight(point.Offset(0,12)) - map.GroundHeight(point.Offset(0,-12))) / 24;
@@ -28,7 +29,8 @@ public sealed partial class ValleyRenderer
             }
         }
         var start = _instances.Count;
-        var scale = item.Stowed ? (item.Kind == ItemKind.WallSection ? .32f : .77f) : item.Kind==ItemKind.WallSection ? 1 : 1.35f;
+        var scale = item.Stowed ? (item.Kind is ItemKind.WallSection or ItemKind.Board ? .32f : .77f)
+            : item.Kind is ItemKind.WallSection or ItemKind.Board ? 1 : 1.35f;
         Item(item.Kind,new(point.X*.01f,0,point.Z*.01f),yaw,0,scale,variant:item.Id,pitch:pitch,dirt:item.Dirt);
         var pieces = _instances.GetRange(start,_instances.Count-start).ToArray();
         _instances.RemoveRange(start,pieces.Length);
@@ -43,7 +45,7 @@ public sealed partial class ValleyRenderer
                 var vertex = piece.Origin + Vector3.Transform(new Vector3(x,y,z)*piece.Scale,rotation);
                 var ground = new GroundPoint((int)MathF.Round(vertex.X*100),(int)MathF.Round(vertex.Z*100));
                 var level = item.Stowed ? map.FreightCar.FloorHeight + RackTop*100 :
-                    item.Flight?.Elevation ?? map.ItemSupportHeight(ground);
+                    item.Flight?.Elevation ?? RoofDefense.ItemElevation(map,item) ?? map.ItemSupportHeight(ground);
                 support = Math.Max(support, (float)level*.01f - vertex.Y);
             }
         }
