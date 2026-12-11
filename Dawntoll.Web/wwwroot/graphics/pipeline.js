@@ -29,7 +29,7 @@ export async function createPipeline(canvas, screen, preview, sound, vertexSourc
   gl.uniform1i(gl.getUniformLocation(program, 'nearMap'),1);
   const nearWindow = gl.getUniformLocation(program,'nearWindow');
   const shadowWindow = gl.getUniformLocation(depthProgram,'shadowWindow');
-  const {buffer, bodyMesh, bodyElements, distantElements, instanceStride, batch, upload, releaseLandscape} = createGeometry(gl, vertices, bodyVertices, bodyIndices, distantIndices);
+  const {buffer, bodyMesh, bodyElements, distantElements, instanceStride, batch, upload, releaseLandscape, releaseLayer, instances} = createGeometry(gl, vertices, bodyVertices, bodyIndices, distantIndices);
   let terrain = batch(true), scenery = batch(false), train = batch(false);
   const actors = batch(false);
   const figures=batch(false,true), self=batch(false,true), distant=batch(false,true,true);
@@ -57,12 +57,6 @@ export async function createPipeline(canvas, screen, preview, sound, vertexSourc
   const shadowHand=gl.getUniformLocation(depthProgram,'inHand');
   const shadowHandTransform=gl.getUniformLocation(depthProgram,'handToWorld');
   const handPose=new Float32Array(16);
-  function instances(layer) {
-    if (!layer.count) return;
-    gl.bindVertexArray(layer.vao);
-    if (layer.rounded) gl.drawElementsInstanced(gl.TRIANGLES,layer.vertices,gl.UNSIGNED_BYTE,0,layer.count);
-    else gl.drawArraysInstanced(gl.TRIANGLES, 0, layer.vertices, layer.count);
-  }
   const casters=lampCasters(gl,batch,instances,instanceStride);
   function world(projection, aspect, blend, dawn, departure, includeLocal, planes=null,draw=instances,fpv=false) {
     gl.uniform4f(projection,aspect,blend,dawn,0);
@@ -87,7 +81,7 @@ export async function createPipeline(canvas, screen, preview, sound, vertexSourc
     draw(train);
     draw(freight);
     gl.uniform4f(projection,aspect,blend,dawn,0);
-    draw(scenery);
+    draw(scenery,planes);
     if (!includeLocal) gl.disable(gl.CULL_FACE);
     gl.bindVertexArray(terrain.vao);
     gl.vertexAttrib3f(2,0,0,0);
@@ -275,8 +269,7 @@ export async function createPipeline(canvas, screen, preview, sound, vertexSourc
     dispose() {
       if(staged) releaseLandscape(staged.layers,staged.elements);
       for (const layer of [terrain,foundation,scenery,train,actors,localBody,heldItem,freight,figures,self,distant,candles,heldCandle,freightCandles]) {
-        gl.deleteVertexArray(layer.vao);
-        gl.deleteBuffer(layer.data);
+        releaseLayer(layer);
       }
       gl.deleteBuffer(buffer);
       budget.dispose();

@@ -1,3 +1,5 @@
+import { partitionInstances, drawInstances } from './spatial/instance-batches.js';
+
 export function createGeometry(gl, vertices, bodyVertices, bodyIndices, distantIndices) {
   const buffer = gl.createBuffer();
   const attr = (location, size, stride, offset, divisor = 0) => {
@@ -44,12 +46,22 @@ export function createGeometry(gl, vertices, bodyVertices, bodyIndices, distantI
     gl.bufferData(gl.ARRAY_BUFFER, bytes, usage);
     target.count = bytes.byteLength / (4 * stride);
     if(stride===instanceStride) target.instances=new Float32Array(bytes.buffer,bytes.byteOffset,bytes.byteLength/4);
+    if(target.groups) for(const group of target.groups) releaseLayer(group);
+    target.groups=usage===gl.STATIC_DRAW && stride===instanceStride && target.count>512
+      ? partitionInstances(gl,target,batch,stride) : null;
+  }
+
+  function releaseLayer(layer) {
+    if(layer.groups) for(const group of layer.groups) releaseLayer(group);
+    gl.deleteVertexArray(layer.vao);
+    gl.deleteBuffer(layer.data);
   }
 
   function releaseLandscape(layers,indices) {
-    for (const layer of layers) { gl.deleteVertexArray(layer.vao); gl.deleteBuffer(layer.data); }
+    for (const layer of layers) releaseLayer(layer);
     gl.deleteBuffer(indices);
   }
 
-  return {buffer, bodyMesh, bodyElements, distantElements, instanceStride, batch, upload, releaseLandscape};
+  return {buffer, bodyMesh, bodyElements, distantElements, instanceStride, batch, upload, releaseLandscape, releaseLayer,
+    instances: (layer,planes)=>drawInstances(gl,layer,planes)};
 }

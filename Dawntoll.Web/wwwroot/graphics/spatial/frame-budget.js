@@ -1,10 +1,12 @@
+import { displayCadence } from '../timing/display-cadence.js';
+
 export function frameBudget(gl, preview) {
   const timer = preview ? null : gl.getExtension('EXT_disjoint_timer_query_webgl2');
-  const budgetMs = 1000 / 90 - 2;
   const samples = [];
   let scale = 1, frame = 0, pending = null, recording = false;
 
   function adjust() {
+    const budgetMs=displayCadence.frameMs-2;
     samples.sort((a, b) => a - b);
     const cost = samples[2];
     samples.length = 0;

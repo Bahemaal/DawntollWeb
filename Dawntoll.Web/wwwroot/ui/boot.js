@@ -1,3 +1,5 @@
+import '../graphics/timing/display-cadence.js';
+
 async function openDawntoll() {
   try {
     await Blazor.start();
