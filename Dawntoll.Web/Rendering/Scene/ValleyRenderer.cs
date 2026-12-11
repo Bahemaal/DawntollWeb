@@ -40,6 +40,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         _lanterns=ValleyLanterns.Place(map,seed);
         var terrain=await new ValleyTerrain(map,seed).BuildAsync(new(seed ^ 0x7d13),cancel);
         cancel.ThrowIfCancellationRequested();
+        if (FilmShot==Voyage.DayShot) _film.PrepareDaylight();
         await gpu.InvokeVoidAsync("stageLandscape",seed,terrain.Vertices,terrain.Indices,Scenery(),RollingStock(),Foundation());
         _prepared=true;
     }
