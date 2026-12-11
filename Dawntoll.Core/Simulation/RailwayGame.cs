@@ -331,8 +331,9 @@ public sealed class RailwayGame
                 {
                     var windup = walker.BarbedWire ? BarbedWindupTicks : WalkerWindupTicks;
                     walkers[i] = walker with { Heading = HeadingBetween(walker.Position, target.Position), Attack = new(target.Id, tick + windup) };
+                    continue;
                 }
-                continue;
+                if (distance<=55) continue;
             }
             var destination = huntAnimal ? animal!.Position : target?.Position ?? walker.Position;
             var speed = walker.BarbedWire ? 12 : 16;

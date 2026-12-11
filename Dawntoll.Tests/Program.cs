@@ -922,7 +922,7 @@ Check("barbed walkers move slower and deal double damage", () =>
     Assert(spawn.SequenceEqual(new RailwayGame([1], 8).State.Walkers));
 
     var player = new PlayerState(1, new(380, 920), Health: 3);
-    var walker = new Walker(2, player.Position.Offset(0, 140), 2);
+    var walker = new Walker(2, player.Position.Offset(0, RailwayGame.WalkerReach+45), 2);
     var frame = game.State with { Tick = 20, Players = [player], Walkers = [walker] };
     var regular = new RailwayGame(frame);
     var wrapped = new RailwayGame(frame with { Walkers = [walker with { BarbedWire = true }] });
