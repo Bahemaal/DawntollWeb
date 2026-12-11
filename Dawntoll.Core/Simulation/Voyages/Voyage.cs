@@ -9,8 +9,17 @@ public readonly record struct Voyage(int Leg, int Arrival, VoyagePhase Phase, in
 {
     public const int BoardingTicks = 48;
     public const int ShotTicks = 76;
+    public const int DayShot = 3;
+    public const int ArrivalShot = 4;
+    public const int DayShotTicks = 160;
     public const int VictoryTicks = 50;
-    public const int TravelTicks = 4 * ShotTicks;
+    public const int TravelTicks = 4 * ShotTicks + DayShotTicks;
+
+    public static int ShotStart(int shot) => shot * ShotTicks + (shot > DayShot ? DayShotTicks-ShotTicks : 0);
+    public static int ShotDuration(int shot) => shot == DayShot ? DayShotTicks : ShotTicks;
+    public static int TravelShot(float elapsed) => elapsed < ShotStart(DayShot)
+        ? Math.Clamp((int)(elapsed/ShotTicks),0,DayShot-1)
+        : elapsed < ShotStart(ArrivalShot) ? DayShot : ArrivalShot;
     [JsonIgnore] public int Level => Leg + 1;
     [JsonIgnore] public int HoldTicks => Level * 600;
     [JsonIgnore] public bool Cinematic => Phase is VoyagePhase.Boarding or VoyagePhase.Travel or VoyagePhase.Victory;

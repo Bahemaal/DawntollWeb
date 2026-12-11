@@ -168,7 +168,7 @@ public sealed partial class ValleyRenderer(int localId, int heading, ValleyMap m
         _sound?.Update(gpu,interval.Start,now);
         var dawn=interval.End.Voyage.Light(interval.Tick);
         if (interval.End.Voyage.Phase is VoyagePhase.Travel or VoyagePhase.Victory)
-            dawn = FilmShot switch { 1 => .05f, 2 => .62f, 3 => 0, _ => dawn };
+            dawn = FilmShot switch { 1 => .05f, 2 => .62f, Voyage.DayShot => 1, Voyage.ArrivalShot => 0, _ => dawn };
         var light=ValleyLight.At(map.Sky,dawn);
         var shadowDirection=light.ShadowDirection;
         var right=Vector3.Normalize(new Vector3(shadowDirection.Z,0,-shadowDirection.X));

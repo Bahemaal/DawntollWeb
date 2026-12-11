@@ -1230,6 +1230,20 @@ Check("a lone crew member collects parts and starts the timed hold", () =>
     Assert(game.State.Voyage.Phase == VoyagePhase.Hold && game.State.Voyage.HoldTicks == 600);
 });
 
+Check("the daytime panorama has its own duration and continuous shot boundaries", () =>
+{
+    for (var shot=0;shot<=Voyage.ArrivalShot;shot++)
+    {
+        var start=Voyage.ShotStart(shot);
+        var duration=Voyage.ShotDuration(shot);
+        Assert(Voyage.TravelShot(start)==shot);
+        Assert(Voyage.TravelShot(start+duration-.001f)==shot);
+        if (shot<Voyage.ArrivalShot) Assert(start+duration==Voyage.ShotStart(shot+1));
+        else Assert(start+duration==Voyage.TravelTicks);
+    }
+    Assert(Voyage.ShotDuration(Voyage.DayShot)==160);
+});
+
 Check("a voyage enforces dawn, crew survival and a synchronized overnight arrival", () =>
 {
     var initial = new RailwayGame([1, 2], 42).State;

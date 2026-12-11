@@ -176,7 +176,7 @@
             _renderer!.FilmShot=0;
         }
         if ((riding || frame.Voyage.Phase is VoyagePhase.Hold or VoyagePhase.Boarding) &&
-            _renderer!.FilmShot<3 && _ready==null && (_loading==null || _loading.IsCompleted))
+            _renderer!.FilmShot<Voyage.ArrivalShot && _ready==null && (_loading==null || _loading.IsCompleted))
         {
             _loading=PrepareShotAsync(game,Math.Max(shot,_renderer.FilmShot+1),_stop.Token);
         }
@@ -203,7 +203,7 @@
             var renderer=new ValleyRenderer(Lobby.LocalName.Id,stage.State.Players.First(p=>p.Id==Lobby.LocalName.Id).Heading,map) { FilmShot=shot };
             await renderer.StageAsync(_view!,seed,cancel);
             if (cancel.IsCancellationRequested || game.State.Seed!=origin.Seed && game.State.Seed!=seed) return;
-            if (shot==3) game.PrepareArrival(stage);
+            if (shot==Voyage.ArrivalShot) game.PrepareArrival(stage);
             _ready=(origin.Seed,stage,renderer);
         }
         catch (OperationCanceledException) when(cancel.IsCancellationRequested) { }
