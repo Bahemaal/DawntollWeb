@@ -11,7 +11,7 @@ public sealed record SignalEnvelope(int V, string SessionId, string Type, string
 public static class SignalCodec
 {
     public static string Version { get; } = typeof(SignalCodec).Assembly.GetName().Version!.ToString(3);
-    public const int Protocol = 4;
+    public const int Protocol = 5;
     public const int MaximumSize = 24000;
 
     public static string Encode(SessionDescription description, string sessionId, int callsignId = 1)

@@ -1209,6 +1209,60 @@ Check("replicas apply ordered deltas and identify damaged supplies", () =>
     Assert(!guest.Apply(host.Step()));
 });
 
+Check("landed scrap attracts nearby walkers, expires, and survives replication", () =>
+{
+    var game = new RailwayGame([1], 8);
+    var initial = game.State;
+    var legacy = new CrewCheckpoint(SignalCodec.Version, Guid.NewGuid(), true, 1, 1, false, 1, true, [],
+        initial with { Supplies = initial.Supplies.Take(WorldInventory.FirstScrap).ToArray() });
+    Assert(CrewLobby.Load(legacy.ToJson())==null);
+
+    var player = new PlayerState(1, new(380, 920), LastHitTick: 20);
+    var supplies = initial.Supplies.ToArray();
+    var id = WorldInventory.FirstScrap;
+    supplies[id] = supplies[id] with { Available = false, Carrier = player.Id };
+    var animals = initial.Life!.Animals.Select(a => a with { Health = 0, Harvested = true }).ToArray();
+    var setup = initial with {
+        Tick = 20, Players = [player], Supplies = supplies,
+        Walkers = [new(0, new(550, 1080), 2), new(1, new(3900, 900), 2)],
+        Life = initial.Life with { Animals = animals }
+    };
+    var host = new RailwayGame(setup);
+    var guest = new RailwayGame(host.State);
+    host.Input(player.Id, new(0, 0, 0, true, false));
+    Assert(guest.Apply(host.Step()));
+    Assert(host.State.Supplies[id] is { Flight: not null, NoiseTick: 0, Carrier: 0 });
+    for (var i = 0; i < 20 && host.State.Supplies[id].Flight != null; i++) Assert(guest.Apply(host.Step()));
+    var landed = host.State.Supplies[id];
+    Assert(landed.Flight == null && landed.NoiseTick == host.State.Tick && guest.State.Supplies[id] == landed);
+
+    var quietItems = host.State.Supplies.ToArray();
+    quietItems[id] = landed with { NoiseTick = 0 };
+    var held = host.State with { Repaired = 4, Voyage = new(0, 0, VoyagePhase.Hold, 99) };
+    var distracted = new RailwayGame(held);
+    var quiet = new RailwayGame(held with { Supplies = quietItems });
+    distracted.Step();
+    quiet.Step();
+    Assert(distracted.State.Walkers[0].Position.DistanceSquared(landed.Position) <
+        quiet.State.Walkers[0].Position.DistanceSquared(landed.Position));
+    Assert(distracted.State.Walkers[1] == quiet.State.Walkers[1]);
+
+    var snapshot = legacy with { World = held };
+    Assert(CrewLobby.Load(snapshot.ToJson())?.World?.Supplies[id] == landed);
+    var expired = new RailwayGame(held with { Tick = landed.NoiseTick + 60 });
+    quiet = new RailwayGame(expired.State with { Supplies = quietItems });
+    expired.Step();
+    quiet.Step();
+    Assert(expired.State.Walkers.SequenceEqual(quiet.State.Walkers));
+
+    var locked = new RailwayGame(held with {
+        Tick = landed.NoiseTick + 20,
+        Walkers = [new(0, player.Position.Offset(0, 55), 2, Attack: new(1, landed.NoiseTick + 21))]
+    });
+    locked.Step();
+    Assert(locked.State.Players[0].Health == 2 && locked.State.Walkers[0].Attack == null);
+});
+
 Check("a lone crew member collects parts and starts the timed hold", () =>
 {
     var game = new RailwayGame([1], 42);

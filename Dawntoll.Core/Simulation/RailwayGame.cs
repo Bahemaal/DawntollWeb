@@ -30,7 +30,8 @@ public sealed record Supply(int Id, GroundPoint Position, bool Available, ItemKi
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int FittedAt = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Dirt = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Quantity = 0,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int RoofSurface = 0);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int RoofSurface = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int NoiseTick = 0);
 public sealed record PlayerOrder(int Forward, int Side, int Heading, bool Use, bool Attack, bool Sprint = false, bool Drop = false, bool Jump = false, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Pitch = 0);
 public sealed record WorldFrame(int Tick, int Repaired, bool Departed, PlayerState[] Players, Walker[] Walkers, Supply[] Supplies, int Seed = 0, FallenBody[]? Bodies = null, int Layout = 0, ValleyLife? Life = null, DefenseState? Defense = null, RoofCannon[]? Cannons = null, Voyage Voyage = default);
 public sealed record WorldDelta(int Tick, int Repaired, bool Departed, PlayerState[] Players, Walker[] Walkers, Supply[] Supplies, int[]? Checks, FallenBody[]? Bodies = null, ValleyLife? Life = null, DefenseState? Defense = null, RoofCannon[]? Cannons = null, Voyage? Voyage = null);
@@ -218,7 +219,7 @@ public sealed class RailwayGame
             walkers[Array.IndexOf(walkers, target)] = target with { Health = health, HitTick = tick, Attack = null };
             if (health == 0) Fall(~target.Id, target.Position, target.Lift, target.Heading, striker);
         }
-        WorldInventory.Advance(Map,supplies);
+        WorldInventory.Advance(Map, supplies, tick);
         for (var i = 0; i < players.Length; i++)
         {
             var player = players[i];
@@ -327,6 +328,7 @@ public sealed class RailwayGame
         }
         DefenseRules.Advance(Map, ref defense, supplies, players, walkers, animals, tick);
         AnimalBehavior.Advance(Map, animals, players, walkers, tick, HitWalker, (player, source) => HitPlayer(player, source, 1));
+        var decoys = supplies.Where(s => s.NoiseTick > 0 && tick - s.NoiseTick < WorldInventory.ScrapNoiseTicks).ToArray();
         for (var i = 0; i < walkers.Length; i++)
         {
             var walker = walkers[i];
@@ -344,7 +346,9 @@ public sealed class RailwayGame
             }
             var target = players.Where(p=>p.Health>0).MinBy(p => p.Position.DistanceSquared(walker.Position));
             var alarm = repaired >= RepairCost;
-            if (target is { Roof: null, Lift: < 95 } && walker.Roof == null && tick-target.LastHitTick >= HitProtectionTicks &&
+            var decoy = walker.Roof==null ? decoys.Where(s => s.Position.DistanceSquared(walker.Position) <= WorldInventory.ScrapNoiseRadius * WorldInventory.ScrapNoiseRadius)
+                .MinBy(s => s.Position.DistanceSquared(walker.Position)) : null;
+            if (decoy==null && target is { Roof: null, Lift: < 95 } && walker.Roof == null && tick-target.LastHitTick >= HitProtectionTicks &&
                 CrossesWalker(walker.Position,previous.Players[Array.IndexOf(players,target)].Position,target.Position))
             {
                 HitPlayer(target,walker.Position,walker.BarbedWire ? 2 : 1);
@@ -356,7 +360,7 @@ public sealed class RailwayGame
                 walkers[i] = walker;
                 continue;
             }
-            if (walker.Attack is { } attack && (!alarm || attack.TargetId == target?.Id))
+            if (walker.Attack is { } attack && (decoy != null || !alarm || attack.TargetId == target?.Id))
             {
                 var victim = Array.Find(players, p => p.Id == attack.TargetId && p.Health > 0);
                 if (victim is { Roof: null } && walker.Roof == null)
@@ -373,7 +377,7 @@ public sealed class RailwayGame
             }
             if (walker.Attack != null) walkers[i]=walker=walker with { Attack=null };
             var distance = target == null ? double.PositiveInfinity : Math.Sqrt(target.Position.DistanceSquared(walker.Position));
-            var animal = alarm ? null : animals.Where(a => a.Health > 0 && (a.Owner != 0 || a.Kind == AnimalKind.Bear))
+            var animal = alarm || decoy != null ? null : animals.Where(a => a.Health > 0 && (a.Owner != 0 || a.Kind == AnimalKind.Bear))
                 .MinBy(a => a.Position.DistanceSquared(walker.Position));
             var animalDistance = animal == null ? double.PositiveInfinity : Math.Sqrt(animal.Position.DistanceSquared(walker.Position));
             var huntAnimal = walker.Roof == null && animal != null && animalDistance <= 810 && animalDistance <= distance;
@@ -384,7 +388,7 @@ public sealed class RailwayGame
                     animals[animal.Id] = animal with { Health = Math.Max(0, animal.Health - (walker.BarbedWire ? 2 : 1)), LastHitTick = tick, SafeTicks = 0 };
                 continue;
             }
-            if (!huntAnimal && target != null && WalkerCanReach(walker, target))
+            if (decoy == null && !huntAnimal && target != null && WalkerCanReach(walker, target))
             {
                 if (tick - target.LastHitTick >= HitProtectionTicks)
                 {
@@ -395,16 +399,16 @@ public sealed class RailwayGame
                 if (distance<=55) continue;
             }
             var beforeRoofPursuit = walker;
-            if (RoofDefense.Pursue(Map, ref walker, target, walkers))
+            if (decoy==null && RoofDefense.Pursue(Map, ref walker, target, walkers))
             {
                 if (beforeRoofPursuit.Roof is { Travel: RoofTravel.Deck } && walker.Roof == beforeRoofPursuit.Roof)
                     BodyDynamics.Feet(steps, Map, beforeRoofPursuit.Position, walker.Position, walker.Heading, tick, ~walker.Id, walker.Lift);
                 walkers[i] = walker;
                 continue;
             }
-            var destination = huntAnimal ? animal!.Position : RoofDefense.PursuitPoint(Map, target, target?.Position ?? walker.Position);
+            var destination = decoy?.Position ?? (huntAnimal ? animal!.Position : RoofDefense.PursuitPoint(Map, target, target?.Position ?? walker.Position));
             var speed = walker.BarbedWire ? 12 : 16;
-            if (!alarm && !huntAnimal && distance > 2100)
+            if (decoy == null && !alarm && !huntAnimal && distance > 2100)
             {
                 var phase = (tick / 90 + walker.Id) * 1.91 + (previous.Seed % 97);
                 destination = WalkerPopulation.Patrol(Map, supplies, walker.Id).Offset(240 * Math.Sin(phase), 240 * Math.Cos(phase));
@@ -422,7 +426,7 @@ public sealed class RailwayGame
             var dx = destination.X - walker.Position.X;
             var dz = destination.Z - walker.Position.Z;
             var stride = speed / Math.Max(speed, Math.Sqrt(dx * dx + dz * dz));
-            var next = alarm ? _pursuit.Move(Map,walker,destination,speed,tick) : Map.Move(walker.Position, dx * stride, dz * stride);
+            var next = alarm || decoy != null ? _pursuit.Move(Map,walker,destination,speed,tick) : Map.Move(walker.Position, dx * stride, dz * stride);
             if (next != walker.Position)
             {
                 walkers[i] = walker with { Position = next, Heading = HeadingBetween(walker.Position, next) };
@@ -466,7 +470,7 @@ public sealed class RailwayGame
         ((int)Math.Round(Math.Atan2(to.X - from.X, to.Z - from.Z) * 180 / Math.PI) + 360) % 360;
 
     public static int[] Checks(WorldFrame frame) => frame.Supplies.GroupBy(s => s.Id / 4).OrderBy(g => g.Key)
-        .Select(group => unchecked((int)group.Sum(s => (1L + s.Id) * ((s.Available ? 1 : 0) + 3 * s.Position.X + 7 * s.Position.Z + 13 * s.Carrier + 17 * (int)s.Kind + (s.Stowed ? 23 : 0) + 47L*s.Dirt + 43L*s.FittedAt + 53L*s.Quantity + 61L*s.RoofSurface + (s.Flight is { } f ? 29*f.Elevation+31*f.SpeedX+37*f.SpeedZ+41*f.Rise : 0))))).ToArray();
+        .Select(group => unchecked((int)group.Sum(s => (1L + s.Id) * ((s.Available ? 1 : 0) + 3 * s.Position.X + 7 * s.Position.Z + 13 * s.Carrier + 17 * (int)s.Kind + (s.Stowed ? 23 : 0) + 47L*s.Dirt + 43L*s.FittedAt + 53L*s.Quantity + 61L*s.RoofSurface + 59L*s.NoiseTick + (s.Flight is { } f ? 29*f.Elevation+31*f.SpeedX+37*f.SpeedZ+41*f.Rise : 0))))).ToArray();
 
     private void SyncRepairs(Supply[] supplies)
     {

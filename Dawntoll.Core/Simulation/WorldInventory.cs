@@ -23,19 +23,30 @@ public static class WorldInventory
     internal const int FirstHarvestBoard = FirstBoard + DefenseLayout.LooseBoardCount;
     internal const int FirstScrapMetal = FirstHarvestBoard + DefenseLayout.LogCount * 2;
 
-    public static int ExpectedItemCount(int layout) => layout >= ValleyMap.DefenseLayoutVersion ? FirstScrapMetal + DefenseLayout.MachineCount : ItemCount;
+    public const int FirstScrap = FirstScrapMetal + DefenseLayout.MachineCount;
+    internal const int ScrapNoiseTicks = 60;
+    internal const int ScrapNoiseRadius = 1600;
+
+    public static int ExpectedItemCount(int layout) => layout >= ValleyMap.DefenseLayoutVersion ? FirstScrap + 3 : ItemCount;
 
     public static ItemKind? NewItemKind(int id) => id switch
     {
         HammerId => ItemKind.Hammer,
         AxeId => ItemKind.Axe,
         >= FirstBoard and < FirstScrapMetal => ItemKind.Board,
-        >= FirstScrapMetal and < FirstScrapMetal + DefenseLayout.MachineCount => ItemKind.ScrapMetal,
+        >= FirstScrapMetal and < FirstScrap + 3 => ItemKind.ScrapMetal,
         _ => null
     };
 
-    private static IEnumerable<Supply> MeatSlots() => Enumerable.Range(FirstMeat, ItemCount - FirstMeat)
+    private static IEnumerable<Supply> MeatSlots() => Enumerable.Range(FirstMeat, ValleyLife.AnimalCount)
         .Select(id => new Supply(id, default, false, ItemKind.Meat));
+
+    internal static IEnumerable<Supply> ScrapStock(ValleyMap map)
+    {
+        var depot = map.Shelters.First(s => s.Kind == ShelterKind.Depot);
+        GroundPoint[] spots = [depot.Center.Offset(-110, 45), depot.Center.Offset(110, 45), new(420, 825)];
+        return spots.Select((spot, index) => new Supply(FirstScrap + index, map.ClearTrunk(spot), true, ItemKind.ScrapMetal));
+    }
 
     internal static void CollectMeat(Supply[] items, PlayerState player, WildAnimal animal)
     {
@@ -55,7 +66,7 @@ public static class WorldInventory
         var depot = map.Shelters.First(s => s.Kind == ShelterKind.Depot);
         return [..parts, new(10, new(260, 730), true, ItemKind.Wrench),
             new(11, depot.Center, true, ItemKind.Bat),
-            ..map.Repairs.Select(r=>new Supply(r.Id,r.Fallen,map.Defense == null,ItemKind.WallSection)), ..Candles(map), ..MeatSlots(), ..BuildingStock(map.Defense)];
+            ..map.Repairs.Select(r=>new Supply(r.Id,r.Fallen,map.Defense == null,ItemKind.WallSection)), ..Candles(map), ..MeatSlots(), ..BuildingStock(map.Defense), ..map.Defense != null ? ScrapStock(map) : []];
     }
 
     private static IEnumerable<Supply> BuildingStock(DefenseLayout? layout)
@@ -196,7 +207,7 @@ public static class WorldInventory
             items[Array.IndexOf(items,held)] = held with { Position=player.Position, Available=true, Carrier=0, Flight=flight };
         }
         else if (!dropOnly && Nearby(map,player,items,0).Item is { } taken)
-            items[Array.IndexOf(items,taken)] = taken with { Available=false, Carrier=player.Id, Stowed=false };
+            items[Array.IndexOf(items,taken)] = taken with { Available=false, Carrier=player.Id, Stowed=false, NoiseTick=0 };
     }
 
     public static bool ApplyHeld(ValleyMap map, PlayerState player, Supply[] items, ref int repaired, int tick=1,
@@ -230,7 +241,7 @@ public static class WorldInventory
         return true;
     }
 
-    public static void Advance(ValleyMap map, Supply[] items)
+    public static void Advance(ValleyMap map, Supply[] items, int tick = 0)
     {
         for (var i = 0; i < items.Length; i++)
         {
@@ -247,7 +258,8 @@ public static class WorldInventory
             }
             var landing = map.ItemSupportHeight(next);
             var flight = elevation <= landing ? null : new ItemFlight(elevation,next.X-item.Position.X,next.Z-item.Position.Z,rise);
-            items[i] = item with { Position=next, Flight=flight };
+            items[i] = item with { Position=next, Flight=flight,
+                NoiseTick=flight == null && item.Kind == ItemKind.ScrapMetal ? tick : 0 };
         }
     }
 

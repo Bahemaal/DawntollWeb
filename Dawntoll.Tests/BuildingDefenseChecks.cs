@@ -33,7 +33,7 @@ internal static class BuildingDefenseChecks
         Require(Nearby(game) == InteractionKind.SalvageMetal, "Wrench offers disassembly at a mechanism");
         Click(game);
         for (var i = 0; i < 20; i++) game.Step();
-        var metal = game.State.Supplies.Single(item => item.Kind == ItemKind.ScrapMetal && item.Available);
+        var metal = game.State.Supplies.Single(item => item.Kind == ItemKind.ScrapMetal && item.Available && item.Id < WorldInventory.FirstScrap);
         Require(Nearby(game) != InteractionKind.SalvageMetal, "The same mechanism cannot be salvaged twice");
 
         var socket = layout.Sockets[0];

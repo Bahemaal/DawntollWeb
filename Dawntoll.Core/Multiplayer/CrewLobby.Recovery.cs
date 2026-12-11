@@ -10,7 +10,7 @@ namespace Dawntoll.Core.Multiplayer;
 public sealed record ReturnPass(int Name, string Secret);
 public sealed record CrewCheckpoint(string Version, Guid Crew, bool Host, int Name, int Captain, bool Shared, int Capacity, bool Started, ReturnPass[] Passes, WorldFrame? World, SignalRoute? Route = null, DateTimeOffset? StartedAt = null)
 {
-    public const int CurrentFormat = 2;
+    public const int CurrentFormat = 3;
     public const string UnsupportedMessage = "Эта версия сохранения больше не поддерживается.";
 
     [System.Text.Json.Serialization.JsonRequired]
@@ -102,6 +102,7 @@ public sealed partial class CrewLobby
             && (s.Id is >= WorldInventory.FirstMeat and < WorldInventory.ItemCount)==(s.Kind==ItemKind.Meat)
             && (s.Id < WorldInventory.ItemCount ? s.Kind < ItemKind.Hammer : WorldInventory.NewItemKind(s.Id)==s.Kind)
             && (frame.Layout < ValleyMap.DefenseLayoutVersion || s.Kind != ItemKind.WallSection || !s.Available && s.Carrier==0 && s.FittedAt==0 && s.Flight==null)
+            && (s.NoiseTick==0 || s.Kind==ItemKind.ScrapMetal && s.NoiseTick>0 && s.NoiseTick<=frame.Tick && s.Available && !s.Stowed && s.Flight==null)
             && (s.Kind==ItemKind.Meat ? s.Quantity is >= 0 and <= ValleyLife.MaxRations &&
                 (s.Quantity > 0 ? s.Available || s.Carrier != 0 : !s.Available && s.Carrier == 0 && s.Flight == null) : s.Quantity==0)
             && s.Dirt is >= 0 and <= WorldInventory.MaxDirt && (s.Dirt == 0 || s.Kind is ItemKind.Wrench or ItemKind.Bat or ItemKind.WireBat)

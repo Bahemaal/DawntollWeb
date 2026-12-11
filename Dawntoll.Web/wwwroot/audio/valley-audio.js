@@ -160,7 +160,7 @@ function mixer(ctx) {
     playSounds(names,points,tick) {
       names.forEach((name,i)=>{
         const k=i*4;
-        play(name,points[k],points[k+1],points[k+2],points[k+3],tick*71+i*13+Math.round(points[k]*17),name==='signalHorn' || name==='repairSignal' ? 350 : actionRadius);
+        play(name,points[k],points[k+1],points[k+2],points[k+3],tick*71+i*13+Math.round(points[k]*17),name==='signalHorn' || name==='repairSignal' ? 350 : name==='scrapClatter' ? 24 : actionRadius);
       });
     }
   };
