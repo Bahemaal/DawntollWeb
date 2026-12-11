@@ -1,3 +1,4 @@
+using Dawntoll.Core.Simulation.Defense;
 using Dawntoll.Core.World;
 using Dawntoll.Core.World.Actors;
 using System.Buffers.Binary;
@@ -143,6 +144,7 @@ public static class BodyDynamics
         Span<Vector3> prior=stackalloc Vector3[p.Length];
         const float dt=.025f;
         var contacts=0;
+        var roofs = RoofDefense.Sites(map);
         for(var step=0;step<4;step++)
         {
             p.CopyTo(prior);
@@ -166,13 +168,15 @@ public static class BodyDynamics
                 for(var i=0;i<p.Length;i++)
                 {
                     var ground=Ground(p[i]);
-                    if(!map.CanStand(ground,5))
+                    var platform = RoofDefense.BodySupport(roofs, ground, prior[i].Y * 100);
+                    if(platform == null && !map.CanStand(ground,5))
                     {
                         p[i].X=prior[i].X;
                         p[i].Z=prior[i].Z;
                         ground=Ground(p[i]);
+                        platform = RoofDefense.BodySupport(roofs, ground, prior[i].Y * 100);
                     }
-                    var floor=(float)map.ItemSupportHeight(ground)*.01f+Radii[i]*scale;
+                    var floor=(float)(platform ?? map.ItemSupportHeight(ground))*.01f+Radii[i]*scale;
                     if(p[i].Y<=floor+.002f)
                     {
                         p[i].Y=floor;

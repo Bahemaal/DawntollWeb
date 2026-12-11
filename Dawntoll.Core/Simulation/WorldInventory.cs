@@ -1,11 +1,13 @@
+using Dawntoll.Core.World.Defense;
+using Dawntoll.Core.Simulation.Defense;
 using Dawntoll.Core.World;
 using System.Numerics;
 namespace Dawntoll.Core.Simulation;
 
-public enum ItemKind { Part, Wrench, WireBat, WallSection, Candle, Meat, Bat, Dressing = 8 }
-public enum InteractionKind { None, Take, Repair, Store, Retrieve, Rebuild, Wash, Attack, Dress }
+public enum ItemKind { Part, Wrench, WireBat, WallSection, Candle, Meat, Bat, Hammer, Axe, Board, ScrapMetal, Dressing }
+public enum InteractionKind { None, Take, Repair, Store, Retrieve, Rebuild, Wash, Attack, StageBoard, FastenBoard, StageMetal, Reinforce, HarvestBoards, SalvageMetal, Dress }
 
-public readonly record struct Interaction(InteractionKind Kind, Supply? Item = null);
+public readonly record struct Interaction(InteractionKind Kind, Supply? Item = null, int Target = -1);
 
 public static class WorldInventory
 {
@@ -14,11 +16,40 @@ public static class WorldInventory
     public const int RackItemCount = PartCount + 2;
     public const int FirstCandle = RackItemCount + 10;
     public const int FirstMeat = FirstCandle + 10;
-    public const int FirstDressing = FirstMeat + ValleyLife.AnimalCount;
-    public const int ItemCount = FirstDressing + 5;
+    public const int ItemCount = FirstMeat + ValleyLife.AnimalCount;
+    public const int HammerId = ItemCount;
+    public const int AxeId = HammerId + 1;
+    public const int FirstBoard = AxeId + 1;
+    internal const int FirstHarvestBoard = FirstBoard + DefenseLayout.LooseBoardCount;
+    internal const int FirstScrapMetal = FirstHarvestBoard + DefenseLayout.LogCount * 2;
+
+    public const int FirstScrap = FirstScrapMetal + DefenseLayout.MachineCount;
+    public const int FirstDressing = FirstScrap + 3;
+    public const int DressingCount = 5;
+    internal const int ScrapNoiseTicks = 60;
+    internal const int ScrapNoiseRadius = 1600;
+
+    public static int ExpectedItemCount(int layout) => layout >= ValleyMap.DefenseLayoutVersion ? FirstDressing + DressingCount : ItemCount;
+
+    public static ItemKind? NewItemKind(int id) => id switch
+    {
+        HammerId => ItemKind.Hammer,
+        AxeId => ItemKind.Axe,
+        >= FirstBoard and < FirstScrapMetal => ItemKind.Board,
+        >= FirstScrapMetal and < FirstScrap + 3 => ItemKind.ScrapMetal,
+        >= FirstDressing and < FirstDressing + DressingCount => ItemKind.Dressing,
+        _ => null
+    };
 
     private static IEnumerable<Supply> MeatSlots() => Enumerable.Range(FirstMeat, ValleyLife.AnimalCount)
         .Select(id => new Supply(id, default, false, ItemKind.Meat));
+
+    internal static IEnumerable<Supply> ScrapStock(ValleyMap map)
+    {
+        var depot = map.Shelters.First(s => s.Kind == ShelterKind.Depot);
+        GroundPoint[] spots = [depot.Center.Offset(-110, 45), depot.Center.Offset(110, 45), new(420, 825)];
+        return spots.Select((spot, index) => new Supply(FirstScrap + index, map.ClearTrunk(spot), true, ItemKind.ScrapMetal));
+    }
 
     internal static IEnumerable<Supply> Dressings(ValleyMap map) =>
         map.Shelters.Where(s => !s.IsRailcar).Where((_, index) => index % 2 == 0)
@@ -42,7 +73,19 @@ public static class WorldInventory
         var depot = map.Shelters.First(s => s.Kind == ShelterKind.Depot);
         return [..parts, new(10, new(260, 730), true, ItemKind.Wrench),
             new(11, depot.Center, true, ItemKind.Bat),
-            ..map.Repairs.Select(r=>new Supply(r.Id,r.Fallen,true,ItemKind.WallSection)), ..Candles(map), ..MeatSlots(), ..Dressings(map)];
+            ..map.Repairs.Select(r=>new Supply(r.Id,r.Fallen,map.Defense == null,ItemKind.WallSection)), ..Candles(map), ..MeatSlots(), ..BuildingStock(map.Defense), ..map.Defense != null ? ScrapStock(map).Concat(Dressings(map)) : []];
+    }
+
+    private static IEnumerable<Supply> BuildingStock(DefenseLayout? layout)
+    {
+        if (layout == null) yield break;
+        yield return new(HammerId, layout.Hammer, true, ItemKind.Hammer);
+        yield return new(AxeId, layout.Axe, true, ItemKind.Axe);
+        for (var id = FirstBoard; id < FirstScrapMetal + DefenseLayout.MachineCount; id++)
+        {
+            var looseBoard = id < FirstHarvestBoard;
+            yield return new(id, looseBoard ? layout.LooseBoards[id - FirstBoard] : default, looseBoard, NewItemKind(id)!.Value);
+        }
     }
 
     public static Supply? Held(Supply[] items, int player) =>
@@ -50,6 +93,7 @@ public static class WorldInventory
 
     public static bool NearUnrepairedWall(ValleyMap map, GroundPoint player, Supply[] items)
     {
+        if (map.Defense != null) return false;
         foreach (var item in items)
         {
             if (item.Kind != ItemKind.WallSection || item.FittedAt != 0) continue;
@@ -61,7 +105,7 @@ public static class WorldInventory
     }
 
     public static Interaction Nearby(ValleyMap map, PlayerState player, Supply[] items, int repaired,
-        PlayerState[]? players = null, Walker[]? walkers = null, WildAnimal[]? animals = null)
+        PlayerState[]? players = null, Walker[]? walkers = null, WildAnimal[]? animals = null, DefenseState? defense = null)
     {
         var held = Held(items, player.Id);
         if (held != null && IsMeleeWeapon(held.Kind) && walkers != null && MeleeTarget(map, player, held.Kind, walkers, animals).Walker != null)
@@ -70,7 +114,10 @@ public static class WorldInventory
         if (held?.Kind == ItemKind.Part && repaired < RailwayGame.RepairCost && map.AtLocomotive(player.Position))
             return new(InteractionKind.Repair, held);
 
-        if (held?.Kind == ItemKind.Wrench)
+        var building = DefenseRules.Nearby(map, defense, player, held, players, walkers, animals);
+        if (building.Kind != InteractionKind.None) return building;
+
+        if (map.Defense == null && held?.Kind == ItemKind.Wrench)
         {
             var section = items.Where(s=>s.Kind==ItemKind.WallSection && s.Available && s.Flight==null &&
                     CanFit(map.Repairs[s.Id-RackItemCount], s, player, players, walkers, animals) &&
@@ -89,7 +136,7 @@ public static class WorldInventory
         foreach (var item in items)
         {
             var distance = player.Position.DistanceSquared(item.Position);
-            if (!item.Available || item.Flight != null || item.Stowed && !map.AtRack(player.Position) || distance >= best || !Reachable(map, player.Position, item.Position, 200)) continue;
+            if (!item.Available || item.Flight != null || item.RoofSurface != 0 || item.Stowed && !map.AtRack(player.Position) || distance >= best || !Reachable(map, player.Position, item.Position, 200)) continue;
             closest = item;
             best = distance;
         }
@@ -169,13 +216,21 @@ public static class WorldInventory
             items[Array.IndexOf(items,held)] = held with { Position=player.Position, Available=true, Carrier=0, Flight=flight };
         }
         else if (!dropOnly && Nearby(map,player,items,0).Item is { } taken)
-            items[Array.IndexOf(items,taken)] = taken with { Available=false, Carrier=player.Id, Stowed=false };
+            items[Array.IndexOf(items,taken)] = taken with { Available=false, Carrier=player.Id, Stowed=false, NoiseTick=0 };
     }
 
     public static bool ApplyHeld(ValleyMap map, PlayerState player, Supply[] items, ref int repaired, int tick=1,
         PlayerState[]? players=null, Walker[]? walkers=null, WildAnimal[]? animals=null)
     {
-        var action = Nearby(map,player,items,repaired,players,walkers,animals);
+        DefenseState? defense = null;
+        return ApplyHeld(map, player, items, ref repaired, tick, players, walkers, animals, ref defense);
+    }
+
+    public static bool ApplyHeld(ValleyMap map, PlayerState player, Supply[] items, ref int repaired, int tick,
+        PlayerState[]? players, Walker[]? walkers, WildAnimal[]? animals, ref DefenseState? defense)
+    {
+        var action = Nearby(map,player,items,repaired,players,walkers,animals,defense);
+        if (DefenseRules.Apply(map, player, items, action, ref defense, tick)) return true;
         if (action is { Kind: InteractionKind.Wash, Item: {} dirty })
         {
             items[Array.IndexOf(items,dirty)] = dirty with { Dirt = 0 };
@@ -195,7 +250,7 @@ public static class WorldInventory
         return true;
     }
 
-    public static void Advance(ValleyMap map, Supply[] items)
+    public static void Advance(ValleyMap map, Supply[] items, int tick = 0)
     {
         for (var i = 0; i < items.Length; i++)
         {
@@ -212,7 +267,8 @@ public static class WorldInventory
             }
             var landing = map.ItemSupportHeight(next);
             var flight = elevation <= landing ? null : new ItemFlight(elevation,next.X-item.Position.X,next.Z-item.Position.Z,rise);
-            items[i] = item with { Position=next, Flight=flight };
+            items[i] = item with { Position=next, Flight=flight,
+                NoiseTick=flight == null && item.Kind == ItemKind.ScrapMetal ? tick : 0 };
         }
     }
 
@@ -248,7 +304,8 @@ public static class WorldInventory
         Walker? best = null;
         foreach (var walker in walkers)
         {
-            if (walker.Health == 0) continue;
+            if (walker.Health == 0 || (walker.Roof != null) != (player.Roof != null) ||
+                walker.Roof != null && Math.Abs(walker.Lift - player.Lift) > 95) continue;
             var distance = player.Position.DistanceSquared(walker.Position);
             if (distance > reach * reach) continue;
             var aim = Aim(player.Position, player.Heading, walker.Position);

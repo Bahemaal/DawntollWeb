@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Dawntoll.Core.World;
 
 namespace Dawntoll.Core.Simulation.Voyages;
 
@@ -25,9 +26,13 @@ public readonly record struct Voyage(int Leg, int Arrival, VoyagePhase Phase, in
     [JsonIgnore] public bool Cinematic => Phase is VoyagePhase.Boarding or VoyagePhase.Travel or VoyagePhase.Victory;
     [JsonIgnore] public bool Interactive => Phase is VoyagePhase.Repair or VoyagePhase.Hold;
 
-    public float Light(float tick)
+    public int SunriseAt(int layout) => Arrival + RailwayGame.SunriseTick;
+
+    public int DepartureAt(int layout) => Since + HoldTicks;
+
+    public float Light(float tick, int layout)
     {
-        var time = Math.Max(0, tick - Arrival) / RailwayGame.SunriseTick % 2;
+        var time = Math.Max(0, tick - Arrival) / (SunriseAt(layout) - Arrival) % 2;
         return time <= 1 ? time : 2 - time;
     }
 
@@ -41,7 +46,7 @@ public readonly record struct Voyage(int Leg, int Arrival, VoyagePhase Phase, in
         {
             var fallen = frame.Players.FirstOrDefault(p => p.Health == 0 && p.LastHitTick == tick);
             if (fallen != null) return this with { Phase = VoyagePhase.Lost, Since = tick, Loss = Loss.Casualty, Casualty = fallen.Id };
-            if (tick - Since >= HoldTicks) return this with { Phase = VoyagePhase.Boarding, Since = tick };
+            if (tick >= DepartureAt(frame.Layout)) return this with { Phase = VoyagePhase.Boarding, Since = tick };
             return this;
         }
         if (frame.Players.All(p => p.Health == 0))
@@ -52,7 +57,7 @@ public readonly record struct Voyage(int Leg, int Arrival, VoyagePhase Phase, in
             return casualty == null ? this with { Phase = VoyagePhase.Hold, Since = tick }
                 : this with { Phase = VoyagePhase.Lost, Since = tick, Loss = Loss.Casualty, Casualty = casualty.Id };
         }
-        return tick - Arrival >= RailwayGame.SunriseTick
+        return tick >= SunriseAt(frame.Layout)
             ? this with { Phase = VoyagePhase.Lost, Since = tick, Loss = Loss.Dawn } : this;
     }
 }

@@ -351,6 +351,14 @@ function controls(canvas, screen, toggle, receiver) {
   const keys = new Set();
   const events = new AbortController();
   const listen = (element, kind, handler) => element.addEventListener(kind, handler, {signal:events.signal});
+  const viewport=screen.closest('#game-viewport');
+  function inheritPointerLock() {
+    if (!viewport || document.pointerLockElement !== viewport) return;
+    canvas.focus({preventScroll:true});
+    canvas.requestPointerLock?.()?.catch(()=>{});
+  }
+  listen(document,'pointerlockchange',inheritPointerLock);
+  inheritPointerLock();
   let mouseX=0, mouseY=0, interact=false, strike=false, jump=false, animation;
   const touch=touchControls(canvas,screen,events.signal,(dx,dy)=>{mouseX+=dx;mouseY+=dy;},action=>{
     if(action==='interact') interact=true;
