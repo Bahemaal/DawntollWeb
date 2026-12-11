@@ -1,3 +1,4 @@
+using Dawntoll.Core.Simulation.Defense;
 using System.Numerics;
 using Dawntoll.Core.Simulation;
 using Dawntoll.Core.World;
@@ -150,12 +151,17 @@ internal sealed class ValleySound(ValleyMap map,int localId)
             if(p.Health<prior.Health) Cue("hurt",p.Position,1,1.3f);
             if(p.Health==0 && prior.Health>0) Cue("fall",p.Position);
             if(p.Health>0 && prior.Health==0) Cue("breath",p.Position,.9f,1.4f);
-            if(p.Id!=localId) continue;
+            if (p.Roof?.Travel is RoofTravel.Up or RoofTravel.Down && p.Lift / 28 != prior.Lift / 28)
+                Cue("ladder",p.Position,.46f,p.Lift*.01f);
+            if(p.Id!=localId || p.Roof!=null || prior.Roof!=null) continue;
             if(prior.Lift>0 && p.Lift==0 && p.Health>0) Cue(Surface(p.Position),p.Position,.85f);
             if(prior.Lift==0 && p.Lift>0) Cue("scuff",p.Position,.38f);
         }
         foreach(var w in frame.Walkers)
         {
+            var before=Array.Find(old.Walkers,walker=>walker.Id==w.Id);
+            if (before!=null && w.Roof?.Travel is RoofTravel.Up or RoofTravel.Down && w.Lift / 28 != before.Lift / 28)
+                Cue("ladder",w.Position,.62f,w.Lift*.01f);
             var windup=w.BarbedWire ? RailwayGame.BarbedWindupTicks : RailwayGame.WalkerWindupTicks;
             if(w.Attack is { } attack && attack.ImpactTick-windup>old.Tick)
                 Cue(w.BarbedWire ? "wireWindup" : "walkerWindup",w.Position,.93f,1.38f);
@@ -177,12 +183,70 @@ internal sealed class ValleySound(ValleyMap map,int localId)
             if(item.Flight!=null && prior.Flight==null) Cue("toss",item.Position,.8f,1);
             if(item.Flight==null && prior.Flight!=null && item.Available)
                 Cue(map.River.BankDistance(item.Position)<0 ? "splash" : item.Kind switch {
-                    ItemKind.WallSection or ItemKind.Bat or ItemKind.WireBat => "woodHit",ItemKind.Candle => "clink",_ => "metalHit" },item.Position);
+                    ItemKind.WallSection or ItemKind.Bat or ItemKind.WireBat or ItemKind.Board => "woodHit",ItemKind.Candle => "clink",_ => "metalHit" },item.Position);
             if(item.Stowed && !prior.Stowed) Cue("clink",item.Position);
             if(item.FittedAt>old.Tick) Cue("woodHit",map.Repairs[item.Id-WorldInventory.RackItemCount].Socket);
             if(item.Dirt<prior.Dirt && item.Carrier!=0 && Array.Find(frame.Players,p=>p.Id==item.Carrier) is {} owner)
                 Cue("wash",owner.Position);
         }
         if(frame.Repaired>old.Repaired) Cue("repair",RailwayGame.Train,1,1);
+        DefenseChanges(old,frame);
+        CannonChanges(old,frame);
+    }
+
+    private void DefenseChanges(WorldFrame old,WorldFrame frame)
+    {
+        if (map.Defense is not { } layout || frame.Defense is not { } current || old.Defense is not { } before) return;
+        foreach (var socket in layout.Sockets)
+        {
+            var barrier=current.Barricades[socket.Id];
+            var prior=before.Barricades[socket.Id];
+            if (barrier.Wood<prior.Wood)
+                Cue(barrier.Wood==0 ? "boardsBreak" : "boardsCrack",socket.Position,.92f,.85f);
+            if (barrier.Metal<prior.Metal)
+                Cue("armorRattle",socket.Position,barrier.Metal==0 ? .98f : .76f,.91f);
+            if (barrier.BoardId!=0 && prior.BoardId==0) Cue("woodHit",socket.Outside,.62f);
+            if (barrier.ScrapId!=0 && prior.ScrapId==0) Cue("clink",socket.Outside,.85f);
+        }
+        foreach (var job in before.Jobs.Concat(current.Jobs).Distinct())
+        {
+            var middle=job.Started+(job.Ends-job.Started)/2;
+            var at=job.Work switch
+            {
+                DefenseWork.HarvestBoards => layout.Logs[job.Target],
+                DefenseWork.SalvageMetal => layout.Machines[job.Target],
+                _ => layout.Sockets[job.Target].Position
+            };
+            if (old.Tick<middle && frame.Tick>=middle && current.Jobs.Contains(job))
+                Cue(job.Work is DefenseWork.SalvageMetal or DefenseWork.Reinforce ? "hammerMetal" : "hammerWood",at,.75f,.65f);
+            if (old.Tick<job.Ends && frame.Tick>=job.Ends && Completed(job))
+                Cue(job.Work is DefenseWork.SalvageMetal or DefenseWork.Reinforce ? "hammerMetal" : "hammerWood",at,.92f,.65f);
+        }
+        bool Completed(DefenseJob job) => job.Work switch
+        {
+            DefenseWork.HarvestBoards => current.Harvested[job.Target],
+            DefenseWork.SalvageMetal => current.Salvaged[job.Target],
+            DefenseWork.FastenBoard => current.Barricades[job.Target].Wood>before.Barricades[job.Target].Wood,
+            DefenseWork.Reinforce => current.Barricades[job.Target].Metal>before.Barricades[job.Target].Metal,
+            _ => false
+        };
+    }
+
+    private void CannonChanges(WorldFrame old,WorldFrame frame)
+    {
+        foreach (var roof in RoofDefense.Sites(map))
+        {
+            var cannon=Array.Find(frame.Cannons ?? [],c=>c.Site==roof.Id);
+            var prior=Array.Find(old.Cannons ?? [],c=>c.Site==roof.Id);
+            if (cannon==null || prior==null) continue;
+            var height=roof.Height*.01f+.83f;
+            if (cannon.Material>prior.Material) Cue("clink",roof.Cannon,.9f,height);
+            if (cannon.Repaired && !prior.Repaired) Cue("repair",roof.Cannon,1,height);
+            if (cannon.LastShot>old.Tick)
+            {
+                Cue("roofShot",roof.Cannon,1.3f,height);
+                Cue("roofImpact",cannon.Impact,1,.22f);
+            }
+        }
     }
 }

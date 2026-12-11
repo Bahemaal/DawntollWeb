@@ -619,7 +619,7 @@ checks.Add(("solo saves and restores a playable world without a transport", asyn
     var saved = CrewLobby.Load(solo.Save())!;
     await solo.ResetAsync();
     solo.RestoreHost(saved);
-    Assert(solo.Game!.State.Seed == saved.World.Seed);
+    Assert(solo.Game!.State.Seed == saved.World!.Seed);
     Assert(solo.Solo && solo.Started && solo.Id == saved.Crew && solo.StartedAt == saved.StartedAt);
     Assert(solo.Game!.State.Players.Single() == saved.World!.Players.Single());
     await solo.TickAsync();
@@ -1031,16 +1031,24 @@ Check("rail bends and damaged wall and roof bays reproduce from the world seed",
     Assert(a.Shelters.Any(s=>s.Shell.Panels.Any(p=>p.Sill==0)));
     Assert(!a.FreightCar.Shell.Panels.SequenceEqual(c.FreightCar.Shell.Panels));
     Assert(a.Shelters.Any(s=>Math.Abs(s.Center.Z)>6400));
+    Assert(a.Defense!.Sockets.SequenceEqual(b.Defense!.Sockets));
     foreach (var site in a.Shelters.Where(s=>!s.IsRailcar))
     {
-        Assert(site.Walls.Length*2 < site.Shell.Panels.Length);
+        var defense = a.Defense.Sites.FirstOrDefault(candidate => candidate.Shelter == site);
+        if (defense == null) Assert(site.Walls.Length*2 < site.Shell.Panels.Length);
+        else
+        {
+            var breaches = a.Defense.Sockets.Where(socket => socket.SiteId == defense.Id).ToArray();
+            Assert(breaches.Length == 2 && breaches.All(socket => a.CanStand(socket.Position, 0)));
+            Assert(a.CanStand(site.Door, 0));
+        }
         foreach (var panel in site.Shell.Panels)
         foreach (var other in site.Shell.Panels.Where(p=>p!=panel))
             Assert(!panel.Bounds.Overlaps(other.Bounds));
         foreach (var roof in site.Shell.Roof)
         {
             Assert(site.RoofUnderside(roof,roof.Bounds.Left)>=site.WallHeight && site.RoofUnderside(roof,roof.Bounds.Right)>=site.WallHeight);
-            Assert(site.Shell.Panels.Any(p=>p.Crown>0 && p.Bounds.Overlaps(roof.Bounds)));
+            Assert(site.Shell.Panels.Any(p=>(p.Crown>0 || p.Sill>=site.WallHeight) && p.Bounds.Overlaps(roof.Bounds)));
         }
     }
 });
@@ -1068,7 +1076,7 @@ Check("each house has a portable candle which survives a throw and checkpoint re
 
 Check("only a wrench installs local salvage once and replicas restore the same solid wall", () =>
 {
-    var game = new RailwayGame([1],23);
+    var game = new RailwayGame([1],23,layout:1);
     var repair = game.Map.Repairs[0];
     var player = game.State.Players[0] with { Position=repair.Fallen };
     var items = game.State.Supplies.ToArray();
@@ -1247,7 +1255,8 @@ Check("the daytime panorama has its own duration and continuous shot boundaries"
 Check("a voyage enforces dawn, crew survival and a synchronized overnight arrival", () =>
 {
     var initial = new RailwayGame([1, 2], 42).State;
-    var late = new RailwayGame(initial with { Tick = RailwayGame.SunriseTick - 1 });
+    var earlierLayout = initial;
+    var late = new RailwayGame(earlierLayout with { Tick = earlierLayout.Voyage.SunriseAt(earlierLayout.Layout) - 1 });
     late.Step();
     Assert(late.State.Voyage.Loss == Loss.Dawn);
     var ended = late.State.Tick;
@@ -1283,6 +1292,9 @@ Check("a voyage enforces dawn, crew survival and a synchronized overnight arriva
     Assert(guest.State.Seed == host.State.Seed && guest.State.Voyage == host.State.Voyage &&
         guest.State.Supplies.SequenceEqual(host.State.Supplies));
 });
+
+Check("roof ladder, cannon, and awning replicate", RoofDefenseChecks.Run);
+Check("building salvage, staging, fastening, and reinforcement persist", BuildingDefenseChecks.Run);
 
 Check("fallen zombie joints settle, wake under another player's feet and replicate after a reload", () =>
 {
