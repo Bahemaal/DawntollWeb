@@ -2,6 +2,10 @@
     <g fill="currentColor" stroke="var(--hud-outline)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
         @switch (Item?.Kind)
         {
+            case ItemKind.Dressing:
+                <path d="M9 22l13-8h32v29l-12 8H9zM9 22h33l12-8M42 22v29" fill="#ddd7ba" />
+                <path d="M22 28h6v6h6v6h-6v6h-6v-6h-6v-6h6z" fill="#a14a4a" stroke="none" />
+                break;
             case ItemKind.Meat:
                 <path d="M47 8c9-1 13 7 11 15-3 15-19 31-34 34C9 60 2 49 6 36c3-10 15-21 25-23z" fill="#b75848" />
                 <path d="M45 15c7-2 9 3 6 8-4 9-12 17-22 23-8 5-15 3-16-3" fill="none" stroke="#f1b58d" />

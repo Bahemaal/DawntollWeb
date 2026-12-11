@@ -91,11 +91,12 @@ public sealed partial class CrewLobby
         && frame.Players is { Length: >= 1 and <= 6 } && frame.Players.All(p => p != null && Callsign.IsValid(p.Id))
         && frame.Life != null && ValleyLife.Valid(frame.Life, frame.Players, frame.Tick)
         && frame.Players.Select(p => p.Id).Distinct().Count() == frame.Players.Length
-        && frame.Supplies is { Length: WorldInventory.ItemCount }
+        && frame.Supplies is { Length: WorldInventory.ItemCount or WorldInventory.FirstDressing }
         && frame.Supplies.All(s => s != null && s.Id >= 0 && s.Id < frame.Supplies.Length
             && Enum.IsDefined(s.Kind) && (s.Id is >= WorldInventory.RackItemCount and < WorldInventory.FirstCandle)==(s.Kind==ItemKind.WallSection)
             && (s.Id is >= WorldInventory.FirstCandle and < WorldInventory.FirstMeat)==(s.Kind==ItemKind.Candle)
-            && (s.Id>=WorldInventory.FirstMeat)==(s.Kind==ItemKind.Meat)
+            && (s.Id is >= WorldInventory.FirstMeat and < WorldInventory.FirstDressing)==(s.Kind==ItemKind.Meat)
+            && (s.Id>=WorldInventory.FirstDressing)==(s.Kind==ItemKind.Dressing)
             && (s.Kind==ItemKind.Meat ? s.Quantity is >= 0 and <= ValleyLife.MaxRations &&
                 (s.Quantity > 0 ? s.Available || s.Carrier != 0 : !s.Available && s.Carrier == 0 && s.Flight == null) : s.Quantity==0)
             && s.Dirt is >= 0 and <= WorldInventory.MaxDirt && (s.Dirt == 0 || s.Kind is ItemKind.Wrench or ItemKind.Bat or ItemKind.WireBat)

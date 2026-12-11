@@ -69,6 +69,7 @@
         ItemKind.WallSection => accusative ? "обломок стены" : "Обломок стены",
         ItemKind.Candle => accusative ? "свечу" : "Свеча",
         ItemKind.Meat => accusative ? "мясо" : "Мясо",
+        ItemKind.Dressing => accusative ? "перевязочный пакет" : "Перевязочный пакет",
         _ => (item.Id%3,accusative) switch
         {
             (1,true) => "катушку", (1,false) => "Катушка",

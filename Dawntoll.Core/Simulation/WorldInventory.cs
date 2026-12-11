@@ -2,7 +2,7 @@ using Dawntoll.Core.World;
 using System.Numerics;
 namespace Dawntoll.Core.Simulation;
 
-public enum ItemKind { Part, Wrench, WireBat, WallSection, Candle, Meat, Bat }
+public enum ItemKind { Part, Wrench, WireBat, WallSection, Candle, Meat, Bat, Dressing = 8 }
 public enum InteractionKind { None, Take, Repair, Store, Retrieve, Rebuild, Wash, Attack }
 
 public readonly record struct Interaction(InteractionKind Kind, Supply? Item = null);
@@ -14,10 +14,15 @@ public static class WorldInventory
     public const int RackItemCount = PartCount + 2;
     public const int FirstCandle = RackItemCount + 10;
     public const int FirstMeat = FirstCandle + 10;
-    public const int ItemCount = FirstMeat + ValleyLife.AnimalCount;
+    public const int FirstDressing = FirstMeat + ValleyLife.AnimalCount;
+    public const int ItemCount = FirstDressing + 5;
 
-    private static IEnumerable<Supply> MeatSlots() => Enumerable.Range(FirstMeat, ItemCount - FirstMeat)
+    private static IEnumerable<Supply> MeatSlots() => Enumerable.Range(FirstMeat, ValleyLife.AnimalCount)
         .Select(id => new Supply(id, default, false, ItemKind.Meat));
+
+    internal static IEnumerable<Supply> Dressings(ValleyMap map) =>
+        map.Shelters.Where(s => !s.IsRailcar).Where((_, index) => index % 2 == 0)
+            .Select((s, index) => new Supply(FirstDressing + index, s.Center.Offset(-80, -55), true, ItemKind.Dressing));
 
     internal static void CollectMeat(Supply[] items, PlayerState player, WildAnimal animal)
     {
@@ -37,7 +42,7 @@ public static class WorldInventory
         var depot = map.Shelters.First(s => s.Kind == ShelterKind.Depot);
         return [..parts, new(10, new(260, 730), true, ItemKind.Wrench),
             new(11, depot.Center, true, ItemKind.Bat),
-            ..map.Repairs.Select(r=>new Supply(r.Id,r.Fallen,true,ItemKind.WallSection)), ..Candles(map), ..MeatSlots()];
+            ..map.Repairs.Select(r=>new Supply(r.Id,r.Fallen,true,ItemKind.WallSection)), ..Candles(map), ..MeatSlots(), ..Dressings(map)];
     }
 
     public static Supply? Held(Supply[] items, int player) =>

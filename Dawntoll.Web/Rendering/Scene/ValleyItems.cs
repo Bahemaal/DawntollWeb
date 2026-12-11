@@ -21,6 +21,13 @@ public sealed partial class ValleyRenderer
         }
         switch (kind)
         {
+            case ItemKind.Dressing:
+                var gauze = new Vector3(.82f,.79f,.66f);
+                var marking = new Vector3(.50f,.15f,.14f);
+                Piece(0,.044f,0,.113f,.040f,.075f,gauze,material:Surface.Plain);
+                Piece(0,.086f,0,.043f,.002f,.012f,marking,material:Surface.Plain);
+                Piece(0,.087f,0,.012f,.002f,.041f,marking,material:Surface.Plain);
+                break;
             case ItemKind.Meat:
                 var flesh = new Vector3(.66f,.22f,.16f);
                 var fat = new Vector3(.90f,.64f,.48f);
