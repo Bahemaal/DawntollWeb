@@ -14,7 +14,8 @@ public readonly record struct GroundPoint(int X, int Z)
 public sealed record HuntTarget(int Id, bool IsWalker);
 public sealed record PlayerState(int Id, GroundPoint Position, int Heading = 0, int Health = 3, int LastHitTick = 0, int LastSwingTick = 0, int Lift = 0, int VerticalSpeed = 0, HuntTarget? Quarry = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? SwingItem = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RoofRoute? Roof = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RoofRoute? Roof = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int DressingReadyTick = 0);
 public sealed record WalkerAttack(int TargetId, int ImpactTick);
 public sealed record Walker(int Id, GroundPoint Position, int Health, int Heading = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int HitTick = 0,
@@ -42,6 +43,7 @@ public sealed class RailwayGame
     public const int RepairCost = 4;
     public const int SunriseTick = 2400;
     public const int RespawnTicks = 30;
+    public const int DressingTicks = 12;
     public const int SwingContactTicks = 2;
     public const int SwingDurationTicks = 4;
     public const int WalkerWindupTicks = 3;
@@ -205,7 +207,7 @@ public sealed class RailwayGame
             if (tick - target.LastHitTick < HitProtectionTicks) return;
             var health = Math.Max(0, target.Health - damage);
             players[Array.IndexOf(players, target)] = target with { Health = health, LastHitTick = tick, Quarry = health == 0 ? null : target.Quarry,
-                SwingItem = health == 0 ? null : target.SwingItem };
+                SwingItem = health == 0 ? null : target.SwingItem, DressingReadyTick = 0 };
             if (health > 0) return;
             Fall(target.Id, target.Position, target.Lift, target.Heading, striker);
             _orders.Remove(target.Id);
@@ -296,10 +298,12 @@ public sealed class RailwayGame
                 if (order.Drop || !WorldInventory.TryWrapBat(Map, player, supplies, walkers, bodies))
                     WorldInventory.Handle(Map, player, supplies, order.Drop);
             }
-            else if (order.Attack && player.SwingItem == null &&
+            else if (order.Attack && player.SwingItem == null && player.DressingReadyTick == 0 &&
                 !WorldInventory.ApplyHeld(Map, player, supplies, ref repaired, tick, players, walkers, animals, ref defense))
             {
-                if (WorldInventory.Held(supplies, player.Id) is { Kind: ItemKind.Meat } meat)
+                if (WorldInventory.Held(supplies, player.Id) is { Kind: ItemKind.Dressing } && player.Health < 3)
+                    player = player with { DressingReadyTick = tick + DressingTicks };
+                else if (WorldInventory.Held(supplies, player.Id) is { Kind: ItemKind.Meat } meat)
                 {
                     var (action, animal) = new ValleyLife(animals, drone).Nearby(Map, player, null, meat);
                     if (action == FieldAction.Tame)
@@ -431,6 +435,20 @@ public sealed class RailwayGame
             {
                 walkers[i] = walker with { Position = next, Heading = HeadingBetween(walker.Position, next) };
                 BodyDynamics.Feet(steps,Map,walker.Position,next,walkers[i].Heading,tick,~walker.Id,0);
+            }
+        }
+        for (var i = 0; i < players.Length; i++)
+        {
+            var player = players[i];
+            if (player.DressingReadyTick == 0) continue;
+            if (player.Health == 0 || drone.Pilot == player.Id ||
+                player.Roof is { Travel: not (RoofTravel.Deck or RoofTravel.Awning) } ||
+                WorldInventory.Held(supplies, player.Id) is not { Kind: ItemKind.Dressing } dressing)
+                players[i] = player with { DressingReadyTick = 0 };
+            else if (tick >= player.DressingReadyTick)
+            {
+                supplies[Array.IndexOf(supplies, dressing)] = dressing with { Carrier = 0 };
+                players[i] = player with { Health = Math.Min(3, player.Health + 1), DressingReadyTick = 0 };
             }
         }
         var changed=new List<FallenBody>();

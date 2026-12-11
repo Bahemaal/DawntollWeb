@@ -4,8 +4,8 @@ using Dawntoll.Core.World;
 using System.Numerics;
 namespace Dawntoll.Core.Simulation;
 
-public enum ItemKind { Part, Wrench, WireBat, WallSection, Candle, Meat, Bat, Hammer, Axe, Board, ScrapMetal }
-public enum InteractionKind { None, Take, Repair, Store, Retrieve, Rebuild, Wash, Attack, StageBoard, FastenBoard, StageMetal, Reinforce, HarvestBoards, SalvageMetal }
+public enum ItemKind { Part, Wrench, WireBat, WallSection, Candle, Meat, Bat, Hammer, Axe, Board, ScrapMetal, Dressing }
+public enum InteractionKind { None, Take, Repair, Store, Retrieve, Rebuild, Wash, Attack, StageBoard, FastenBoard, StageMetal, Reinforce, HarvestBoards, SalvageMetal, Dress }
 
 public readonly record struct Interaction(InteractionKind Kind, Supply? Item = null, int Target = -1);
 
@@ -24,10 +24,12 @@ public static class WorldInventory
     internal const int FirstScrapMetal = FirstHarvestBoard + DefenseLayout.LogCount * 2;
 
     public const int FirstScrap = FirstScrapMetal + DefenseLayout.MachineCount;
+    public const int FirstDressing = FirstScrap + 3;
+    public const int DressingCount = 5;
     internal const int ScrapNoiseTicks = 60;
     internal const int ScrapNoiseRadius = 1600;
 
-    public static int ExpectedItemCount(int layout) => layout >= ValleyMap.DefenseLayoutVersion ? FirstScrap + 3 : ItemCount;
+    public static int ExpectedItemCount(int layout) => layout >= ValleyMap.DefenseLayoutVersion ? FirstDressing + DressingCount : ItemCount;
 
     public static ItemKind? NewItemKind(int id) => id switch
     {
@@ -35,6 +37,7 @@ public static class WorldInventory
         AxeId => ItemKind.Axe,
         >= FirstBoard and < FirstScrapMetal => ItemKind.Board,
         >= FirstScrapMetal and < FirstScrap + 3 => ItemKind.ScrapMetal,
+        >= FirstDressing and < FirstDressing + DressingCount => ItemKind.Dressing,
         _ => null
     };
 
@@ -47,6 +50,10 @@ public static class WorldInventory
         GroundPoint[] spots = [depot.Center.Offset(-110, 45), depot.Center.Offset(110, 45), new(420, 825)];
         return spots.Select((spot, index) => new Supply(FirstScrap + index, map.ClearTrunk(spot), true, ItemKind.ScrapMetal));
     }
+
+    internal static IEnumerable<Supply> Dressings(ValleyMap map) =>
+        map.Shelters.Where(s => !s.IsRailcar).Where((_, index) => index % 2 == 0)
+            .Select((s, index) => new Supply(FirstDressing + index, s.Center.Offset(-80, -55), true, ItemKind.Dressing));
 
     internal static void CollectMeat(Supply[] items, PlayerState player, WildAnimal animal)
     {
@@ -66,7 +73,7 @@ public static class WorldInventory
         var depot = map.Shelters.First(s => s.Kind == ShelterKind.Depot);
         return [..parts, new(10, new(260, 730), true, ItemKind.Wrench),
             new(11, depot.Center, true, ItemKind.Bat),
-            ..map.Repairs.Select(r=>new Supply(r.Id,r.Fallen,map.Defense == null,ItemKind.WallSection)), ..Candles(map), ..MeatSlots(), ..BuildingStock(map.Defense), ..map.Defense != null ? ScrapStock(map) : []];
+            ..map.Repairs.Select(r=>new Supply(r.Id,r.Fallen,map.Defense == null,ItemKind.WallSection)), ..Candles(map), ..MeatSlots(), ..BuildingStock(map.Defense), ..map.Defense != null ? ScrapStock(map).Concat(Dressings(map)) : []];
     }
 
     private static IEnumerable<Supply> BuildingStock(DefenseLayout? layout)
@@ -121,6 +128,8 @@ public static class WorldInventory
         if (held is { Dirt: > 0 } && player.Lift == 0 && map.River.BankDistance(player.Position) <= 75)
             return new(InteractionKind.Wash, held);
         if (held != null && map.AtRack(player.Position) && RackPosition(map, items, held) != null) return new(InteractionKind.Store, held);
+        if (held?.Kind == ItemKind.Dressing && player.Health is > 0 and < 3 && player.DressingReadyTick == 0)
+            return new(InteractionKind.Dress, held);
         if (held != null) return default;
         Supply? closest = null;
         var best = int.MaxValue;

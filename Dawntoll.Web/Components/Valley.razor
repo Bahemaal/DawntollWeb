@@ -21,6 +21,9 @@
     var nearby = game != null && local is { Roof: null } && active
         ? WorldInventory.Nearby(game.Map,local,game.State.Supplies,game.State.Repaired,game.State.Players,game.State.Walkers,game.State.Life?.Animals,game.State.Defense) : default;
     var drone = game?.State.Life?.Drone;
+    if (active && !traversing && cannon == null && held?.Kind == ItemKind.Dressing &&
+        local is { Health: < 3, DressingReadyTick: 0 } && nearby.Kind == InteractionKind.None)
+        nearby = new(InteractionKind.Dress, held);
     var flight = active && local != null && drone?.Pilot == local.Id ? drone : null;
     var field = game != null && local is { Roof: null } && active && flight == null && nearby.Kind != InteractionKind.Store
         ? game.State.Life?.Nearby(game.Map, local, held == null ? nearby.Item?.Position : null, held) ?? default : default;

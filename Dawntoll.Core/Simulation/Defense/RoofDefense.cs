@@ -144,6 +144,9 @@ public static class RoofDefense
         }
         else if (order.Attack && player.SwingItem == null && action == RoofAction.Repair)
             cannons[index] = state with { Repaired = true, Shots = ShotCount };
+        else if (order.Attack && player.SwingItem == null && player.DressingReadyTick == 0 && player.Health < 3 &&
+            WorldInventory.Held(supplies, player.Id)?.Kind == ItemKind.Dressing)
+            player = player with { DressingReadyTick = tick + RailwayGame.DressingTicks };
         else if (order.Attack && player.SwingItem == null && WorldInventory.SwingReady(player, tick) &&
             WorldInventory.Held(supplies, player.Id) is { } held && WorldInventory.IsMeleeWeapon(held.Kind))
             player = player with { LastSwingTick = tick, SwingItem = held.Id };

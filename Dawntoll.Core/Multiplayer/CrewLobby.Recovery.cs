@@ -10,7 +10,7 @@ namespace Dawntoll.Core.Multiplayer;
 public sealed record ReturnPass(int Name, string Secret);
 public sealed record CrewCheckpoint(string Version, Guid Crew, bool Host, int Name, int Captain, bool Shared, int Capacity, bool Started, ReturnPass[] Passes, WorldFrame? World, SignalRoute? Route = null, DateTimeOffset? StartedAt = null)
 {
-    public const int CurrentFormat = 3;
+    public const int CurrentFormat = 4;
     public const string UnsupportedMessage = "Эта версия сохранения больше не поддерживается.";
 
     [System.Text.Json.Serialization.JsonRequired]
@@ -92,7 +92,9 @@ public sealed partial class CrewLobby
     private static bool ValidCheckpoint(WorldFrame frame) =>
         frame.Layout is >= 0 and <= ValleyMap.CurrentLayout && frame.Tick >= 0 && frame.Repaired is >= 0 and <= RailwayGame.RepairCost
         && (frame.Bodies!=null && frame.Bodies.Select((body,i)=>RailwayGame.ValidBody(body) && body.Id==i && body.Born<=frame.Tick).All(valid=>valid))
-        && frame.Players is { Length: >= 1 and <= 6 } && frame.Players.All(p => p != null && Callsign.IsValid(p.Id))
+        && frame.Players is { Length: >= 1 and <= 6 } && frame.Players.All(p => p != null && Callsign.IsValid(p.Id) &&
+            (p.DressingReadyTick == 0 || p.Health is > 0 and < 3 && p.DressingReadyTick > frame.Tick &&
+                p.DressingReadyTick <= frame.Tick + RailwayGame.DressingTicks && frame.Supplies?.Any(s => s.Carrier == p.Id && s.Kind == ItemKind.Dressing) == true))
         && frame.Life != null && ValleyLife.Valid(frame.Life, frame.Players, frame.Tick)
         && frame.Players.Select(p => p.Id).Distinct().Count() == frame.Players.Length
         && frame.Supplies is not null && frame.Supplies.Length == WorldInventory.ExpectedItemCount(frame.Layout)

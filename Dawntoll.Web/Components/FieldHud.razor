@@ -13,6 +13,12 @@
         <div class="equipped"><strong>@Name(Held)@(Held.Kind == ItemKind.Meat ? $" ×{Held.Quantity}" : "")</strong>@if (Held is { Kind: not ItemKind.Wrench, Dirt: > 0 }) { <span>Грязь @Held.Dirt/@WorldInventory.MaxDirt</span> }</div>
         @if (Held.Kind == ItemKind.ScrapMetal) { <div class="equipped"><span>Бросок отвлечёт зомби</span></div> }
     }
+    @if (Frame.Voyage.Interactive && Player.DressingReadyTick > Frame.Tick)
+    {
+        <div class="equipped">
+            <label>Перевязка <progress max="@RailwayGame.DressingTicks" value="@(RailwayGame.DressingTicks - (Player.DressingReadyTick - Frame.Tick))"></progress></label>
+        </div>
+    }
 </div>
 @if (!Frame.Departed)
 {
@@ -106,6 +112,7 @@
         ItemKind.WallSection => accusative ? "обломок стены" : "Обломок стены",
         ItemKind.Candle => accusative ? "свечу" : "Свеча",
         ItemKind.Meat => accusative ? "мясо" : "Мясо",
+        ItemKind.Dressing => accusative ? "перевязочный пакет" : "Перевязочный пакет",
         ItemKind.Hammer => accusative ? "молоток" : "Молоток",
         ItemKind.Axe => accusative ? "топор" : "Топор",
         ItemKind.Board => accusative ? "доску" : "Доска",
@@ -124,6 +131,7 @@
         InteractionKind.Repair => "Установить деталь на локомотив",
         InteractionKind.Rebuild => "Восстановить стену ключом",
         InteractionKind.Wash => "Смыть грязь в реке",
+        InteractionKind.Dress => "Перевязать рану",
         InteractionKind.Store => $"Оставить {Name(action.Item!,true)} на складе",
         InteractionKind.Retrieve => $"Взять со склада {Name(action.Item!,true)}",
         InteractionKind.Take => $"Подобрать {Name(action.Item!,true)}",
@@ -160,6 +168,7 @@
 
     private string? LeftPrompt()
     {
+        if (Player.DressingReadyTick != 0) return null;
         if (Roof == RoofAction.Fire && Operating is { } cannon)
             return cannon.LastShot == 0 || Frame.Tick + 1 - cannon.LastShot >= RoofDefense.FireInterval ? "Выстрелить" : null;
         if (Roof == RoofAction.StageScrap) return "Оставить металл у пушки";
@@ -167,7 +176,7 @@
         if (Operating != null || Traversing || WorkLabel != null) return null;
         if (Nearby.Kind is InteractionKind.Repair or InteractionKind.Store or InteractionKind.Rebuild or InteractionKind.Wash or
             InteractionKind.StageBoard or InteractionKind.FastenBoard or InteractionKind.StageMetal or InteractionKind.Reinforce or
-            InteractionKind.HarvestBoards or InteractionKind.SalvageMetal)
+            InteractionKind.HarvestBoards or InteractionKind.SalvageMetal or InteractionKind.Dress)
             return Prompt(Nearby);
         if (Field == FieldAction.Tame) return "Приручить волка за 1 порцию мяса";
         if (Field == FieldAction.Heal) return "Покормить собаку за 1 порцию мяса";
