@@ -1,6 +1,19 @@
 .rail-loading i::before { animation: passing-track .24s linear infinite; }
 .rail-loading i::after { animation: passing-pole 3.25s linear infinite; }
-.rail-loading b { animation: carriage-travel 2.2s ease-in-out infinite alternate; }
+.rail-loading .steam-engine { animation: engine-travel .65s ease-in-out infinite alternate; }
+.rail-loading .wheel { animation: wheel-turn .85s linear infinite; }
+.rail-loading .coupling { animation: coupling-turn .85s linear infinite; }
+.rail-loading .steam { animation: chimney-steam 1.8s ease-out infinite; }
+.rail-loading .steam.delayed { left: 8.05em; bottom: 3.3em; animation-delay: -.9s; }
 @keyframes passing-track { to { transform: translateX(-.75em); } }
 @keyframes passing-pole { to { transform: translateX(-15em); } }
-@keyframes carriage-travel { to { transform: translate(.24em,-.035em); } }
+@keyframes engine-travel { to { transform: translateY(-.035em); } }
+@keyframes wheel-turn { to { transform: rotate(360deg); } }
+@keyframes coupling-turn {
+  from { transform: rotate(0deg) translateY(-.22em) rotate(0deg); }
+  to { transform: rotate(360deg) translateY(-.22em) rotate(-360deg); }
+}
+@keyframes chimney-steam {
+  from { transform: translate(0,0) scale(.5); opacity: .35; }
+  to { transform: translate(-2.6em,-1em) scale(2.4); opacity: 0; }
+}
