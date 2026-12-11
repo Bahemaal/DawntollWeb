@@ -16,8 +16,11 @@ document.addEventListener('click',event=>{
   viewport.classList.add('immersive');
   const events=new AbortController();
   let playing=!!viewport.querySelector('.game-screen');
+  let captureAllowed=true;
   function leave() {
+    captureAllowed=false;
     viewport.classList.remove('immersive');
+    if (viewport.contains(document.pointerLockElement)) document.exitPointerLock();
     events.abort();
     watch.disconnect();
     if(document.fullscreenElement===viewport) document.exitFullscreen().catch(()=>{});
@@ -38,6 +41,17 @@ document.addEventListener('click',event=>{
     click.stopPropagation();
     leave();
   },{signal:events.signal,capture:true});
-  if (viewport.requestFullscreen && document.fullscreenEnabled)
-    viewport.requestFullscreen().catch(()=>{});
+  if (viewport.requestFullscreen && document.fullscreenEnabled) {
+    if (event.pointerType !== 'touch' && matchMedia('(any-pointer: fine)').matches) {
+      try {
+        viewport.requestPointerLock?.()?.then(()=>{
+          if (!captureAllowed && viewport.contains(document.pointerLockElement)) document.exitPointerLock();
+        }).catch(()=>{});
+      } catch {}
+    }
+    viewport.requestFullscreen().catch(()=>{
+      captureAllowed=false;
+      if (viewport.contains(document.pointerLockElement)) document.exitPointerLock();
+    });
+  }
 },true);

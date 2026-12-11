@@ -119,7 +119,7 @@ internal sealed class ValleySound(ValleyMap map,int localId)
                 drone.Position.X*.01f,drone.Elevation*.01f,drone.Position.Z*.01f,drone.Pilot != 0,drone.Pilot == localId,
                 travel,climb);
             if(old!=null && frame.Seed==old.Seed && frame.Repaired>old.Repaired)
-                Cue("signalHorn",RailwayGame.Train,1,2.4f);
+                Cue(frame.Repaired>=RailwayGame.RepairCost ? "signalHorn" : "repairSignal",RailwayGame.Train,1,2.4f);
             if(old!=null && frame.Departed && !old.Departed)
             {
                 Cue("steamValve",RailwayGame.Train,.85f,3.2f);
