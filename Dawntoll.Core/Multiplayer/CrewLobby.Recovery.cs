@@ -1,3 +1,4 @@
+using Dawntoll.Core.Simulation.Defense;
 using Dawntoll.Core.Networking;
 using Dawntoll.Core.Simulation;
 using Dawntoll.Core.World;
@@ -9,7 +10,7 @@ namespace Dawntoll.Core.Multiplayer;
 public sealed record ReturnPass(int Name, string Secret);
 public sealed record CrewCheckpoint(string Version, Guid Crew, bool Host, int Name, int Captain, bool Shared, int Capacity, bool Started, ReturnPass[] Passes, WorldFrame? World, SignalRoute? Route = null, DateTimeOffset? StartedAt = null)
 {
-    public const int CurrentFormat = 1;
+    public const int CurrentFormat = 2;
     public const string UnsupportedMessage = "Эта версия сохранения больше не поддерживается.";
 
     [System.Text.Json.Serialization.JsonRequired]
@@ -17,7 +18,7 @@ public sealed record CrewCheckpoint(string Version, Guid Crew, bool Host, int Na
     public string ToJson() => JsonSerializer.Serialize(this, WireJsonContext.Default.CrewCheckpoint);
 
     public static bool Supports(string? version, int format) =>
-        format == CurrentFormat && (version == SignalCodec.Version || version is "0.1.6" or "0.1.7");
+        format == CurrentFormat && version == SignalCodec.Version;
 }
 
 public sealed partial class CrewLobby
@@ -76,8 +77,7 @@ public sealed partial class CrewLobby
             || data.Passes.Select(p => p.Name).Distinct().Count() != data.Passes.Length
             || (data.Capacity == 1 && (!data.Host || data.Shared || data.Route != null || data.World == null))
             || (!data.Host && (data.Passes.Length != 1 || data.Passes[0].Name != data.Name))) return null;
-        if (data.World != null && (data.Version == "0.1.6" && data.World.Layout >= ValleyMap.DefenseLayoutVersion ||
-            !ValidCheckpoint(data.World) || !ValidCrew(data, data.World)))
+        if (data.World != null && (!ValidCheckpoint(data.World) || !ValidCrew(data, data.World)))
             return data.Host ? null : data with { World = null };
         return data;
     }

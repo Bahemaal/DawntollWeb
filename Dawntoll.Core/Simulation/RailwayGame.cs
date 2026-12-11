@@ -1,3 +1,4 @@
+using Dawntoll.Core.Simulation.Defense;
 using Dawntoll.Core.World;
 using Dawntoll.Core.Simulation.Voyages;
 using System.Text.Json.Serialization;
@@ -38,7 +39,7 @@ public sealed class RailwayGame
 {
     public const int WalkerCount = WalkerPopulation.Count;
     public const int RepairCost = 4;
-    public const int SunriseTick = 1200;
+    public const int SunriseTick = 2400;
     public const int RespawnTicks = 30;
     public const int SwingContactTicks = 2;
     public const int SwingDurationTicks = 4;

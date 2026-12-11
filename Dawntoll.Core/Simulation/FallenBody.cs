@@ -1,3 +1,4 @@
+using Dawntoll.Core.Simulation.Defense;
 using Dawntoll.Core.World;
 using Dawntoll.Core.World.Actors;
 using System.Buffers.Binary;

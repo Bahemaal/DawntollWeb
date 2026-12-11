@@ -1,6 +1,6 @@
 using Dawntoll.Core.Simulation;
 
-namespace Dawntoll.Core.World;
+namespace Dawntoll.Core.World.Defense;
 
 public sealed record DefenseSite(int Id, Shelter Shelter, GroundPoint Exit);
 

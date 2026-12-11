@@ -312,20 +312,11 @@ checks.Add(("pack limit, healing and naming survive synchronization and saving",
     Assert(saved.Life!.Animals[injured].Name == "Гром" && saved.Life.Animals[wolves[3].Id].Name == null);
 }));
 
-Check("current and supported legacy save versions can resume", () =>
+Check("only current save versions and formats can resume", () =>
 {
     var frame = new RailwayGame([1], 7281).State;
     var current = new CrewCheckpoint(SignalCodec.Version, Guid.NewGuid(), true, 1, 1, false, 1, true, [], frame);
     Assert(CrewLobby.Load(current.ToJson(), out var unsupported) is not null && !unsupported);
-    var legacy = current with { Version = "0.1.6", World = new RailwayGame([1], 7281, layout: 1).State };
-    Assert(CrewLobby.Load(legacy.ToJson(), out unsupported)?.World is { Layout: 1 } && !unsupported);
-    var earlierDefense = current with
-    {
-        Version = "0.1.7",
-        World = frame with { Departed = true, Repaired = RailwayGame.RepairCost, Tick = RailwayGame.SunriseTick }
-    };
-    var earlierFrame = CrewLobby.Load(earlierDefense.ToJson(), out unsupported)?.World;
-    Assert(earlierFrame != null && !unsupported && new RailwayGame(earlierFrame).State.Voyage.Phase == VoyagePhase.Victory);
     foreach (var version in new[] { "0.1.3", "0.1.4", "0.1.5", "0.1.9", "0.1.10" })
         Assert(CrewLobby.Load((current with { Version = version }).ToJson(), out unsupported) == null && unsupported);
     var old = System.Text.Json.Nodes.JsonNode.Parse(current.ToJson())!.AsObject();
@@ -628,7 +619,7 @@ checks.Add(("solo saves and restores a playable world without a transport", asyn
     var saved = CrewLobby.Load(solo.Save())!;
     await solo.ResetAsync();
     solo.RestoreHost(saved);
-    Assert(solo.Game!.State.Seed == saved.World.Seed);
+    Assert(solo.Game!.State.Seed == saved.World!.Seed);
     Assert(solo.Solo && solo.Started && solo.Id == saved.Crew && solo.StartedAt == saved.StartedAt);
     Assert(solo.Game!.State.Players.Single() == saved.World!.Players.Single());
     await solo.TickAsync();
@@ -1264,7 +1255,7 @@ Check("the daytime panorama has its own duration and continuous shot boundaries"
 Check("a voyage enforces dawn, crew survival and a synchronized overnight arrival", () =>
 {
     var initial = new RailwayGame([1, 2], 42).State;
-    var earlierLayout = new RailwayGame([1, 2], 42, layout: 1).State;
+    var earlierLayout = initial;
     var late = new RailwayGame(earlierLayout with { Tick = earlierLayout.Voyage.SunriseAt(earlierLayout.Layout) - 1 });
     late.Step();
     Assert(late.State.Voyage.Loss == Loss.Dawn);
@@ -1300,37 +1291,6 @@ Check("a voyage enforces dawn, crew survival and a synchronized overnight arriva
     Assert(host.State.Voyage.Arrival == host.State.Tick && host.State.Repaired == 0);
     Assert(guest.State.Seed == host.State.Seed && guest.State.Voyage == host.State.Voyage &&
         guest.State.Supplies.SequenceEqual(host.State.Supplies));
-});
-
-Check("dawn starts at two minutes and train repair remains possible after four minutes", () =>
-{
-    var initial = new RailwayGame([1], 42);
-    Assert(RailwayGame.SunriseTick == 1200);
-    var moment = initial.State with { Tick = RailwayGame.SunriseTick - 1 };
-    var ready = new RailwayGame(moment with { Repaired = RailwayGame.RepairCost, Voyage = new(0, 0, VoyagePhase.Hold, 1) });
-    ready.Step();
-    Assert(ready.State.Departed && ready.State.Tick == RailwayGame.SunriseTick);
-
-    var nearTrain = moment.Players[0] with { Position = RailwayGame.Train };
-    var carriedPart = moment.Supplies[0] with { Available = false, Carrier = nearTrain.Id };
-    var host = new RailwayGame(moment with
-    {
-        Tick = 2399,
-        Players = [nearTrain],
-        Supplies = [carriedPart, .. moment.Supplies.Skip(1)],
-        Repaired = RailwayGame.RepairCost - 1
-    });
-    var guest = new RailwayGame(host.State);
-    Assert(guest.Apply(host.Step()));
-    Assert(host.State is { Tick: 2400, Departed: false } && !guest.State.Departed);
-    var save = new CrewCheckpoint(SignalCodec.Version, Guid.NewGuid(), true, 1, 1, false, 1, true, [], host.State);
-    Assert(CrewLobby.Load(save.ToJson())?.World is { Tick: 2400, Departed: false });
-    host.Input(nearTrain.Id, new(0, 0, nearTrain.Heading, false, true));
-    Assert(guest.Apply(host.Step()) && host.State is { Tick: 2401, Voyage.Phase: VoyagePhase.Hold }
-        && guest.State.Voyage == host.State.Voyage);
-    var departure = new RailwayGame(host.State with { Tick = host.State.Voyage.DepartureAt(host.State.Layout) - 1 });
-    var observer = new RailwayGame(departure.State);
-    Assert(observer.Apply(departure.Step()) && observer.State.Departed);
 });
 
 Check("roof ladder, cannon, and awning replicate", RoofDefenseChecks.Run);

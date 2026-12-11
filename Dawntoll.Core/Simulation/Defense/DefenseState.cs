@@ -1,6 +1,7 @@
+using Dawntoll.Core.World.Defense;
 using Dawntoll.Core.World;
 
-namespace Dawntoll.Core.Simulation;
+namespace Dawntoll.Core.Simulation.Defense;
 
 public sealed record BarricadeState(int Wood = 0, int Metal = 0, int BoardId = 0, int ScrapId = 0);
 

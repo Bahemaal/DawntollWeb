@@ -1,3 +1,5 @@
+using Dawntoll.Core.World.Defense;
+using Dawntoll.Core.Simulation.Defense;
 using Dawntoll.Core.Multiplayer;
 using Dawntoll.Core.Networking;
 using Dawntoll.Core.Simulation;

@@ -1,3 +1,4 @@
+using Dawntoll.Core.Simulation.Defense;
 using System.Numerics;
 using Dawntoll.Core.Simulation;
 using Dawntoll.Core.World;

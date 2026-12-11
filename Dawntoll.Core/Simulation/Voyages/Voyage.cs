@@ -26,10 +26,9 @@ public readonly record struct Voyage(int Leg, int Arrival, VoyagePhase Phase, in
     [JsonIgnore] public bool Cinematic => Phase is VoyagePhase.Boarding or VoyagePhase.Travel or VoyagePhase.Victory;
     [JsonIgnore] public bool Interactive => Phase is VoyagePhase.Repair or VoyagePhase.Hold;
 
-    public int SunriseAt(int layout) => Arrival + (layout >= ValleyMap.DefenseLayoutVersion ? RailwayGame.SunriseTick : 2400);
+    public int SunriseAt(int layout) => Arrival + RailwayGame.SunriseTick;
 
-    public int DepartureAt(int layout) => layout >= ValleyMap.DefenseLayoutVersion
-        ? Math.Max(Since + HoldTicks, SunriseAt(layout)) : Since + HoldTicks;
+    public int DepartureAt(int layout) => Since + HoldTicks;
 
     public float Light(float tick, int layout)
     {
@@ -58,7 +57,7 @@ public readonly record struct Voyage(int Leg, int Arrival, VoyagePhase Phase, in
             return casualty == null ? this with { Phase = VoyagePhase.Hold, Since = tick }
                 : this with { Phase = VoyagePhase.Lost, Since = tick, Loss = Loss.Casualty, Casualty = casualty.Id };
         }
-        return frame.Layout < ValleyMap.DefenseLayoutVersion && tick >= SunriseAt(frame.Layout)
+        return tick >= SunriseAt(frame.Layout)
             ? this with { Phase = VoyagePhase.Lost, Since = tick, Loss = Loss.Dawn } : this;
     }
 }

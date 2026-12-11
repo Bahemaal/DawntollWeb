@@ -1,8 +1,9 @@
+using Dawntoll.Core.World.Defense;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 using Dawntoll.Core.World;
 
-namespace Dawntoll.Core.Simulation;
+namespace Dawntoll.Core.Simulation.Defense;
 
 public enum RoofTravel { Up, Deck, Down, ToAwning, Awning, ToGround }
 public enum RoofAction { None, Climb, Descend, DropToAwning, DropToGround, StageScrap, Repair, Mount, Dismount, Fire, DropItem, TakeItem }

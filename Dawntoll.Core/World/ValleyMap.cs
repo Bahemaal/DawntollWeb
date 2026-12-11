@@ -1,3 +1,4 @@
+using Dawntoll.Core.World.Defense;
 using Dawntoll.Core.Simulation;
 namespace Dawntoll.Core.World;
 

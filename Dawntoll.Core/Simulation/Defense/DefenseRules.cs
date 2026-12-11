@@ -1,6 +1,7 @@
+using Dawntoll.Core.World.Defense;
 using Dawntoll.Core.World;
 
-namespace Dawntoll.Core.Simulation;
+namespace Dawntoll.Core.Simulation.Defense;
 
 public static partial class DefenseRules
 {

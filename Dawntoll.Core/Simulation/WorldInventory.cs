@@ -1,3 +1,5 @@
+using Dawntoll.Core.World.Defense;
+using Dawntoll.Core.Simulation.Defense;
 using Dawntoll.Core.World;
 using System.Numerics;
 namespace Dawntoll.Core.Simulation;

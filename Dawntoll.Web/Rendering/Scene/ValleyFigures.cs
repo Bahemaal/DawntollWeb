@@ -1,3 +1,4 @@
+using Dawntoll.Core.Simulation.Defense;
 using Dawntoll.Web.Rendering.Scene.Animation;
 using Dawntoll.Core.Simulation;
 using Dawntoll.Core.World;
