@@ -1,3 +1,4 @@
+using Dawntoll.Core.Simulation.Game;
 using Dawntoll.Core.Simulation.Defense;
 using Dawntoll.Core.Networking;
 using Dawntoll.Core.Simulation;
@@ -8,9 +9,10 @@ using System.Text.Json.Nodes;
 namespace Dawntoll.Core.Multiplayer;
 
 public sealed record ReturnPass(int Name, string Secret);
+
 public sealed record CrewCheckpoint(string Version, Guid Crew, bool Host, int Name, int Captain, bool Shared, int Capacity, bool Started, ReturnPass[] Passes, WorldFrame? World, SignalRoute? Route = null, DateTimeOffset? StartedAt = null)
 {
-    public const int CurrentFormat = 4;
+    public const int CurrentFormat = 5;
     public const string UnsupportedMessage = "Эта версия сохранения больше не поддерживается.";
 
     [System.Text.Json.Serialization.JsonRequired]
@@ -92,7 +94,7 @@ public sealed partial class CrewLobby
     private static bool ValidCheckpoint(WorldFrame frame) =>
         frame.Layout is >= 0 and <= ValleyMap.CurrentLayout && frame.Tick >= 0 && frame.Voyage.Leg is >= 0 and < Simulation.Voyages.Voyage.MaximumLevel
         && frame.Repaired >= 0 && frame.Repaired <= frame.Voyage.RequiredParts
-        && (frame.Bodies!=null && frame.Bodies.Select((body,i)=>RailwayGame.ValidBody(body) && body.Id==i && body.Born<=frame.Tick).All(valid=>valid))
+        && (frame.Bodies != null && frame.Bodies.Select((body, i) => RailwayGame.ValidBody(body) && body.Id == i && body.Born <= frame.Tick).All(valid => valid))
         && frame.Players is { Length: >= 1 and <= 6 } && frame.Players.All(p => p != null && Callsign.IsValid(p.Id) &&
             (p.DressingReadyTick == 0 || p.Health is > 0 and < 3 && p.DressingReadyTick > frame.Tick &&
                 p.DressingReadyTick <= frame.Tick + RailwayGame.DressingTicks && frame.Supplies?.Any(s => s.Carrier == p.Id && s.Kind == ItemKind.Dressing) == true))
@@ -100,16 +102,16 @@ public sealed partial class CrewLobby
         && frame.Players.Select(p => p.Id).Distinct().Count() == frame.Players.Length
         && frame.Supplies is not null && frame.Supplies.Length == WorldInventory.ExpectedItemCount(frame.Layout)
         && frame.Supplies.All(s => s != null && s.Id >= 0 && s.Id < frame.Supplies.Length
-            && Enum.IsDefined(s.Kind) && (s.Id is >= WorldInventory.RackItemCount and < WorldInventory.FirstCandle)==(s.Kind==ItemKind.WallSection)
-            && (s.Id is >= WorldInventory.FirstCandle and < WorldInventory.FirstMeat)==(s.Kind==ItemKind.Candle)
-            && (s.Id is >= WorldInventory.FirstMeat and < WorldInventory.ItemCount)==(s.Kind==ItemKind.Meat)
-            && (s.Id < WorldInventory.ItemCount ? s.Kind < ItemKind.Hammer : WorldInventory.NewItemKind(s.Id)==s.Kind)
-            && (frame.Layout < ValleyMap.DefenseLayoutVersion || s.Kind != ItemKind.WallSection || !s.Available && s.Carrier==0 && s.FittedAt==0 && s.Flight==null)
-            && (s.NoiseTick==0 || s.Kind==ItemKind.ScrapMetal && s.NoiseTick>0 && s.NoiseTick<=frame.Tick && s.Available && !s.Stowed && s.Flight==null)
-            && (s.Kind==ItemKind.Meat ? s.Quantity is >= 0 and <= ValleyLife.MaxRations &&
-                (s.Quantity > 0 ? s.Available || s.Carrier != 0 : !s.Available && s.Carrier == 0 && s.Flight == null) : s.Quantity==0)
+            && Enum.IsDefined(s.Kind) && (s.Id is >= WorldInventory.RackItemCount and < WorldInventory.FirstCandle) == (s.Kind == ItemKind.WallSection)
+            && (s.Id is >= WorldInventory.FirstCandle and < WorldInventory.FirstMeat) == (s.Kind == ItemKind.Candle)
+            && (s.Id is >= WorldInventory.FirstMeat and < WorldInventory.ItemCount) == (s.Kind == ItemKind.Meat)
+            && (s.Id < WorldInventory.ItemCount ? s.Kind < ItemKind.Hammer : WorldInventory.NewItemKind(s.Id) == s.Kind)
+            && (frame.Layout < ValleyMap.DefenseLayoutVersion || s.Kind != ItemKind.WallSection || !s.Available && s.Carrier == 0 && s.FittedAt == 0 && s.Flight == null)
+            && (s.NoiseTick == 0 || s.Kind == ItemKind.ScrapMetal && s.NoiseTick > 0 && s.NoiseTick <= frame.Tick && s.Available && !s.Stowed && s.Flight == null)
+            && (s.Kind == ItemKind.Meat ? s.Quantity is >= 0 and <= ValleyLife.MaxRations &&
+                (s.Quantity > 0 ? s.Available || s.Carrier != 0 : !s.Available && s.Carrier == 0 && s.Flight == null) : s.Quantity == 0)
             && s.Dirt is >= 0 and <= WorldInventory.MaxDirt && (s.Dirt == 0 || s.Kind is ItemKind.Wrench or ItemKind.Bat or ItemKind.WireBat)
-            && (s.FittedAt==0 || s.Kind==ItemKind.WallSection && s.FittedAt>0 && s.FittedAt<=frame.Tick && !s.Available && s.Carrier==0 && s.Flight==null)
+            && (s.FittedAt == 0 || s.Kind == ItemKind.WallSection && s.FittedAt > 0 && s.FittedAt <= frame.Tick && !s.Available && s.Carrier == 0 && s.Flight == null)
             && (!s.Stowed || s.Available && s.Carrier == 0 && s.Flight == null) && (s.Carrier == 0 || !s.Available && frame.Players.Any(p => p.Id == s.Carrier)))
         && frame.Supplies.Where(s => s.Carrier != 0).GroupBy(s => s.Carrier).All(group => group.Count() == 1)
         && frame.Supplies.Select(s => s.Id).Distinct().Count() == frame.Supplies.Length

@@ -1,9 +1,11 @@
+using Dawntoll.Core.Simulation.Game;
 using System.Text.Json.Serialization;
 using Dawntoll.Core.World;
 
 namespace Dawntoll.Core.Simulation.Voyages;
 
 public enum VoyagePhase { Repair, Hold, Boarding, Travel, Lost, Victory }
+
 public enum Loss { None, Dawn, Crew, Casualty }
 
 public readonly record struct Voyage(int Leg, int Arrival, VoyagePhase Phase, int Since, Loss Loss = Loss.None, int Casualty = 0)
@@ -18,10 +20,10 @@ public readonly record struct Voyage(int Leg, int Arrival, VoyagePhase Phase, in
     public const int VictoryTicks = 50;
     public const int TravelTicks = 4 * ShotTicks + DayShotTicks;
 
-    public static int ShotStart(int shot) => shot * ShotTicks + (shot > DayShot ? DayShotTicks-ShotTicks : 0);
+    public static int ShotStart(int shot) => shot * ShotTicks + (shot > DayShot ? DayShotTicks - ShotTicks : 0);
     public static int ShotDuration(int shot) => shot == DayShot ? DayShotTicks : ShotTicks;
     public static int TravelShot(float elapsed) => elapsed < ShotStart(DayShot)
-        ? Math.Clamp((int)(elapsed/ShotTicks),0,DayShot-1)
+        ? Math.Clamp((int)(elapsed / ShotTicks), 0, DayShot - 1)
         : elapsed < ShotStart(ArrivalShot) ? DayShot : ArrivalShot;
     [JsonIgnore] public int Level => Leg + 1;
     [JsonIgnore] public int RequiredParts => RailwayGame.RepairCost + Leg;

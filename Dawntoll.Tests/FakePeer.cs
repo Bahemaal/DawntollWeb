@@ -20,6 +20,7 @@ internal sealed class FakePeer : IPeerTransport
         other.EmitState("connected");
         EmitState("connected");
     }
+
     public Task<SessionDescription> OfferAsync() => Task.FromResult(new SessionDescription("offer", "offer"));
     public Task<SessionDescription> AnswerAsync(SessionDescription description) => Task.FromResult(new SessionDescription("answer", "answer"));
     public Task AcceptAsync(SessionDescription description) { Accepted++; return Task.CompletedTask; }

@@ -11,6 +11,6 @@ public static class ActorAppearance
 
     public static float Height(int actor, int worldSeed)
     {
-        return Callsign.IsValid(actor) ? CrewHeight(actor) : .89f + Seed(actor,worldSeed) % 13 * .018f;
+        return Callsign.IsValid(actor) ? CrewHeight(actor) : .89f + Seed(actor, worldSeed) % 13 * .018f;
     }
 }

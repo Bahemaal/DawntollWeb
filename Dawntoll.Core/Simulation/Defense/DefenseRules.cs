@@ -1,3 +1,4 @@
+using Dawntoll.Core.Simulation.Game;
 using Dawntoll.Core.World.Defense;
 using Dawntoll.Core.World;
 

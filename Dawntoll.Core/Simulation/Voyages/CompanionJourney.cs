@@ -1,3 +1,4 @@
+using Dawntoll.Core.Simulation.Game;
 using Dawntoll.Core.Multiplayer;
 using Dawntoll.Core.World;
 
@@ -26,8 +27,15 @@ public static class CompanionJourney
             occupied.Add(home);
             life.Animals[dog.Id] = dog with
             {
-                Home = home, Position = home, Speed = 0, Heading = 180,
-                LastAttackTick = 0, LastHitTick = 0, AlertUntil = 0, SafeTicks = 0
+                Home = home,
+                Position = home,
+                Speed = 0,
+                Heading = 180,
+                LastAttackTick = 0,
+                LastHitTick = 0,
+                AlertUntil = 0,
+                SafeTicks = 0,
+                Watering = null
             };
         }
         return life;

@@ -1,3 +1,4 @@
+using Dawntoll.Core.Simulation.Game;
 using Dawntoll.Core.Simulation;
 
 namespace Dawntoll.Core.World.Defense;
@@ -54,14 +55,14 @@ public sealed class DefenseLayout
         {
             var rotation = random.NextDouble() * Math.Tau;
             for (var radius = start; radius <= 1600; radius += 60)
-            for (var i = 0; i < 16; i++)
-            {
-                var angle = rotation + Math.Tau / 16 * i;
-                var spot = anchor.Offset(Math.Sin(angle) * radius, Math.Cos(angle) * radius);
-                if (!map.OpenGround(spot, 75) || !map.CanStand(spot, 50) || used.Any(p => p.DistanceSquared(spot) < 120 * 120)) continue;
-                used.Add(spot);
-                return spot;
-            }
+                for (var i = 0; i < 16; i++)
+                {
+                    var angle = rotation + Math.Tau / 16 * i;
+                    var spot = anchor.Offset(Math.Sin(angle) * radius, Math.Cos(angle) * radius);
+                    if (!map.OpenGround(spot, 75) || !map.CanStand(spot, 50) || used.Any(p => p.DistanceSquared(spot) < 120 * 120)) continue;
+                    used.Add(spot);
+                    return spot;
+                }
             throw new InvalidOperationException("Unable to place building supplies.");
         }
 

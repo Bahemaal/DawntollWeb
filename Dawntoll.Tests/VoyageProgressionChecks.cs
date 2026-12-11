@@ -1,3 +1,4 @@
+using Dawntoll.Core.Simulation.Game;
 using Dawntoll.Core.Multiplayer;
 using Dawntoll.Core.Networking;
 using Dawntoll.Core.Simulation;
@@ -12,7 +13,9 @@ internal static class VoyageProgressionChecks
         var original = new RailwayGame([27, 31, 33], 97);
         var dog = original.State.Life!.Animals.First(animal => animal.Kind == AnimalKind.Wolf) with
         {
-            Owner = 27, Name = "Бублик", Health = 4
+            Owner = 27,
+            Name = "Бублик",
+            Health = 4
         };
         Require(CompanionJourney.Label(dog) == "Бублик Занозы", "Custom dog label includes owner's genitive");
         Require(CompanionJourney.Label(dog with { Name = null, Owner = 31 }) == "Собака Зёмы", "Default dog label includes owner's genitive");
@@ -27,7 +30,8 @@ internal static class VoyageProgressionChecks
 
             var frame = original.State with
             {
-                Tick = voyage.Arrival + 1, Voyage = voyage,
+                Tick = voyage.Arrival + 1,
+                Voyage = voyage,
                 Walkers = original.State.Walkers.Select(walker => walker with { Health = 0 }).ToArray()
             };
             for (var part = 0; part < voyage.RequiredParts; part++)
@@ -57,7 +61,9 @@ internal static class VoyageProgressionChecks
             var since = frame.Tick + 10;
             var victory = frame with
             {
-                Tick = since + Voyage.VictoryTicks - 1, Departed = true, Life = life,
+                Tick = since + Voyage.VictoryTicks - 1,
+                Departed = true,
+                Life = life,
                 Voyage = frame.Voyage with { Phase = VoyagePhase.Victory, Since = since }
             };
             var departing = new RailwayGame(victory);

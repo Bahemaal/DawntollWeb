@@ -1,3 +1,4 @@
+using Dawntoll.Core.Simulation.Game;
 using Dawntoll.Core.World;
 using Dawntoll.Core.World.Flight;
 using System.Text.Json.Serialization;
@@ -5,6 +6,7 @@ using System.Text.Json.Serialization;
 namespace Dawntoll.Core.Simulation;
 
 public enum AnimalKind { Hare, Wolf, Deer, Bear }
+
 public enum FieldAction { None, Collect, Tame, Heal, Launch, PackFull }
 
 public sealed record WildAnimal(int Id, AnimalKind Kind, GroundPoint Home, GroundPoint Position,
@@ -13,7 +15,8 @@ public sealed record WildAnimal(int Id, AnimalKind Kind, GroundPoint Home, Groun
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int LastHitTick = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Speed = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int AlertUntil = 0,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int SafeTicks = 0);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int SafeTicks = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WateringStop? Watering = null);
 
 public sealed record DogNaming(int AnimalId, string Name);
 
@@ -96,6 +99,8 @@ public sealed record ValleyLife(WildAnimal[] Animals, SurveyDrone Drone)
             animal.LastAttackTick >= 0 && animal.LastAttackTick <= tick && animal.LastHitTick >= 0 && animal.LastHitTick <= tick &&
             animal.Speed is >= 0 and <= 85 && animal.AlertUntil >= 0 &&
             animal.SafeTicks is >= 0 and < AnimalBehavior.RecoveryInterval &&
+            (animal.Watering == null || InBounds(animal.Watering.Shore) && animal.Watering.Expires > tick &&
+                animal.Watering.Expires <= tick + 420 && animal.Watering.DrinkingSince >= 0 && animal.Watering.DrinkingSince <= tick) &&
             (animal.SafeTicks == 0 || animal.Owner != 0 && animal.Health is > 0 and < DogHealth) &&
             (!animal.Harvested || animal.Health == 0 && animal.Owner == 0) && InBounds(animal.Home) && InBounds(animal.Position) &&
             (animal.Owner == 0 ? animal.Name == null : animal.Kind == AnimalKind.Wolf && players.Any(p => p.Id == animal.Owner) &&
@@ -150,26 +155,26 @@ public sealed record ValleyLife(WildAnimal[] Animals, SurveyDrone Drone)
         var position = drone.Position;
         var height = drone.Elevation;
         var rotors = DroneAirspace.Rotors.At(yaw);
-        var steps = Math.Max(1,(int)Math.Ceiling(Math.Max(Math.Abs(climb),Math.Max(Math.Abs(dx),Math.Abs(dz)))/9));
+        var steps = Math.Max(1, (int)Math.Ceiling(Math.Max(Math.Abs(climb), Math.Max(Math.Abs(dx), Math.Abs(dz))) / 9));
         for (var i = 1; i <= steps; i++)
         {
-            var sx = Math.Round(dx*i/steps)-Math.Round(dx*(i-1)/steps);
-            var sz = Math.Round(dz*i/steps)-Math.Round(dz*(i-1)/steps);
-            var sy = climb*i/steps-climb*(i-1)/steps;
-            if (sy != 0) TryMove(position, height+sy);
-            if (sx != 0 && sz != 0 && TryMove(position.Offset(sx,sz),height)) continue;
-            if (sx != 0) TryMove(position.Offset(sx,0),height);
-            if (sz != 0) TryMove(position.Offset(0,sz),height);
+            var sx = Math.Round(dx * i / steps) - Math.Round(dx * (i - 1) / steps);
+            var sz = Math.Round(dz * i / steps) - Math.Round(dz * (i - 1) / steps);
+            var sy = climb * i / steps - climb * (i - 1) / steps;
+            if (sy != 0) TryMove(position, height + sy);
+            if (sx != 0 && sz != 0 && TryMove(position.Offset(sx, sz), height)) continue;
+            if (sx != 0) TryMove(position.Offset(sx, 0), height);
+            if (sz != 0) TryMove(position.Offset(0, sz), height);
         }
-        return drone with { Position=position, Elevation=height, Heading=order.Heading };
+        return drone with { Position = position, Elevation = height, Heading = order.Heading };
 
         bool TryMove(GroundPoint next, int y)
         {
             var clearance = map.Airspace.GroundClearance(next);
-            y = Math.Max(clearance,Math.Min(y,FlightCeiling));
-            if (y > FlightCeiling || clearance > height+30 || !map.Airspace.Clear(next,y,rotors)) return false;
-            position=next;
-            height=y;
+            y = Math.Max(clearance, Math.Min(y, FlightCeiling));
+            if (y > FlightCeiling || clearance > height + 30 || !map.Airspace.Clear(next, y, rotors)) return false;
+            position = next;
+            height = y;
             return true;
         }
     }

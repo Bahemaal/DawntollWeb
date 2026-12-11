@@ -41,6 +41,7 @@ public sealed class CrewHub(RoomDirectory rooms, ResourcePack resources) : Hub<I
         if (seat == null || seat.Peer != Guid.Empty || seat.Room.Guest(peer) is not { } id) throw new HubException("UNKNOWN_PEER");
         return Clients.Client(id);
     }
+
     public Task Offer(Guid peer, string offer) => Guest(peer).OfferReceived(offer);
     public Task Accept(Guid peer) => Guest(peer).Accepted();
     public Task Reject(Guid peer, string code) => Guest(peer).Rejected(code);

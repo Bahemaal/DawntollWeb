@@ -1,3 +1,4 @@
+using Dawntoll.Core.Simulation.Game;
 using Dawntoll.Core.Simulation;
 namespace Dawntoll.Core.World;
 
@@ -14,20 +15,20 @@ public sealed class RailLine(int seed, int layout = ValleyMap.CurrentLayout)
         if (layout != 0)
         {
             var distance = Math.Max(0, Math.Abs(z) - 2200);
-            var turn = (uint)seed % 307 * .031 + (z<0 ? 1.7 : 0);
+            var turn = (uint)seed % 307 * .031 + (z < 0 ? 1.7 : 0);
             var wavelength = 1300 + ((uint)seed >> 8) % 1200;
-            return (Math.Sin(distance/wavelength + turn)-Math.Sin(turn))*
-                SurfaceNoise.Fade((float)Math.Min(1,distance/1200))*(600+((uint)seed%650));
+            return (Math.Sin(distance / wavelength + turn) - Math.Sin(turn)) *
+                SurfaceNoise.Fade((float)Math.Min(1, distance / 1200)) * (600 + ((uint)seed % 650));
         }
-        var along = Math.Max(0, Math.Abs(z)-3000);
+        var along = Math.Max(0, Math.Abs(z) - 3000);
         var side = z < 0 ? 1 : -1;
-        var phase = ((uint)seed % 47)*.031;
-        var bend = Math.Sin(along/1750+phase)-Math.Sin(phase);
-        var fade = SurfaceNoise.Fade((float)Math.Min(1,along/1700));
-        return side*bend*fade*(850+((uint)seed%380));
+        var phase = ((uint)seed % 47) * .031;
+        var bend = Math.Sin(along / 1750 + phase) - Math.Sin(phase);
+        var fade = SurfaceNoise.Fade((float)Math.Min(1, along / 1700));
+        return side * bend * fade * (850 + ((uint)seed % 380));
     }
 
-    public double Clearance(GroundPoint p) => Math.Abs(p.X-Center(p.Z));
+    public double Clearance(GroundPoint p) => Math.Abs(p.X - Center(p.Z));
 
     public double SupportHeight(GroundPoint p)
     {

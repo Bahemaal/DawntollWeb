@@ -1,3 +1,4 @@
+using Dawntoll.Core.Simulation.Game;
 using Dawntoll.Core.World.Defense;
 using Dawntoll.Core.World;
 
@@ -36,12 +37,15 @@ public sealed record DefenseState(BarricadeState[] Barricades, bool[] Harvested,
     public static bool Valid(DefenseState? state, int layout, int tick, PlayerState[] players, Supply[] supplies)
     {
         if (layout < ValleyMap.DefenseLayoutVersion) return state == null;
-        if (state is not { Barricades.Length: DefenseLayout.SocketCount, Harvested.Length: DefenseLayout.LogCount,
-                Salvaged.Length: DefenseLayout.MachineCount, Jobs: not null } || state.Jobs.Length > players.Length) return false;
+        if (state is not
+            {
+                Barricades.Length: DefenseLayout.SocketCount, Harvested.Length: DefenseLayout.LogCount,
+                Salvaged.Length: DefenseLayout.MachineCount, Jobs: not null
+            } || state.Jobs.Length > players.Length) return false;
 
         var ids = new HashSet<int>();
         bool Staged(int id, ItemKind kind) => id == 0 || ids.Add(id) && supplies.Any(item => item is
-            { Available: false, Carrier: 0, Stowed: false, Flight: null, RoofSurface: 0 } && item.Id == id && item.Kind == kind);
+        { Available: false, Carrier: 0, Stowed: false, Flight: null, RoofSurface: 0 } && item.Id == id && item.Kind == kind);
         foreach (var barricade in state.Barricades)
             if (barricade == null || barricade.Wood is < 0 or > DefenseRules.WoodHealth || barricade.Metal is < 0 or > DefenseRules.MetalHealth ||
                 barricade.Wood == 0 && barricade.Metal != 0 || !Staged(barricade.BoardId, ItemKind.Board) ||

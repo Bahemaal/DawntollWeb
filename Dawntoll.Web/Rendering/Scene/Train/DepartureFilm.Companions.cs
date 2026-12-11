@@ -1,3 +1,4 @@
+using Dawntoll.Core.Simulation.Game;
 using System.Numerics;
 using Dawntoll.Core.Simulation;
 using Dawntoll.Core.Simulation.Voyages;

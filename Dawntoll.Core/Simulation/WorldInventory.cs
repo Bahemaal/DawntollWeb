@@ -1,3 +1,4 @@
+using Dawntoll.Core.Simulation.Game;
 using Dawntoll.Core.World.Defense;
 using Dawntoll.Core.Simulation.Defense;
 using Dawntoll.Core.World;
@@ -5,11 +6,12 @@ using System.Numerics;
 namespace Dawntoll.Core.Simulation;
 
 public enum ItemKind { Part, Wrench, WireBat, WallSection, Candle, Meat, Bat, Hammer, Axe, Board, ScrapMetal, Dressing }
+
 public enum InteractionKind { None, Take, Repair, Store, Retrieve, Rebuild, Wash, Attack, StageBoard, FastenBoard, StageMetal, Reinforce, HarvestBoards, SalvageMetal, Dress }
 
 public readonly record struct Interaction(InteractionKind Kind, Supply? Item = null, int Target = -1);
 
-public static class WorldInventory
+public static partial class WorldInventory
 {
     public const int MaxDirt = 15;
     public const int PartCount = 10;
@@ -65,8 +67,8 @@ public static class WorldInventory
         items[Array.IndexOf(items, meat)] = meat with { Quantity = meat.Quantity - 1, Carrier = meat.Quantity == 1 ? 0 : meat.Carrier };
 
     public static IEnumerable<Supply> Candles(ValleyMap map) =>
-        map.Shelters.Where(s => !s.IsRailcar).Select((s,i) =>
-            new Supply(FirstCandle+i,s.Center.Offset(85,65),true,ItemKind.Candle));
+        map.Shelters.Where(s => !s.IsRailcar).Select((s, i) =>
+            new Supply(FirstCandle + i, s.Center.Offset(85, 65), true, ItemKind.Candle));
 
     public static Supply[] Stock(ValleyMap map, IEnumerable<Supply> parts)
     {
@@ -97,9 +99,9 @@ public static class WorldInventory
         foreach (var item in items)
         {
             if (item.Kind != ItemKind.WallSection || item.FittedAt != 0) continue;
-            var socket = map.Repairs[item.Id-RackItemCount].Socket;
-            if (Reachable(map,player,socket,200) ||
-                item.Available && item.Flight==null && Reachable(map,player,item.Position,200)) return true;
+            var socket = map.Repairs[item.Id - RackItemCount].Socket;
+            if (Reachable(map, player, socket, 200) ||
+                item.Available && item.Flight == null && Reachable(map, player, item.Position, 200)) return true;
         }
         return false;
     }
@@ -119,11 +121,11 @@ public static class WorldInventory
 
         if (map.Defense == null && held?.Kind == ItemKind.Wrench)
         {
-            var section = items.Where(s=>s.Kind==ItemKind.WallSection && s.Available && s.Flight==null &&
-                    CanFit(map.Repairs[s.Id-RackItemCount], s, player, players, walkers, animals) &&
-                    Reachable(map,player.Position,s.Position,200))
-                .MinBy(s=>player.Position.DistanceSquared(s.Position));
-            if (section != null) return new(InteractionKind.Rebuild,section);
+            var section = items.Where(s => s.Kind == ItemKind.WallSection && s.Available && s.Flight == null &&
+                    CanFit(map.Repairs[s.Id - RackItemCount], s, player, players, walkers, animals) &&
+                    Reachable(map, player.Position, s.Position, 200))
+                .MinBy(s => player.Position.DistanceSquared(s.Position));
+            if (section != null) return new(InteractionKind.Rebuild, section);
         }
         if (held is { Dirt: > 0 } && player.Lift == 0 && map.River.BankDistance(player.Position) <= 75)
             return new(InteractionKind.Wash, held);
@@ -181,46 +183,46 @@ public static class WorldInventory
         return true;
     }
 
-    private static (Walker Walker,FallenBody? Body)? NearbyWire(ValleyMap map, GroundPoint player, Walker[] walkers, IReadOnlyList<FallenBody> bodies)
+    private static (Walker Walker, FallenBody? Body)? NearbyWire(ValleyMap map, GroundPoint player, Walker[] walkers, IReadOnlyList<FallenBody> bodies)
     {
-        (Walker Walker,FallenBody? Body)? closest = null;
+        (Walker Walker, FallenBody? Body)? closest = null;
         var best = int.MaxValue;
-        void Consider(Walker walker,FallenBody? body,GroundPoint position)
+        void Consider(Walker walker, FallenBody? body, GroundPoint position)
         {
             var distance = player.DistanceSquared(position);
             if (distance >= best || !Reachable(map, player, position, 200)) return;
             best = distance;
-            closest = (walker,body);
+            closest = (walker, body);
         }
         foreach (var body in bodies)
         {
             if (body.Actor >= 0 || body.Wire == false) continue;
-            var walker=Array.Find(walkers,w=>w.Id==~body.Actor);
-            if (walker==null || body.Wire==null && (!walker.BarbedWire || walker.Health!=0)) continue;
-            var chest=body.Point(Joint.Chest);
-            Consider(walker,body,new((int)MathF.Round(chest.X*100),(int)MathF.Round(chest.Z*100)));
+            var walker = Array.Find(walkers, w => w.Id == ~body.Actor);
+            if (walker == null || body.Wire == null && (!walker.BarbedWire || walker.Health != 0)) continue;
+            var chest = body.Point(Joint.Chest);
+            Consider(walker, body, new((int)MathF.Round(chest.X * 100), (int)MathF.Round(chest.Z * 100)));
         }
         foreach (var walker in walkers)
-            if (walker.Health==0 && walker.BarbedWire && !bodies.Any(b=>b.Actor==~walker.Id))
-                Consider(walker,null,walker.Position);
+            if (walker.Health == 0 && walker.BarbedWire && !bodies.Any(b => b.Actor == ~walker.Id))
+                Consider(walker, null, walker.Position);
         return closest;
     }
 
     public static void Handle(ValleyMap map, PlayerState player, Supply[] items, bool dropOnly = false)
     {
-        if (Held(items,player.Id) is { } held)
+        if (Held(items, player.Id) is { } held)
         {
-            var yaw = player.Heading*Math.PI/180;
-            var flight = new ItemFlight((int)map.WalkingHeight(player.Position)+player.Lift+108,
-                (int)Math.Round(42*Math.Sin(yaw)),(int)Math.Round(42*Math.Cos(yaw)),28);
-            items[Array.IndexOf(items,held)] = held with { Position=player.Position, Available=true, Carrier=0, Flight=flight };
+            var yaw = player.Heading * Math.PI / 180;
+            var flight = new ItemFlight((int)map.WalkingHeight(player.Position) + player.Lift + 108,
+                (int)Math.Round(42 * Math.Sin(yaw)), (int)Math.Round(42 * Math.Cos(yaw)), 28);
+            items[Array.IndexOf(items, held)] = held with { Position = player.Position, Available = true, Carrier = 0, Flight = flight };
         }
-        else if (!dropOnly && Nearby(map,player,items,0).Item is { } taken)
-            items[Array.IndexOf(items,taken)] = taken with { Available=false, Carrier=player.Id, Stowed=false, NoiseTick=0 };
+        else if (!dropOnly && Nearby(map, player, items, 0).Item is { } taken)
+            items[Array.IndexOf(items, taken)] = taken with { Available = false, Carrier = player.Id, Stowed = false, NoiseTick = 0 };
     }
 
-    public static bool ApplyHeld(ValleyMap map, PlayerState player, Supply[] items, ref int repaired, int tick=1,
-        PlayerState[]? players=null, Walker[]? walkers=null, WildAnimal[]? animals=null)
+    public static bool ApplyHeld(ValleyMap map, PlayerState player, Supply[] items, ref int repaired, int tick = 1,
+        PlayerState[]? players = null, Walker[]? walkers = null, WildAnimal[]? animals = null)
     {
         DefenseState? defense = null;
         return ApplyHeld(map, player, items, ref repaired, tick, players, walkers, animals, ref defense);
@@ -229,23 +231,23 @@ public static class WorldInventory
     public static bool ApplyHeld(ValleyMap map, PlayerState player, Supply[] items, ref int repaired, int tick,
         PlayerState[]? players, Walker[]? walkers, WildAnimal[]? animals, ref DefenseState? defense, int requiredParts = RailwayGame.RepairCost)
     {
-        var action = Nearby(map,player,items,repaired,players,walkers,animals,defense,requiredParts);
+        var action = Nearby(map, player, items, repaired, players, walkers, animals, defense, requiredParts);
         if (DefenseRules.Apply(map, player, items, action, ref defense, tick)) return true;
-        if (action is { Kind: InteractionKind.Wash, Item: {} dirty })
+        if (action is { Kind: InteractionKind.Wash, Item: { } dirty })
         {
-            items[Array.IndexOf(items,dirty)] = dirty with { Dirt = 0 };
+            items[Array.IndexOf(items, dirty)] = dirty with { Dirt = 0 };
             return true;
         }
-        if (action is { Kind:InteractionKind.Rebuild, Item:{} section })
+        if (action is { Kind: InteractionKind.Rebuild, Item: { } section })
         {
-            var repair = map.Repairs[section.Id-RackItemCount];
-            items[Array.IndexOf(items,section)] = section with { Available=false,FittedAt=tick };
-            repair.Site.SetRepair(repair.Bounds,true);
+            var repair = map.Repairs[section.Id - RackItemCount];
+            items[Array.IndexOf(items, section)] = section with { Available = false, FittedAt = tick };
+            repair.Site.SetRepair(repair.Bounds, true);
             return true;
         }
         if (action.Kind is not (InteractionKind.Repair or InteractionKind.Store) || action.Item is not { } held) return false;
         var store = action.Kind == InteractionKind.Store;
-        items[Array.IndexOf(items,held)] = held with { Position=store ? RackPosition(map, items, held)!.Value : player.Position, Stowed=store, Available=store, Carrier=0 };
+        items[Array.IndexOf(items, held)] = held with { Position = store ? RackPosition(map, items, held)!.Value : player.Position, Stowed = store, Available = store, Carrier = 0 };
         if (!store) repaired++;
         return true;
     }
@@ -256,24 +258,28 @@ public static class WorldInventory
         {
             var item = items[i];
             if (item.Flight is not { } f) continue;
-            var next = map.Move(item.Position,f.SpeedX,f.SpeedZ);
-            var rise = f.Rise-10;
-            var elevation = f.Elevation+rise;
+            var next = map.Move(item.Position, f.SpeedX, f.SpeedZ);
+            var rise = f.Rise - 10;
+            var elevation = f.Elevation + rise;
             var site = map.Shelters.FirstOrDefault(s => s.Bounds.Contains(next));
-            if (site?.Ceiling(next) is int ceiling && elevation > site.FloorHeight+ceiling-15)
+            if (site?.Ceiling(next) is int ceiling && elevation > site.FloorHeight + ceiling - 15)
             {
-                elevation = site.FloorHeight+ceiling-15;
-                rise = Math.Min(0,rise);
+                elevation = site.FloorHeight + ceiling - 15;
+                rise = Math.Min(0, rise);
             }
             var landing = map.ItemSupportHeight(next);
-            var flight = elevation <= landing ? null : new ItemFlight(elevation,next.X-item.Position.X,next.Z-item.Position.Z,rise);
-            items[i] = item with { Position=next, Flight=flight,
-                NoiseTick=flight == null && item.Kind == ItemKind.ScrapMetal ? tick : 0 };
+            var flight = elevation <= landing ? null : new ItemFlight(elevation, next.X - item.Position.X, next.Z - item.Position.Z, rise);
+            items[i] = item with
+            {
+                Position = next,
+                Flight = flight,
+                NoiseTick = flight == null && item.Kind == ItemKind.ScrapMetal ? tick : 0
+            };
         }
     }
 
     public static PlayerState Swing(ValleyMap map, PlayerState player, Supply[] items, Walker[] walkers, int tick)
-        => Swing(map,player,items,walkers,tick,out _);
+        => Swing(map, player, items, walkers, tick, out _);
 
     public static PlayerState Swing(ValleyMap map, PlayerState player, Supply[] items, Walker[] walkers, int tick,
         out Walker? killed, WildAnimal[]? animals = null)
@@ -287,78 +293,4 @@ public static class WorldInventory
 
     internal static bool SwingReady(PlayerState player, int tick) =>
         player.LastSwingTick == 0 || tick - player.LastSwingTick >= RailwayGame.SwingDurationTicks;
-
-    internal static double Aim(GroundPoint from, int heading, GroundPoint to)
-    {
-        var length = Math.Sqrt(from.DistanceSquared(to));
-        if (length == 0) return 1;
-        var angle = heading * Math.PI / 180;
-        return ((to.X - from.X) * Math.Sin(angle) + (to.Z - from.Z) * Math.Cos(angle)) / length;
-    }
-
-    private static Walker? AimAtWalker(ValleyMap map, PlayerState player, ItemKind weapon, Walker[] walkers)
-    {
-        const int reach = RailwayGame.PlayerReach;
-        var bestAim = Math.Sqrt(.5);
-        var bestDistance = int.MaxValue;
-        Walker? best = null;
-        foreach (var walker in walkers)
-        {
-            if (walker.Health == 0 || (walker.Roof != null) != (player.Roof != null) ||
-                walker.Roof != null && Math.Abs(walker.Lift - player.Lift) > 95) continue;
-            var distance = player.Position.DistanceSquared(walker.Position);
-            if (distance > reach * reach) continue;
-            var aim = Aim(player.Position, player.Heading, walker.Position);
-            if (aim < bestAim || aim == bestAim &&
-                (distance > bestDistance || distance == bestDistance && best != null && walker.Id >= best.Id)) continue;
-            if (!Reachable(map, player.Position, walker.Position, reach)) continue;
-            best = walker;
-            bestAim = aim;
-            bestDistance = distance;
-        }
-        return best;
-    }
-
-    internal static PlayerState Hit(ValleyMap map, PlayerState player, Supply weapon, Supply[] items, Walker[] walkers,
-        int tick, out Walker? killed, WildAnimal[]? animals)
-    {
-        killed = null;
-        var (target, animal) = MeleeTarget(map, player, weapon.Kind, walkers, animals);
-        if (animal != null)
-        {
-            var damage = weapon.Kind == ItemKind.WireBat && animal.Kind != AnimalKind.Deer ? 2 : 1;
-            animals![animal.Id] = animal with { Health = Math.Max(0, animal.Health - damage), LastHitTick = tick };
-            items[Array.IndexOf(items, weapon)] = weapon with { Dirt = Math.Min(MaxDirt, weapon.Dirt + 1) };
-            return player with { Quarry = animal.Health > damage ? new(animal.Id, false) : null };
-        }
-        if (target == null) return player;
-
-        var angle = player.Heading * Math.PI / 180;
-        var offset = new Vector2(target.Position.X - player.Position.X, target.Position.Z - player.Position.Z);
-        var direction = offset.LengthSquared() > 0 ? Vector2.Normalize(offset) : new((float)Math.Sin(angle), (float)Math.Cos(angle));
-        var wired = weapon.Kind == ItemKind.WireBat;
-        var push = direction * (wired ? 42 : 27);
-        items[Array.IndexOf(items, weapon)] = weapon with { Dirt = Math.Min(MaxDirt, weapon.Dirt + 1) };
-        var hit = target with
-        {
-            HitTick = tick, PushX = (int)Math.Round(push.X), PushZ = (int)Math.Round(push.Y),
-            Health = Math.Max(0, target.Health - (wired ? 2 : 1)), Attack = null
-        };
-        walkers[Array.IndexOf(walkers, target)] = hit;
-        if (hit.Health == 0) killed = hit;
-        return player with { Quarry = hit.Health > 0 ? new(target.Id, true) : null };
-    }
-
-    public static (Walker? Walker, WildAnimal? Animal) MeleeTarget(ValleyMap map, PlayerState player,
-        ItemKind? weapon, Walker[] walkers, WildAnimal[]? animals)
-    {
-        if (weapon is not (ItemKind.Wrench or ItemKind.Bat or ItemKind.WireBat)) return default;
-        bool InReach(GroundPoint point) => ValleyLife.Faces(player, point) &&
-            Reachable(map, player.Position, point, RailwayGame.PlayerReach);
-        var walker = AimAtWalker(map, player, weapon.Value, walkers);
-        var animal = player.Lift <= 85 ? animals?.Where(a => a.Owner == 0 && a.Health > 0 && InReach(a.Position))
-            .MinBy(a => a.Position.DistanceSquared(player.Position)) : null;
-        return animal != null && (walker == null || animal.Position.DistanceSquared(player.Position) < walker.Position.DistanceSquared(player.Position))
-            ? (null, animal) : (walker, null);
-    }
 }

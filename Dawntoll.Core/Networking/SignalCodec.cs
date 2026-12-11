@@ -6,6 +6,7 @@ using System.Text.Json;
 namespace Dawntoll.Core.Networking;
 
 public sealed record SessionDescription(string Type, string Sdp);
+
 public sealed record SignalEnvelope(int V, string SessionId, string Type, string Sdp, string Version, int CallsignId);
 
 public static class SignalCodec
