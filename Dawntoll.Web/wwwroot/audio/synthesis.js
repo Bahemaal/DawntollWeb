@@ -91,6 +91,7 @@ export function soundBuffer(context,kind,variant) {
     case 'scuff': rustle(0,.24,1250,.46,.31); break;
     case 'toss': rustle(0,.17,1450,.52,.33); break;
     case 'metalHit': metal(0,284,.91); break;
+    case 'scrapClatter': metal(0,610,1); metal(.075,420,.82); metal(.19,780,.42); break;
     case 'repair': metal(0,346,.74); metal(.17,304,.92); break;
     case 'clink': metal(0,730,.52); break;
     case 'take': rustle(0,.10,1700,.45); ring(.035,483,.085,.19); break;

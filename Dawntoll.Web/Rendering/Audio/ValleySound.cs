@@ -175,7 +175,8 @@ internal sealed class ValleySound(ValleyMap map,int localId)
             if(prior==null || prior==item) continue;
             if(item.Carrier!=0 && prior.Carrier!=item.Carrier) Cue("take",prior.Position,.75f);
             if(item.Flight!=null && prior.Flight==null) Cue("toss",item.Position,.8f,1);
-            if(item.Flight==null && prior.Flight!=null && item.Available)
+            if(item.NoiseTick>old.Tick) Cue("scrapClatter",item.Position,1.15f);
+            else if(item.Flight==null && prior.Flight!=null && item.Available && item.Kind!=ItemKind.Scrap)
                 Cue(map.River.BankDistance(item.Position)<0 ? "splash" : item.Kind switch {
                     ItemKind.WallSection or ItemKind.Bat or ItemKind.WireBat => "woodHit",ItemKind.Candle => "clink",_ => "metalHit" },item.Position);
             if(item.Stowed && !prior.Stowed) Cue("clink",item.Position);

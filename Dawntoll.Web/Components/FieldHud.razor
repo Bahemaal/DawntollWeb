@@ -11,6 +11,7 @@
     @if (Held != null)
     {
         <div class="equipped"><strong>@Name(Held)@(Held.Kind == ItemKind.Meat ? $" ×{Held.Quantity}" : "")</strong>@if (Held is { Kind: not ItemKind.Wrench, Dirt: > 0 }) { <span>Грязь @Held.Dirt/@WorldInventory.MaxDirt</span> }</div>
+        @if (Held.Kind == ItemKind.Scrap) { <div class="equipped"><span>Бросок отвлечёт зомби</span></div> }
     }
 </div>
 @if (!Frame.Departed)
