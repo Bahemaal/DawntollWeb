@@ -12,6 +12,12 @@
     {
         <div class="equipped"><strong>@Name(Held)@(Held.Kind == ItemKind.Meat ? $" ×{Held.Quantity}" : "")</strong>@if (Held is { Kind: not ItemKind.Wrench, Dirt: > 0 }) { <span>Грязь @Held.Dirt/@WorldInventory.MaxDirt</span> }</div>
     }
+    @if (Frame.Voyage.Interactive && Player.DressingReadyTick > Frame.Tick)
+    {
+        <div class="equipped">
+            <label>Перевязка <progress max="@RailwayGame.DressingTicks" value="@(RailwayGame.DressingTicks - (Player.DressingReadyTick - Frame.Tick))"></progress></label>
+        </div>
+    }
 </div>
 @if (!Frame.Departed)
 {
@@ -82,6 +88,7 @@
         InteractionKind.Repair => "Установить деталь на локомотив",
         InteractionKind.Rebuild => "Восстановить стену ключом",
         InteractionKind.Wash => "Смыть грязь в реке",
+        InteractionKind.Dress => "Перевязать рану",
         InteractionKind.Store => $"Оставить {Name(action.Item!,true)} на складе",
         InteractionKind.Retrieve => $"Взять со склада {Name(action.Item!,true)}",
         InteractionKind.Take => $"Подобрать {Name(action.Item!,true)}",
@@ -99,7 +106,8 @@
 
     private string? LeftPrompt()
     {
-        if (Nearby.Kind is InteractionKind.Repair or InteractionKind.Store or InteractionKind.Rebuild or InteractionKind.Wash)
+        if (Player.DressingReadyTick != 0) return null;
+        if (Nearby.Kind is InteractionKind.Repair or InteractionKind.Store or InteractionKind.Rebuild or InteractionKind.Wash or InteractionKind.Dress)
             return Prompt(Nearby);
         if (Field == FieldAction.Tame) return "Приручить волка за 1 порцию мяса";
         if (Field == FieldAction.Heal) return "Покормить собаку за 1 порцию мяса";
