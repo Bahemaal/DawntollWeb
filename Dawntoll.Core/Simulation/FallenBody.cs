@@ -7,7 +7,8 @@ namespace Dawntoll.Core.Simulation;
 
 public enum Joint { Pelvis, Chest, Head, LeftHip, RightHip, LeftShoulder, RightShoulder, LeftElbow, RightElbow, LeftHand, RightHand, LeftKnee, RightKnee, LeftFoot, RightFoot }
 
-public sealed record FallenBody(int Id, int Actor, int Born, int Heading, byte[] Pose, byte[]? Velocity, int Quiet = 0)
+public sealed record FallenBody(int Id, int Actor, int Born, int Heading, byte[] Pose, byte[]? Velocity, int Quiet = 0,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? Wire = null)
 {
     public const int JointCount = 15;
     public Vector3 Point(Joint joint) => Read(Pose,(int)joint);
@@ -35,7 +36,7 @@ public sealed record FallenBody(int Id, int Actor, int Born, int Heading, byte[]
 
 internal readonly record struct FootSweep(Vector3 From,Vector3 To);
 
-internal static class BodyDynamics
+public static class BodyDynamics
 {
     private static readonly Vector3[] Rest = [
         new(0,.84f,0),new(0,1.34f,.04f),new(0,1.60f,.07f),
@@ -66,7 +67,7 @@ internal static class BodyDynamics
         return links.ToArray();
     }
 
-    public static FallenBody Create(int id,int actor,int tick,int seed,GroundPoint p,float elevation,int heading,Vector2 impact)
+    public static FallenBody Create(int id,int actor,int tick,int seed,GroundPoint p,float elevation,int heading,Vector2 impact,float impulse=1)
     {
         var yaw=Quaternion.CreateFromAxisAngle(Vector3.UnitY,heading*MathF.PI/180);
         var origin=new Vector3(p.X*.01f,elevation,p.Z*.01f);
@@ -81,13 +82,13 @@ internal static class BodyDynamics
             var offset=Rest[i];
             if (actor<0 && offset.Y>.88f) offset.Z+=.14f*(offset.Y-.84f)*2;
             points[i]=origin+Vector3.Transform(offset*scale,yaw);
-            speeds[i]=(push*1.65f+side)*offset.Y+Vector3.UnitY*(.16f*offset.Y);
+            speeds[i]=((push*1.65f+side)*offset.Y+Vector3.UnitY*(.16f*offset.Y))*impulse;
             if (i is 7 or 8 or 9 or 10) speeds[i]+=side*(i%2==0?1:-1);
         }
         return new(id,actor,tick,heading,FallenBody.Pack(points),FallenBody.Pack(speeds));
     }
 
-    public static void Feet(List<FootSweep> feet,ValleyMap map,GroundPoint from,GroundPoint to,int heading,int tick,int id,int lift)
+    internal static void Feet(List<FootSweep> feet,ValleyMap map,GroundPoint from,GroundPoint to,int heading,int tick,int id,int lift)
     {
         if(from==to || from.DistanceSquared(to)>10000) return;
         var angle=heading*MathF.PI/180;
@@ -107,7 +108,10 @@ internal static class BodyDynamics
         }
     }
 
-    public static FallenBody Step(FallenBody body,ValleyMap map,int seed,List<FootSweep> feet)
+    private static readonly List<FootSweep> NoFeet=[];
+    public static FallenBody Step(FallenBody body,ValleyMap map,int seed) => Step(body,map,seed,NoFeet);
+
+    internal static FallenBody Step(FallenBody body,ValleyMap map,int seed,List<FootSweep> feet)
     {
         var root=body.Point(Joint.Pelvis);
         if(body.Velocity==null && !feet.Any(f=>Vector3.DistanceSquared(root,f.To)<6.25f)) return body;

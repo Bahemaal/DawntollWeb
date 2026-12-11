@@ -9,7 +9,17 @@ public sealed class TerrainHorizon
     private const int Last = ValleyMap.Cells / Stride;
     private readonly Vector2[,] _slopes = new Vector2[Last+1,Last+1];
 
-    public TerrainHorizon(ValleyMap map)
+    public TerrainHorizon(ValleyMap map) : this(map,out var rows)
+    {
+        foreach (var row in rows) { }
+    }
+
+    public TerrainHorizon(ValleyMap map,out IEnumerable<int> rows)
+    {
+        rows=TraceRows(map);
+    }
+
+    private IEnumerable<int> TraceRows(ValleyMap map)
     {
         static Vector2 Bearing(Vector3 light) => Vector2.Normalize(new(light.X,light.Z));
         var sun = Bearing(map.Sky.Sun(.8f));
@@ -26,12 +36,15 @@ public sealed class TerrainHorizon
             return slope;
         }
         for (var z=0;z<=Last;z++)
-        for (var x=0;x<=Last;x++)
         {
-            var y = map.Corner(x*Stride,z*Stride);
-            var px=x*Stride*ValleyMap.Cell-ValleyMap.Limit;
-            var pz=z*Stride*ValleyMap.Cell-ValleyMap.Limit;
-            _slopes[x,z]=new(Trace(px,pz,y,sun),Trace(px,pz,y,moon));
+            yield return z;
+            for (var x=0;x<=Last;x++)
+            {
+                var y = map.Corner(x*Stride,z*Stride);
+                var px=x*Stride*ValleyMap.Cell-ValleyMap.Limit;
+                var pz=z*Stride*ValleyMap.Cell-ValleyMap.Limit;
+                _slopes[x,z]=new(Trace(px,pz,y,sun),Trace(px,pz,y,moon));
+            }
         }
     }
 

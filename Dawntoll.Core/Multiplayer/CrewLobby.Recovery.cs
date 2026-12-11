@@ -17,7 +17,7 @@ public sealed record CrewCheckpoint(string Version, Guid Crew, bool Host, int Na
     public string ToJson() => JsonSerializer.Serialize(this, WireJsonContext.Default.CrewCheckpoint);
 
     public static bool Supports(string? version, int format) =>
-        format == CurrentFormat && (version == SignalCodec.Version || version == "0.1.6");
+        format == CurrentFormat && (version == SignalCodec.Version || version is "0.1.6" or "0.1.7");
 }
 
 public sealed partial class CrewLobby
@@ -119,6 +119,8 @@ public sealed partial class CrewLobby
 
     public void RestoreHost(CrewCheckpoint data)
     {
+        if (data.World?.Voyage.Phase == Simulation.Voyages.VoyagePhase.Lost)
+            throw Error("VOYAGE_LOST", "Рейс окончен. Начните новый рейс.");
         if (!data.Host || Active || (data.Started && data.World == null)) throw Error("CHECKPOINT_INVALID", "Сохранение хоста недоступно.");
         LocalName = Callsign.Get(data.Name);
         CreateLocal(data.Capacity, data.Shared);

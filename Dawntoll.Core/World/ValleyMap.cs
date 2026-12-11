@@ -5,6 +5,8 @@ public enum ShelterKind { Coach, Engine, Cottage, Depot, SignalBox }
 
 public readonly record struct Footprint(int Left, int Back, int Right, int Front)
 {
+    public int DistanceSquared(GroundPoint point) =>
+        point.DistanceSquared(new(Math.Clamp(point.X,Left,Right), Math.Clamp(point.Z,Back,Front)));
     public bool Overlaps(Footprint other) => Left < other.Right && Right > other.Left && Back < other.Front && Front > other.Back;
     public bool Contains(GroundPoint point, int margin = 0) =>
         point.X >= Left - margin && point.X <= Right + margin && point.Z >= Back - margin && point.Z <= Front + margin;
@@ -23,6 +25,8 @@ public sealed class Shelter(ShelterKind kind, GroundPoint center, int halfWidth,
     public ShelterShell Shell { get; private set; } = new(seed ^ center.X ^ (center.Z << 8),new(center.X-halfWidth,center.Z-halfDepth,center.X+halfWidth,center.Z+halfDepth),MakeWalls(kind, center, halfWidth, halfDepth),kind is ShelterKind.Coach or ShelterKind.Engine);
     private Footprint[]? _rebuilt;
     public Footprint[] Walls => _rebuilt ?? Shell.Walls;
+    internal Footprint? FittedPanel => _rebuilt?[^1];
+    public bool HasLintel => Shell.Panels.Any(panel => panel.Crown > 0 && panel.Bounds.Contains(Door,76));
     internal void SetRepair(Footprint panel, bool fitted)
     {
         if (fitted && _rebuilt == null) _rebuilt = [..Shell.Walls,panel];
@@ -104,21 +108,34 @@ public sealed class ValleyMap
     public const int Cells = 2 * Limit / Cell;
     private readonly int[,] _heights = new int[Cells + 1, Cells + 1];
     public Shelter[] Shelters { get; }
-    public ValleyForest Forest { get; }
+    public ValleyForest Forest { get; private set; } = null!;
     public Landscape.RiverChannel River { get; }
     public const int DefenseLayoutVersion = 2;
     public const int CurrentLayout = DefenseLayoutVersion;
     public Landscape.DawnPass Sky { get; }
     public RailLine Track { get; }
+    internal Flight.DroneAirspace Airspace { get; private set; } = null!;
     public WallRepair[] Repairs { get; }
-    public DefenseLayout? Defense { get; }
+    public DefenseLayout? Defense { get; private set; }
 
     public Shelter FreightCar => Shelters[2];
     public GroundPoint Rack => FreightCar.Center.Offset(-77,0);
     public GroundPoint RackSlot(int id) => Rack.Offset(id % 2 * 28 - 14, (id / 2) * 55 - 137);
     public bool AtRack(GroundPoint point) => FreightCar.Bounds.Contains(point) && Math.Abs(point.X - Rack.X) <= 135 && Math.Abs(point.Z - Rack.Z) <= 200;
 
-    public ValleyMap(int seed, int layout = CurrentLayout)
+    public ValleyMap(int seed, int layout = CurrentLayout) : this(seed,layout,out var rows)
+    {
+        foreach (var row in rows) { }
+    }
+
+    public static async Task<ValleyMap> PrepareAsync(int seed,int layout,CancellationToken cancel)
+    {
+        var map=new ValleyMap(seed,layout,out var rows);
+        await Landscape.GenerationBudget.RunAsync(rows,cancel);
+        return map;
+    }
+
+    private ValleyMap(int seed,int layout,out IEnumerable<int> rows)
     {
         var random = new Random(seed);
         Sky = new(seed, layout);
@@ -150,55 +167,63 @@ public sealed class ValleyMap
         Shelters = sites.ToArray();
         River = new(seed, Shelters, layout, Track);
         Repairs = Shelters.Where(s=>!s.IsRailcar).Select((s,i)=>new WallRepair(s,WorldInventory.RackItemCount+i)).ToArray();
-        var ranges = new Random(seed ^ 0x641d2);
-        var innerCount = layout == 0 ? 14 : ranges.Next(8,19);
-        var basinAngle = ranges.NextDouble()*Math.Tau;
-        var basinX = Math.Cos(basinAngle);
-        var basinZ = Math.Sin(basinAngle);
-        var offset = ranges.Next(-1450,1451);
-        var stretch = ranges.NextDouble()*.65 + 1.15;
-        var peaks = Enumerable.Range(0, innerCount).Select(i =>
+        rows = Generate();
+        IEnumerable<int> Generate()
         {
-            var angle = (i + random.NextDouble() * .65) * Math.Tau / innerCount;
-            var radius = layout == 0 ? random.Next(4050, 6650) : random.Next(2150, 8400);
-            return (X: (int)(Math.Sin(angle) * radius), Z: (int)(Math.Cos(angle) * radius),
-                Radius: random.Next(1800, 3350), Height: random.Next(850, 2750));
-        }).Concat(Enumerable.Range(0,12).Select(i =>
-        {
-            var angle = (i+outskirts.NextDouble()*.5)*Math.Tau/12;
-            var radius = outskirts.Next(9000,12000);
-            return (X:(int)(Math.Sin(angle)*radius),Z:(int)(Math.Cos(angle)*radius),Radius:outskirts.Next(2200,4000),Height:outskirts.Next(700,2100));
-        })).ToArray();
-        for (var iz = 0; iz <= Cells; iz++)
-        for (var ix = 0; ix <= Cells; ix++)
-        {
-            var x = ix * Cell - Limit;
-            var z = iz * Cell - Limit;
-            var height = 0d;
-            var across = layout == 0 ? x : (x*basinX+z*basinZ-offset)*stretch;
-            var along = layout == 0 ? z : (z*basinX-x*basinZ)/stretch;
-            foreach (var peak in peaks)
+            var ranges = new Random(seed ^ 0x641d2);
+            var innerCount = layout == 0 ? 14 : ranges.Next(8,19);
+            var basinAngle = ranges.NextDouble()*Math.Tau;
+            var basinX = Math.Cos(basinAngle);
+            var basinZ = Math.Sin(basinAngle);
+            var offset = ranges.Next(-1450,1451);
+            var stretch = ranges.NextDouble()*.65 + 1.15;
+            var peaks = Enumerable.Range(0, innerCount).Select(i =>
             {
-                var dx = across - peak.X;
-                var dz = along - peak.Z;
-                var weight = Math.Max(0, 1d - (dx * dx + dz * dz) / (double)(peak.Radius * peak.Radius));
-                height += peak.Height * weight * weight;
-            }
-            var relief = SurfaceNoise.Sample(seed, x / 690f, z / 690f) * 26
-                + SurfaceNoise.Sample(~seed, x / 260f, z / 260f) * 10;
-            height += relief * (1 + Math.Min(height / 1600, 1));
-            height *= SurfaceNoise.Fade(Math.Clamp(((float)Track.Clearance(new(x,z)) - 280) / 850f, 0, 1));
-            foreach (var site in sites)
+                var angle = (i + random.NextDouble() * .65) * Math.Tau / innerCount;
+                var radius = layout == 0 ? random.Next(4050, 6650) : random.Next(2150, 8400);
+                return (X: (int)(Math.Sin(angle) * radius), Z: (int)(Math.Cos(angle) * radius),
+                    Radius: random.Next(1800, 3350), Height: random.Next(850, 2750));
+            }).Concat(Enumerable.Range(0,12).Select(i =>
             {
-                if (site.IsRailcar) continue;
-                var b = site.Bounds;
-                var distance = Math.Max(Math.Max(b.Left - x, x - b.Right), Math.Max(b.Back - z, z - b.Front));
-                height *= SurfaceNoise.Fade(Math.Clamp((distance - 180) / 700f, 0, 1));
+                var angle = (i+outskirts.NextDouble()*.5)*Math.Tau/12;
+                var radius = outskirts.Next(9000,12000);
+                return (X:(int)(Math.Sin(angle)*radius),Z:(int)(Math.Cos(angle)*radius),Radius:outskirts.Next(2200,4000),Height:outskirts.Next(700,2100));
+            })).ToArray();
+            for (var iz = 0; iz <= Cells; iz++)
+            {
+                yield return iz;
+                for (var ix = 0; ix <= Cells; ix++)
+                {
+                    var x = ix * Cell - Limit;
+                    var z = iz * Cell - Limit;
+                    var height = 0d;
+                    var across = layout == 0 ? x : (x*basinX+z*basinZ-offset)*stretch;
+                    var along = layout == 0 ? z : (z*basinX-x*basinZ)/stretch;
+                    foreach (var peak in peaks)
+                    {
+                        var dx = across - peak.X;
+                        var dz = along - peak.Z;
+                        var weight = Math.Max(0, 1d - (dx * dx + dz * dz) / (double)(peak.Radius * peak.Radius));
+                        height += peak.Height * weight * weight;
+                    }
+                    var relief = SurfaceNoise.Sample(seed, x / 690f, z / 690f) * 26
+                        + SurfaceNoise.Sample(~seed, x / 260f, z / 260f) * 10;
+                    height += relief * (1 + Math.Min(height / 1600, 1));
+                    height *= SurfaceNoise.Fade(Math.Clamp(((float)Track.Clearance(new(x,z)) - 280) / 850f, 0, 1));
+                    foreach (var site in sites)
+                    {
+                        if (site.IsRailcar) continue;
+                        var b = site.Bounds;
+                        var distance = Math.Max(Math.Max(b.Left - x, x - b.Right), Math.Max(b.Back - z, z - b.Front));
+                        height *= SurfaceNoise.Fade(Math.Clamp((distance - 180) / 700f, 0, 1));
+                    }
+                    _heights[ix, iz] = River.Bed(x, z, Sky.Height(x * .01f, z * .01f, (float)height * .01f) * 100);
+                }
             }
-            _heights[ix, iz] = River.Bed(x, z, Sky.Height(x * .01f, z * .01f, (float)height * .01f) * 100);
+            Forest = new(this,seed);
+            if (layout >= DefenseLayoutVersion) Defense = new(this, seed);
+            Airspace = new(this);
         }
-        Forest = new(this,seed);
-        if (layout >= DefenseLayoutVersion) Defense = new(this, seed);
     }
 
     public int Corner(int x, int z) => _heights[x, z];
@@ -244,8 +269,18 @@ public sealed class ValleyMap
 
     public bool OpenGround(GroundPoint point, int margin) => River.BankDistance(point) > margin && !Shelters.Any(s => s.Bounds.Contains(point, margin));
 
+    internal static readonly Footprint Boiler = new(-98, 225, 98, 580);
+
+    public bool AtLocomotive(GroundPoint point)
+    {
+        const int reach = 140;
+        return (Boiler.DistanceSquared(point) <= reach * reach || Shelters[0].Bounds.DistanceSquared(point) <= reach * reach)
+            && !Shelters[1].Bounds.Contains(point);
+    }
+
     public bool CanStand(GroundPoint point, int margin = 22)
     {
+        if (Boiler.Contains(point, margin)) return false;
         foreach (var site in Shelters)
             if (site.Bounds.Contains(point, margin) && site.Walls.Any(w => w.Contains(point, margin))) return false;
         return !Forest.Blocks(point,margin);
@@ -253,6 +288,8 @@ public sealed class ValleyMap
 
     public GroundPoint ClearTrunk(GroundPoint point)
     {
+        if (Boiler.Contains(point,22))
+            point=point with { X=point.X<0 ? Boiler.Left-23 : Boiler.Right+23 };
         if (!Forest.Blocks(point,22)) return point;
         for (var radius = 24; radius <= 120; radius += 12)
         for (var i = 0; i < 8; i++)

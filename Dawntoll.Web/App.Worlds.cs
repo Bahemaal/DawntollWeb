@@ -5,15 +5,15 @@ using Microsoft.JSInterop;
 
 namespace Dawntoll.Web;
 
-public sealed record WorldEntry(string Key, Guid Crew, int Name, bool Host, bool Solo, DateTimeOffset StartedAt, int Tick, int[] Players, string? Version = null, int Format = 0)
+public sealed record WorldEntry(string Key, Guid Crew, int Name, bool Host, bool Solo, DateTimeOffset StartedAt, int Tick, int[] Players, string? Version = null, int Format = 0, bool Lost = false)
 {
-    public bool CanResume => CrewCheckpoint.Supports(Version, Format);
+    public bool CanResume => !Lost && CrewCheckpoint.Supports(Version, Format);
 
     public static WorldEntry From(CrewCheckpoint data, WorldFrame frame, DateTimeOffset startedAt)
     {
         var solo = data.Capacity == 1;
         var key = solo ? "solo" : data.Host ? $"{data.Crew}:host" : $"{data.Crew}:guest:{data.Name}";
-        return new(key, data.Crew, data.Name, data.Host, solo, startedAt, frame.Tick, frame.Players.Select(p => p.Id).ToArray(), data.Version, data.Format);
+        return new(key, data.Crew, data.Name, data.Host, solo, startedAt, frame.Tick, frame.Players.Select(p => p.Id).ToArray(), data.Version, data.Format, frame.Voyage.Phase == Core.Simulation.Voyages.VoyagePhase.Lost);
     }
 }
 
@@ -38,6 +38,8 @@ public partial class App
     {
         var json = await (await Browser.ModuleAsync()).InvokeAsync<string?>("readWorld", entry.Key);
         var data = CrewLobby.Load(json, out var unsupported);
+        if (data?.World?.Voyage.Phase == Core.Simulation.Voyages.VoyagePhase.Lost)
+            throw new ConnectionException("VOYAGE_LOST", "Рейс окончен. Начните новый рейс.");
         if (unsupported) throw new ConnectionException("SAVE_VERSION", CrewCheckpoint.UnsupportedMessage + " Начните новый рейс.");
         return data;
     }

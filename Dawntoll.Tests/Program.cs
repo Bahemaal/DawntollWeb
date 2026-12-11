@@ -2,6 +2,7 @@ using Dawntoll.Tests;
 using Dawntoll.Core.Multiplayer;
 using Dawntoll.Core.Networking;
 using Dawntoll.Core.Simulation;
+using Dawntoll.Core.Simulation.Voyages;
 using Dawntoll.Core.World;
 using Dawntoll.Core.World.Actors;
 using Dawntoll.Core.World.Landscape;
@@ -117,6 +118,61 @@ Check("wildlife starts away from every carriage and companions roam with bounded
         farthest = Math.Max(farthest, after.Position.DistanceSquared(start));
     }
     Assert(farthest > 600 * 600 && farthest < 2600 * 2600);
+});
+
+Check("a repair part fits from either side and both ends of the locomotive", () =>
+{
+    var map = new ValleyMap(7281);
+    foreach (var point in new GroundPoint[] { new(-160,350),new(160,350),new(0,660),new(0,-249),new(-208,0),new(208,0) })
+    {
+        var player = new PlayerState(1,point);
+        Supply[] parts = [new(0,point,false,Carrier:1)];
+        var repaired = 0;
+        Assert(WorldInventory.Nearby(map,player,parts,repaired).Kind == InteractionKind.Repair);
+        Assert(WorldInventory.ApplyHeld(map,player,parts,ref repaired) && repaired == 1);
+    }
+    Assert(!map.AtLocomotive(map.FreightCar.Center) && !map.AtLocomotive(map.Shelters[1].Center));
+    Assert(!map.AtLocomotive(new(550,350)));
+});
+
+Check("FPV crosses track bends and coach openings at their actual elevation", () =>
+{
+    var initial = new RailwayGame([1],7281);
+    var map = initial.Map;
+    var frame = initial.State;
+    SurveyDrone Fly(GroundPoint from,int height,int heading,int ticks,int pitch=0)
+    {
+        var life = frame.Life! with { Drone = new(frame.Life.Drone.Pad,from,height,heading,1) };
+        var host = new RailwayGame(frame with { Life=life,Walkers=[] });
+        for (var i=0; i<ticks; i++)
+        {
+            host.Input(1,new(100,0,heading,false,false,Pitch:pitch));
+            host.Step();
+        }
+        return host.State.Life!.Drone;
+    }
+    var coach = map.Shelters[1];
+    var doorway = Fly(coach.Door.Offset(120,0),150,270,2);
+    Assert(doorway.Position == coach.Door.Offset(-100,0) && doorway.Elevation == 150,"door");
+    Assert(Fly(doorway.Position,150,90,2).Position == coach.Door.Offset(120,0),"exit");
+    var window = map.Shelters.Where(s => s.Kind==ShelterKind.Coach).SelectMany(s => s.Shell.Panels)
+        .First(p => p.Bounds.Right == -128 && p.Sill>0 && p.Crown>0);
+    var z = (window.Bounds.Back+window.Bounds.Front)/2+5;
+    var approach = new GroundPoint(-240,z);
+    Assert(Fly(approach,180,90,2).Position.X == -20,"window");
+    Assert(Fly(approach,65,90,2).Position.X < -140,"sill");
+    Assert(Fly(approach with { Z=window.Bounds.Back+5 },180,90,2).Position.X < -140,"post");
+    var roof = map.Shelters.Where(s => s.IsRailcar).SelectMany(s=>s.Shell.Roof.Select(r=>(Site:s, Panel:r))).First();
+    var roofBay = roof.Panel.Bounds;
+    var ceilingPoint = new GroundPoint((roofBay.Left+roofBay.Right)/2,(roofBay.Back+roofBay.Front)/2-22);
+    var ceiling = roof.Site.FloorHeight+(int)roof.Site.RoofUnderside(roof.Panel,ceilingPoint.X);
+    Assert(Fly(ceilingPoint,ceiling-48,0,1,60).Elevation < ceiling,"roof underside");
+    Assert(Fly(ceilingPoint,ceiling+65,0,1,-60).Elevation > ceiling+15,"roof top");
+    var zBend = Enumerable.Range(30,75).Select(i=>100*i+50).MaxBy(z=>Math.Abs(map.Track.Center(z)));
+    var crossing = new GroundPoint((int)map.Track.Center(zBend),zBend);
+    Assert(map.Track.SupportHeight(crossing) is >= 4 and <= 29,"rail height");
+    var crossed = Fly(crossing.Offset(-210,0),70,90,4);
+    Assert(crossed.Position == crossing.Offset(230,0) && crossed.Elevation == 70,"rail crossing");
 });
 
 Check("the drone has one pilot, supports FPV flight and releases on return", () =>
@@ -263,6 +319,13 @@ Check("current and supported legacy save versions can resume", () =>
     Assert(CrewLobby.Load(current.ToJson(), out var unsupported) is not null && !unsupported);
     var legacy = current with { Version = "0.1.6", World = new RailwayGame([1], 7281, layout: 1).State };
     Assert(CrewLobby.Load(legacy.ToJson(), out unsupported)?.World is { Layout: 1 } && !unsupported);
+    var earlierDefense = current with
+    {
+        Version = "0.1.7",
+        World = frame with { Departed = true, Repaired = RailwayGame.RepairCost, Tick = RailwayGame.SunriseTick }
+    };
+    var earlierFrame = CrewLobby.Load(earlierDefense.ToJson(), out unsupported)?.World;
+    Assert(earlierFrame != null && !unsupported && new RailwayGame(earlierFrame).State.Voyage.Phase == VoyagePhase.Victory);
     foreach (var version in new[] { "0.1.3", "0.1.4", "0.1.5", "0.1.9", "0.1.10" })
         Assert(CrewLobby.Load((current with { Version = version }).ToJson(), out unsupported) == null && unsupported);
     var old = System.Text.Json.Nodes.JsonNode.Parse(current.ToJson())!.AsObject();
@@ -656,12 +719,12 @@ Check("held sprint, walker facing and damage survive deltas", () =>
         return game.State.Players[0].Position.X - previous;
     }
     Assert(Move(false) == 45 && Move(true) == 78 && Move(true) == 78 && Move(false) == 45);
-    game = new(game.State with { Tick = 18, Walkers = [new(2, start.Offset(-110, 0), 2)], Players = [new(1,start,Health:1)] });
+    game = new(game.State with { Tick = 18, Walkers = [new(2, start.Offset(-110, 0), 2)], Players = [new(1,start,Health:2)] });
     var guest = new RailwayGame(game.State);
     for (var i = 0; i < 3; i++) Assert(guest.Apply(game.Step()));
     Assert(game.State.Walkers[0].Heading == 90 && guest.State.Walkers[0].Heading == 90);
     for (var i = 0; i < 5; i++) Assert(guest.Apply(game.Step()));
-    Assert(game.State.Players[0].LastHitTick >= 20 && guest.State.Players[0] == game.State.Players[0]);
+    Assert(game.State.Players[0].Health == 1 && game.State.Players[0].LastHitTick >= 20 && guest.State.Players[0] == game.State.Players[0]);
     Assert(guest.State.Seed == 17);
 });
 
@@ -755,6 +818,31 @@ Check("a swing takes priority at the rack and reaches the aimed target on its co
     Assert(dropping.State.Players[0].SwingItem == null && WorldInventory.Held(dropping.State.Supplies, player.Id) == null);
 });
 
+Check("running through an infected causes contact damage on host and guest", () =>
+{
+    var initial=new RailwayGame([1],8);
+    var at=new GroundPoint(380,920);
+    var host=new RailwayGame(initial.State with { Tick=100, Players=[new(1,at)], Walkers=[new(0,at.Offset(0,47),3)] });
+    var guest=new RailwayGame(host.State);
+    host.Input(1,new(100,0,0,false,false,Sprint:true));
+    Assert(guest.Apply(host.Step()));
+    Assert(host.State.Players[0].Position!=at && host.State.Players[0].Health==2);
+    Assert(guest.State.Players.SequenceEqual(host.State.Players));
+    Assert(RailwayGame.PlayerReach*5==RailwayGame.WalkerReach*6);
+});
+
+Check("the repaired locomotive calls distant walkers toward the nearest living crewmate", () =>
+{
+    var initial=new RailwayGame([1,2],8);
+    var at=new GroundPoint(420,4200);
+    var host=new RailwayGame(initial.State with { Tick=100, Repaired=4, Walkers=[new(0,at,3)],
+        Players=[new(1,at.Offset(0,2800)),new(2,at.Offset(0,-3400))] });
+    var guest=new RailwayGame(host.State);
+    Assert(guest.Apply(host.Step()));
+    Assert(host.State.Walkers[0].Position.Z>at.Z);
+    Assert(guest.State.Walkers.SequenceEqual(host.State.Walkers));
+});
+
 Check("a walker windup keeps its target and can be dodged or interrupted", () =>
 {
     var initial = new RailwayGame([1, 2], 8);
@@ -769,9 +857,8 @@ Check("a walker windup keeps its target and can be dodged or interrupted", () =>
     var attack = host.State.Walkers[0].Attack;
     Assert(attack is { TargetId: 1 } && attack.ImpactTick == host.State.Tick + RailwayGame.WalkerWindupTicks);
     Assert(guest.State.Walkers[0].Attack == attack && host.State.Players.All(p => p.Health == 3));
-    host.Input(player.Id, new(-100, 0, 0, false, false));
+    host.Input(player.Id, new(-100, 0, 0, false, false, Sprint:true));
     Assert(guest.Apply(host.Step()));
-    host.Input(player.Id, new(0, 0, 0, false, false));
     for (var i = 1; i < RailwayGame.WalkerWindupTicks; i++) Assert(guest.Apply(host.Step()));
     Assert(host.State.Walkers[0].Attack == null && guest.State.Walkers[0] == host.State.Walkers[0]);
     Assert(host.State.Players.All(p => p.Health == 3) && guest.State.Players.SequenceEqual(host.State.Players));
@@ -844,7 +931,7 @@ Check("barbed walkers move slower and deal double damage", () =>
     Assert(spawn.SequenceEqual(new RailwayGame([1], 8).State.Walkers));
 
     var player = new PlayerState(1, new(380, 920), Health: 3);
-    var walker = new Walker(2, player.Position.Offset(0, 140), 2);
+    var walker = new Walker(2, player.Position.Offset(0, RailwayGame.WalkerReach+45), 2);
     var frame = game.State with { Tick = 20, Players = [player], Walkers = [walker] };
     var regular = new RailwayGame(frame);
     var wrapped = new RailwayGame(frame with { Walkers = [walker with { BarbedWire = true }] });
@@ -896,6 +983,14 @@ Check("wire stays on the corpse until a plain bat is upgraded and the result rep
     for (var i = 0; i < RailwayGame.SwingContactTicks; i++) Step();
     Assert(host.State.Bodies!.Single().Actor == ~walker.Id);
     Assert(WorldInventory.WireSource(host.Map, player, host.State) is { Health: 0, BarbedWire: true });
+
+    var defense = new RailwayGame(host.State with { Repaired = RailwayGame.RepairCost });
+    var observer = new RailwayGame(defense.State);
+    Assert(observer.Apply(defense.Step()) && defense.State.Walkers[0].Health > 0);
+    Assert(defense.State.Bodies![0].Wire == true && observer.State.Bodies![0].Wire == true);
+    defense.Input(1,new(0,0,0,true,false));
+    Assert(observer.Apply(defense.Step()) && observer.State.Bodies![0].Wire == false);
+    Assert(WorldInventory.Held(observer.State.Supplies,1)?.Kind == ItemKind.WireBat);
 
     var saved = new CrewCheckpoint(SignalCodec.Version, Guid.NewGuid(), true, 1, 1, false, 1, true, [], host.State);
     Assert(CrewLobby.Load(saved.ToJson())?.World?.Walkers[0].BarbedWire == true);
@@ -1123,7 +1218,7 @@ Check("replicas apply ordered deltas and identify damaged supplies", () =>
     Assert(!guest.Apply(host.Step()));
 });
 
-Check("a lone crew member collects parts, repairs the train and leaves at sunrise", () =>
+Check("a lone crew member collects parts and starts the timed hold", () =>
 {
     var game = new RailwayGame([1], 42);
     game=new(game.State with { Walkers=game.State.Walkers.Select(w=>w with { Health=0 }).ToArray() });
@@ -1149,8 +1244,62 @@ Check("a lone crew member collects parts, repairs the train and leaves at sunris
         game.Step();
     }
     Assert(game.State.Repaired == RailwayGame.RepairCost && !game.State.Departed);
-    while (game.State.Tick < RailwayGame.SunriseTick) game.Step();
-    Assert(game.State.Departed);
+    Assert(game.State.Voyage.Phase == VoyagePhase.Hold && game.State.Voyage.HoldTicks == 600);
+});
+
+Check("the daytime panorama has its own duration and continuous shot boundaries", () =>
+{
+    for (var shot=0;shot<=Voyage.ArrivalShot;shot++)
+    {
+        var start=Voyage.ShotStart(shot);
+        var duration=Voyage.ShotDuration(shot);
+        Assert(Voyage.TravelShot(start)==shot);
+        Assert(Voyage.TravelShot(start+duration-.001f)==shot);
+        if (shot<Voyage.ArrivalShot) Assert(start+duration==Voyage.ShotStart(shot+1));
+        else Assert(start+duration==Voyage.TravelTicks);
+    }
+    Assert(Voyage.ShotDuration(Voyage.DayShot)==160);
+});
+
+Check("a voyage enforces dawn, crew survival and a synchronized overnight arrival", () =>
+{
+    var initial = new RailwayGame([1, 2], 42).State;
+    var earlierLayout = new RailwayGame([1, 2], 42, layout: 1).State;
+    var late = new RailwayGame(earlierLayout with { Tick = earlierLayout.Voyage.SunriseAt(earlierLayout.Layout) - 1 });
+    late.Step();
+    Assert(late.State.Voyage.Loss == Loss.Dawn);
+    var ended = late.State.Tick;
+    late.Step();
+    Assert(late.State.Tick == ended);
+    var at = initial.Players[0].Position;
+    var fatal = initial with { Tick = 100, Players = [initial.Players[0] with { Health = 1 }, initial.Players[1]],
+        Walkers = [new(0, at, 2, Attack: new(1,101))] };
+    var alone = new RailwayGame(fatal with { Players = [fatal.Players[0]] });
+    alone.Step();
+    Assert(alone.State.Voyage.Loss == Loss.Crew);
+    var hold = new RailwayGame(fatal with { Repaired = 4, Voyage = new(0,0,VoyagePhase.Hold,99) });
+    hold.Step();
+    Assert(hold.State.Voyage is { Loss: Loss.Casualty, Casualty: 1 });
+    var frame = initial with { Repaired = 4, Tick = 2399,
+        Walkers = initial.Walkers.Select(w => w with { Health = 0 }).ToArray() };
+    var host = new RailwayGame(frame);
+    var guest = new RailwayGame(host.State);
+    Assert(guest.Apply(host.Step()));
+    Assert(host.State.Walkers.All(w => w.Health > 0) && guest.State.Walkers.SequenceEqual(host.State.Walkers));
+    var safe = host.State with { Tick = host.State.Voyage.Since + 599 };
+    host = new RailwayGame(safe);
+    guest = new RailwayGame(host.State);
+    Assert(guest.Apply(host.Step()) && host.State.Voyage.Phase == VoyagePhase.Boarding);
+    for (var i = 0; i < Voyage.BoardingTicks * 2 + Voyage.TravelTicks; i++) Assert(guest.Apply(host.Step()));
+    Assert(host.State.Voyage.Phase == VoyagePhase.Victory && guest.State.Voyage == host.State.Voyage);
+    guest = new RailwayGame(guest.State);
+    for (var i = 1; i < Voyage.VictoryTicks; i++) Assert(guest.Apply(host.Step()));
+    Assert(host.State.Seed == frame.Seed && !host.State.Voyage.Interactive);
+    Assert(guest.Apply(host.Step()));
+    Assert(host.State.Voyage is { Level: 2, Phase: VoyagePhase.Repair, HoldTicks: 1200 } && host.State.Seed != frame.Seed);
+    Assert(host.State.Voyage.Arrival == host.State.Tick && host.State.Repaired == 0);
+    Assert(guest.State.Seed == host.State.Seed && guest.State.Voyage == host.State.Voyage &&
+        guest.State.Supplies.SequenceEqual(host.State.Supplies));
 });
 
 Check("dawn starts at two minutes and train repair remains possible after four minutes", () =>
@@ -1158,7 +1307,7 @@ Check("dawn starts at two minutes and train repair remains possible after four m
     var initial = new RailwayGame([1], 42);
     Assert(RailwayGame.SunriseTick == 1200);
     var moment = initial.State with { Tick = RailwayGame.SunriseTick - 1 };
-    var ready = new RailwayGame(moment with { Repaired = RailwayGame.RepairCost });
+    var ready = new RailwayGame(moment with { Repaired = RailwayGame.RepairCost, Voyage = new(0, 0, VoyagePhase.Hold, 1) });
     ready.Step();
     Assert(ready.State.Departed && ready.State.Tick == RailwayGame.SunriseTick);
 
@@ -1177,7 +1326,11 @@ Check("dawn starts at two minutes and train repair remains possible after four m
     var save = new CrewCheckpoint(SignalCodec.Version, Guid.NewGuid(), true, 1, 1, false, 1, true, [], host.State);
     Assert(CrewLobby.Load(save.ToJson())?.World is { Tick: 2400, Departed: false });
     host.Input(nearTrain.Id, new(0, 0, nearTrain.Heading, false, true));
-    Assert(guest.Apply(host.Step()) && guest.State.Departed && host.State.Tick == 2401);
+    Assert(guest.Apply(host.Step()) && host.State is { Tick: 2401, Voyage.Phase: VoyagePhase.Hold }
+        && guest.State.Voyage == host.State.Voyage);
+    var departure = new RailwayGame(host.State with { Tick = host.State.Voyage.DepartureAt(host.State.Layout) - 1 });
+    var observer = new RailwayGame(departure.State);
+    Assert(observer.Apply(departure.Step()) && observer.State.Departed);
 });
 
 Check("roof ladder, cannon, and awning replicate", RoofDefenseChecks.Run);
@@ -1221,7 +1374,7 @@ Check("player leaves a body, cannot act while dead and returns in a coach after 
 {
     var game=new RailwayGame([1],73);
     var at=game.State.Players[0].Position;
-    game=new(game.State with { Tick=19,Players=[new(1,at,Health:1)],Walkers=[new(0,at.Offset(0,35),2)] });
+    game=new(game.State with { Tick=19,Players=[new(1,at,Health:1),new(2,at.Offset(1200,0))],Walkers=[new(0,at.Offset(0,35),2)] });
     var guest=new RailwayGame(game.State);
     Assert(guest.Apply(game.Step()));
     for (var i=0;i<RailwayGame.WalkerWindupTicks;i++) Assert(guest.Apply(game.Step()));

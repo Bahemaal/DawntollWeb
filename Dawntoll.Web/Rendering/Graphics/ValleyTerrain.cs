@@ -14,13 +14,27 @@ internal sealed partial class ValleyTerrain(ValleyMap map, int seed)
 
     public (byte[] Vertices, byte[] Indices) Build(Random ridgeRandom)
     {
-        Meadow();
+        foreach (var step in Steps(ridgeRandom)) { }
+        return Mesh();
+    }
+
+    public async Task<(byte[] Vertices,byte[] Indices)> BuildAsync(Random random,CancellationToken cancel)
+    {
+        await GenerationBudget.RunAsync(Steps(random),cancel);
+        return Mesh();
+    }
+
+    private (byte[],byte[]) Mesh() =>
+        (MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(_vertices)).ToArray(),
+         MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(_indices)).ToArray());
+
+    private IEnumerable<int> Steps(Random random)
+    {
+        foreach (var row in Meadow()) yield return row;
         Water();
-        Horizon(ridgeRandom);
-        GroundCover(new Random(seed ^ 0x185ea));
-        Pines(new Random(seed ^ 0x63ac));
-        return (MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(_vertices)).ToArray(),
-            MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(_indices)).ToArray());
+        foreach (var column in Horizon(random)) yield return column;
+        foreach (var patch in GroundCover(new Random(seed ^ 0x185ea))) yield return patch;
+        foreach (var tree in Pines(new Random(seed ^ 0x63ac))) yield return tree;
     }
 
     private uint Add(Vector3 position, Vector3 normal, Vector3 color, Surface surface = Surface.Plain, float trackWeight = 0, Vector2 uv = default)
@@ -54,27 +68,31 @@ internal sealed partial class ValleyTerrain(ValleyMap map, int seed)
         }
     }
 
-    private void Meadow()
+    private IEnumerable<int> Meadow()
     {
-        var horizon = new TerrainHorizon(map);
+        var horizon = new TerrainHorizon(map,out var rows);
+        foreach (var row in rows) yield return row;
         const int stride = ValleyMap.Cells + 1;
         for (var z = 0; z < stride; z++)
-        for (var x = 0; x < stride; x++)
         {
-            var position = new Vector3(x * ValleyMap.Cell - ValleyMap.Limit, map.Corner(x,z), z * ValleyMap.Cell - ValleyMap.Limit) * .01f;
-            var left = Math.Max(0, x-1);
-            var right = Math.Min(ValleyMap.Cells, x+1);
-            var back = Math.Max(0, z-1);
-            var front = Math.Min(ValleyMap.Cells, z+1);
-            var dx = (map.Corner(right,z) - map.Corner(left,z)) / (float)((right-left) * ValleyMap.Cell);
-            var dz = (map.Corner(x,front) - map.Corner(x,back)) / (float)((front-back) * ValleyMap.Cell);
-            var normal = Vector3.Normalize(new(-dx,1,-dz));
-            var color = Soil(position, normal, out var trackWeight);
-            Add(position, normal, color, trackWeight: trackWeight, uv: horizon.At(x,z));
-            if (x == 0 || z == 0) continue;
-            var d = (uint)(z * stride + x);
-            Triangle(d-stride-1, d-1, d-stride);
-            Triangle(d-stride, d-1, d);
+            yield return z;
+            for (var x = 0; x < stride; x++)
+            {
+                var position = new Vector3(x * ValleyMap.Cell - ValleyMap.Limit, map.Corner(x,z), z * ValleyMap.Cell - ValleyMap.Limit) * .01f;
+                var left = Math.Max(0, x-1);
+                var right = Math.Min(ValleyMap.Cells, x+1);
+                var back = Math.Max(0, z-1);
+                var front = Math.Min(ValleyMap.Cells, z+1);
+                var dx = (map.Corner(right,z) - map.Corner(left,z)) / (float)((right-left) * ValleyMap.Cell);
+                var dz = (map.Corner(x,front) - map.Corner(x,back)) / (float)((front-back) * ValleyMap.Cell);
+                var normal = Vector3.Normalize(new(-dx,1,-dz));
+                var color = Soil(position, normal, out var trackWeight);
+                Add(position, normal, color, trackWeight: trackWeight, uv: horizon.At(x,z));
+                if (x == 0 || z == 0) continue;
+                var d = (uint)(z * stride + x);
+                Triangle(d-stride-1, d-1, d-stride);
+                Triangle(d-stride, d-1, d);
+            }
         }
     }
 
@@ -91,7 +109,7 @@ internal sealed partial class ValleyTerrain(ValleyMap map, int seed)
         return Vector3.Lerp(Vector3.Lerp(meadow, cliff, stone), new(.86f,.86f,.80f), snow);
     }
 
-    private void Horizon(Random random)
+    private IEnumerable<int> Horizon(Random random)
     {
         const int segments = 256;
         const int bands = 8;
@@ -112,27 +130,31 @@ internal sealed partial class ValleyTerrain(ValleyMap map, int seed)
                 return new(x * radius, summit - 2, z * radius);
             }
             for (var col = 0; col <= segments; col++)
-            for (var row = 0; row <= bands; row++)
             {
-                var t = row / (float)bands;
-                var p = Ridge(col, t);
-                var tangent = Ridge(col + 1, t) - Ridge(col - 1, t);
-                var climb = Ridge(col, t + .02f) - Ridge(col, t - .02f);
-                var normal = Vector3.Normalize(Vector3.Cross(climb, tangent));
-                var snow = Math.Clamp((p.Y - 22) * .075f + (normal.Y - .6f) * .8f, 0, 1);
-                var stone = Vector3.Lerp(new(.37f,.39f,.41f), new(.72f,.75f,.76f), snow);
-                var i = Add(p, normal, stone, uv: new(-1,-1));
-                if (row == 0 || col == 0) continue;
-                Triangle(i - bands - 2, i - bands - 1, i);
-                Triangle(i - bands - 2, i, i - 1);
+                yield return col;
+                for (var row = 0; row <= bands; row++)
+                {
+                    var t = row / (float)bands;
+                    var p = Ridge(col, t);
+                    var tangent = Ridge(col + 1, t) - Ridge(col - 1, t);
+                    var climb = Ridge(col, t + .02f) - Ridge(col, t - .02f);
+                    var normal = Vector3.Normalize(Vector3.Cross(climb, tangent));
+                    var snow = Math.Clamp((p.Y - 22) * .075f + (normal.Y - .6f) * .8f, 0, 1);
+                    var stone = Vector3.Lerp(new(.37f,.39f,.41f), new(.72f,.75f,.76f), snow);
+                    var i = Add(p, normal, stone, uv: new(-1,-1));
+                    if (row == 0 || col == 0) continue;
+                    Triangle(i - bands - 2, i - bands - 1, i);
+                    Triangle(i - bands - 2, i, i - 1);
+                }
             }
         }
     }
 
-    private void GroundCover(Random random)
+    private IEnumerable<int> GroundCover(Random random)
     {
         for (var i = 0; i < 3000; i++)
         {
+            if (i%16==0) yield return i;
             var center = new GroundPoint(random.Next(120-ValleyMap.Limit,ValleyMap.Limit-119), random.Next(120-ValleyMap.Limit,ValleyMap.Limit-119));
             var density = SurfaceNoise.Sample(seed ^ 361, center.X / 810f, center.Z / 810f);
             var stone = random.NextSingle() < .19f;

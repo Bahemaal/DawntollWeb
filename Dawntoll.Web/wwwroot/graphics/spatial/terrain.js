@@ -1,8 +1,28 @@
 export function partitionTerrain(vertexBytes, indexBytes) {
+  const steps=partitionSteps(vertexBytes,indexBytes);
+  let step;
+  do { step=steps.next(); } while(!step.done);
+  return step.value;
+}
+
+export async function partitionAhead(vertices,indices) {
+  const steps=partitionSteps(vertices,indices);
+  let budget=performance.now()+3;
+  for (;;) {
+    const step=steps.next();
+    if(step.done) return step.value;
+    if(performance.now()<budget) continue;
+    await new Promise(resolve=>setTimeout(resolve,0));
+    budget=performance.now()+3;
+  }
+}
+
+function* partitionSteps(vertexBytes,indexBytes) {
   const vertices=new Float32Array(vertexBytes.buffer,vertexBytes.byteOffset,vertexBytes.byteLength/4);
   const indices=new Uint32Array(indexBytes.buffer,indexBytes.byteOffset,indexBytes.byteLength/4);
   const cells=new Map();
   for(let i=0;i<indices.length;i+=3) {
+    if(i%3072===0) yield;
     const first=indices[i]*13;
     const x=Math.floor(vertices[first]/32), z=Math.floor(vertices[first+2]/32);
     const key=x+z*1024;
@@ -55,8 +75,7 @@ export function terrainBatches(gl) {
   const multi=gl.getExtension('WEBGL_multi_draw');
   let ranges=[], counts, offsets;
   return {
-    prepare(vertices,indices) {
-      const partition=partitionTerrain(vertices,indices);
+    prepare(vertices,indices,partition=partitionTerrain(vertices,indices)) {
       ranges=partition.ranges;
       counts=new Int32Array(ranges.length);
       offsets=new Int32Array(ranges.length);

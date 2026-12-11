@@ -7,11 +7,14 @@
       <ValleyFlyover Seed="_previewSeed" Paused="Session.Started" />
     </section>
 
-    @if (Session.Started) { <Valley Lobby="Session" Gamepad="LocalGamepad" /> }
+    <div id="game-viewport">
+        @if (Session.Started) { <Valley Lobby="Session" Gamepad="LocalGamepad" Leave="LeaveAsync" /> }
+        else { <div class="game-opening"><RailLoading Text="Готовим рейс" /></div> }
+    </div>
     @if (Session.Solo)
     {
       <section class="world-actions" aria-label="Одиночный рейс">
-        <button id="solo-leave" class="secondary" disabled="@Busy" @onclick="LeaveAsync">Сохранить рейс и вернуться в меню</button>
+        <button id="solo-leave" class="secondary" disabled="@Busy" @onclick="LeaveAsync">@(Session.Game?.State.Voyage.Phase == Dawntoll.Core.Simulation.Voyages.VoyagePhase.Lost ? "Вернуться в меню" : "Сохранить рейс и вернуться в меню")</button>
         <p class="notice @(NoticeError ? "error" : "")" role="status">@Notice</p>
       </section>
     }
@@ -34,7 +37,7 @@
             {
               @if (!solo.CanResume)
               {
-                <span role="status">@CrewCheckpoint.UnsupportedMessage</span>
+                <span role="status">@(solo.Lost ? "Рейс окончен. Экипаж потерян." : CrewCheckpoint.UnsupportedMessage)</span>
                 <button id="solo-new" class="primary" disabled="@Busy" @onclick="() => _replaceSolo = true">Начать заново</button>
               }
               else
@@ -91,7 +94,7 @@
           {
           <details class="invite-tools" open="@(!Connected)"><summary>Приглашения экипажа</summary>
           @if (_rendezvous == null && HostRole && (!Session.Active || Session.CanInvite)) { <button id="create" class="primary wide" disabled="@(ControlsLocked || Configuring && UseServer && string.IsNullOrWhiteSpace(ServerAddress))" @onclick="HostAsync">@(Session.Active ? (Shared ? "Создать общую ссылку" : "Пригласить ещё гостя") : "Создать экипаж")</button> }
-          @if (_rendezvous == null && _saved is { Capacity: > 1 } && (!Session.Active || (!HostRole && Phase == "failed")) && !_returnPrompt)
+          @if (_rendezvous == null && _saved is { Capacity: > 1 } && _saved.World?.Voyage.Phase != Core.Simulation.Voyages.VoyagePhase.Lost && (!Session.Active || (!HostRole && Phase == "failed")) && !_returnPrompt)
           {
             <button class="secondary" id="resume" @onclick="ResumeAsync">@(_saved.Host ? "Восстановить экипаж" : $"Попробовать вернуться в экипаж к {Callsign.Get(_saved.Captain).Dative} как {Callsign.Get(_saved.Name).Name}")</button>
           }
@@ -177,7 +180,7 @@
               <div class="world-actions">
                 @if (world.Any(entry => !entry.CanResume))
                 {
-                  <span role="status">@CrewCheckpoint.UnsupportedMessage</span>
+                  <span role="status">@(world.Any(entry => entry.Lost) ? "Рейс окончен." : CrewCheckpoint.UnsupportedMessage)</span>
                   @if (Configuring)
                   {
                     <button class="secondary" disabled="@(ControlsLocked || UseServer && string.IsNullOrWhiteSpace(ServerAddress))" @onclick="HostAsync">Начать заново</button>
@@ -187,7 +190,7 @@
                     <a class="secondary" href="@Navigation.BaseUri">Начать новый рейс</a>
                   }
                 }
-                @foreach (var entry in world.Where(w => w.CanResume).OrderByDescending(w => w.Host))
+                @foreach (var entry in world.Where(w => w.CanResume && !world.Any(saved => saved.Lost)).OrderByDescending(w => w.Host))
                 {
                   <button @key="entry.Key" class="secondary" disabled="@ControlsLocked" @onclick="() => OpenWorldAsync(entry)">@(entry.Host ? "Собрать экипаж" : "Вернуться") · @Callsign.Get(entry.Name).Name</button>
                 }
@@ -198,6 +201,6 @@
       </section>
     }
     }
-    <section class="journey" aria-label="Игровой цикл"><div><span>ИССЛЕДУЙТЕ</span><p>За припасами - за пределы состава.</p></div><div><span>ДЕРЖИТЕСЬ ВМЕСТЕ</span><p>Временная база. Оборона до утра.</p></div><div><span>ВСТРЕЧАЙТЕ РАССВЕТ</span><p>Почините поезд. Продолжите путь.</p></div></section>
+    <section class="journey" aria-label="Игровой цикл"><div><span>ИССЛЕДУЙТЕ</span><p>За припасами - за пределы состава.</p></div><div><span>ДЕРЖИТЕСЬ ВМЕСТЕ</span><p>Временная база. Оборона до утра.</p></div><div><span>ВСТРЕЧАЙТЕ РАССВЕТ</span><p>Почините локомотив. Продолжите путь.</p></div></section>
   </main>
   <footer><span>DAWNTOLL</span><p>Дожить до первого света.</p><span>РАННИЙ ПРОТОТИП · 2026</span></footer>

@@ -91,7 +91,7 @@ public static class WorldInventory
         if (held != null && IsMeleeWeapon(held.Kind) && walkers != null && MeleeTarget(map, player, held.Kind, walkers, animals).Walker != null)
             return new(InteractionKind.Attack, held);
 
-        if (held?.Kind == ItemKind.Part && repaired < RailwayGame.RepairCost && Reachable(map, player.Position, RailwayGame.Train, 200))
+        if (held?.Kind == ItemKind.Part && repaired < RailwayGame.RepairCost && map.AtLocomotive(player.Position))
             return new(InteractionKind.Repair, held);
 
         var building = DefenseRules.Nearby(map, defense, player, held, players, walkers, animals);
@@ -144,38 +144,43 @@ public static class WorldInventory
 
     public static Walker? WireSource(ValleyMap map, PlayerState player, WorldFrame frame) =>
         Held(frame.Supplies, player.Id)?.Kind == ItemKind.Bat
-            ? NearbyWire(map, player.Position, frame.Walkers, frame.Bodies ?? [])
+            ? NearbyWire(map, player.Position, frame.Walkers, frame.Bodies ?? [])?.Walker
             : null;
 
-    internal static bool TryWrapBat(ValleyMap map, PlayerState player, Supply[] items, Walker[] walkers, IReadOnlyList<FallenBody> bodies)
+    internal static bool TryWrapBat(ValleyMap map, PlayerState player, Supply[] items, Walker[] walkers, List<FallenBody> bodies)
     {
         if (Held(items, player.Id) is not { Kind: ItemKind.Bat } bat ||
             NearbyWire(map, player.Position, walkers, bodies) is not { } source) return false;
 
         items[Array.IndexOf(items, bat)] = bat with { Kind = ItemKind.WireBat };
-        walkers[Array.IndexOf(walkers, source)] = source with { BarbedWire = false };
+        if (source.Body is { } body) bodies[body.Id] = body with { Wire = false };
+        if (source.Walker.Health == 0 && (source.Body == null || bodies.Last(b => b.Actor == ~source.Walker.Id).Id == source.Body.Id))
+            walkers[Array.IndexOf(walkers, source.Walker)] = source.Walker with { BarbedWire = false };
         return true;
     }
 
-    private static Walker? NearbyWire(ValleyMap map, GroundPoint player, Walker[] walkers, IReadOnlyList<FallenBody> bodies)
+    private static (Walker Walker,FallenBody? Body)? NearbyWire(ValleyMap map, GroundPoint player, Walker[] walkers, IReadOnlyList<FallenBody> bodies)
     {
-        Walker? closest = null;
+        (Walker Walker,FallenBody? Body)? closest = null;
         var best = int.MaxValue;
-        foreach (var walker in walkers)
+        void Consider(Walker walker,FallenBody? body,GroundPoint position)
         {
-            if (walker.Health != 0 || !walker.BarbedWire) continue;
-
-            var position = walker.Position;
-            if (bodies.FirstOrDefault(b => b.Actor == ~walker.Id) is { } body)
-            {
-                var chest = body.Point(Joint.Chest);
-                position = new((int)MathF.Round(chest.X * 100), (int)MathF.Round(chest.Z * 100));
-            }
             var distance = player.DistanceSquared(position);
-            if (distance >= best || !Reachable(map, player, position, 200)) continue;
+            if (distance >= best || !Reachable(map, player, position, 200)) return;
             best = distance;
-            closest = walker;
+            closest = (walker,body);
         }
+        foreach (var body in bodies)
+        {
+            if (body.Actor >= 0 || body.Wire == false) continue;
+            var walker=Array.Find(walkers,w=>w.Id==~body.Actor);
+            if (walker==null || body.Wire==null && (!walker.BarbedWire || walker.Health!=0)) continue;
+            var chest=body.Point(Joint.Chest);
+            Consider(walker,body,new((int)MathF.Round(chest.X*100),(int)MathF.Round(chest.Z*100)));
+        }
+        foreach (var walker in walkers)
+            if (walker.Health==0 && walker.BarbedWire && !bodies.Any(b=>b.Actor==~walker.Id))
+                Consider(walker,null,walker.Position);
         return closest;
     }
 
@@ -270,7 +275,7 @@ public static class WorldInventory
 
     private static Walker? AimAtWalker(ValleyMap map, PlayerState player, ItemKind weapon, Walker[] walkers)
     {
-        var reach = weapon == ItemKind.Wrench ? 170 : 230;
+        const int reach = RailwayGame.PlayerReach;
         var bestAim = Math.Sqrt(.5);
         var bestDistance = int.MaxValue;
         Walker? best = null;
@@ -326,7 +331,7 @@ public static class WorldInventory
     {
         if (weapon is not (ItemKind.Wrench or ItemKind.Bat or ItemKind.WireBat)) return default;
         bool InReach(GroundPoint point) => ValleyLife.Faces(player, point) &&
-            Reachable(map, player.Position, point, weapon == ItemKind.Wrench ? 170 : 230);
+            Reachable(map, player.Position, point, RailwayGame.PlayerReach);
         var walker = AimAtWalker(map, player, weapon.Value, walkers);
         var animal = player.Lift <= 85 ? animals?.Where(a => a.Owner == 0 && a.Health > 0 && InReach(a.Position))
             .MinBy(a => a.Position.DistanceSquared(player.Position)) : null;

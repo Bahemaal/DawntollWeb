@@ -1,0 +1,72 @@
+@using Dawntoll.Core.Simulation.Voyages
+@if (Run.Phase == VoyagePhase.Lost)
+{
+    <div class="voyage-result" role="status">
+        <small>Перегон @Run.Level</small>
+        <strong>Поражение</strong>
+        <span>@Reason</span>
+        <button class="secondary" @onclick="Leave">Вернуться в меню</button>
+    </div>
+}
+else if (Run.Phase == VoyagePhase.Victory)
+{
+    <div class="voyage-result victory" role="status">
+        <small>Перегон @Run.Level пройден</small><strong>Победа</strong>
+        <table><thead><tr><th>Экипаж</th><th>Смерти</th></tr></thead><tbody>
+        @foreach (var member in Frame.Players)
+        {
+            <tr><td>@Callsign.Get(member.Id).Name</td><td>@(Frame.Bodies?.Count(b=>b.Actor==member.Id) ?? 0)</td></tr>
+        }
+        </tbody></table>
+        <span>Перегон @(Run.Level+1) через @((Voyage.VictoryTicks+Run.Since-Frame.Tick+9)/10) с</span>
+    </div>
+}
+else if (Run.Cinematic)
+{
+    <div class="film-caption">
+        @if (Run.Phase == VoyagePhase.Boarding)
+        {
+            <small>Посадка · @(ActorIndex+1) / @Frame.Players.Length</small>
+            <strong>@Callsign.Get(Frame.Players[ActorIndex].Id).Name</strong>
+        }
+        else
+        {
+            <small>Перегон @Run.Level</small><strong>В пути</strong>
+        }
+    </div>
+}
+else
+{
+    <div class="voyage-objective">
+        <small>Перегон @Run.Level</small>
+        @if (Run.Phase == VoyagePhase.Hold)
+        {
+            <strong>Выживите всем экипажем</strong>
+            <span>До отправления @Clock · в любой точке карты</span>
+        }
+        else
+        {
+            <strong>Соберите детали и почините локомотив</strong>
+            <span>@Frame.Repaired из @RailwayGame.RepairCost · @(Frame.Tick < Run.SunriseAt(Frame.Layout) ? $"до рассвета {Clock}" : "рассвело")</span>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public WorldFrame Frame { get; set; } = null!;
+    [Parameter] public EventCallback Leave { get; set; }
+    private Voyage Run => Frame.Voyage;
+    private int ActorIndex => Math.Clamp((Frame.Tick-Run.Since)/Voyage.BoardingTicks,0,Frame.Players.Length-1);
+    private string Reason => Run.Loss switch {
+        Loss.Dawn => "Рассвело. Паровоз остался в долине.",
+        Loss.Casualty => $"Погиб участник экипажа: {Callsign.Get(Run.Casualty).Name}.",
+        _ => "Весь экипаж погиб."
+    };
+    private string Clock {
+        get {
+            var deadline=Run.Phase==VoyagePhase.Hold ? Run.DepartureAt(Frame.Layout) : Run.SunriseAt(Frame.Layout);
+            var seconds=Math.Max(0,deadline-Frame.Tick+9)/10;
+            return $"{seconds/60}:{seconds%60:00}";
+        }
+    }
+}

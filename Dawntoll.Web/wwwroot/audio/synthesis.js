@@ -8,7 +8,7 @@ const tau=Math.PI*2;
 
 export function soundBuffer(context,kind,variant) {
   const random=randomStream(kind.split('').reduce((n,c)=>Math.imul(n,31)+c.charCodeAt(0),variant+1));
-  const samples=new Float32Array(rate*2);
+  const samples=new Float32Array(rate*3);
   let used=0;
   function layer(start,seconds,generate) {
     const offset=Math.round(start*rate), count=Math.min(samples.length-offset,Math.ceil(seconds*rate));
@@ -54,11 +54,21 @@ export function soundBuffer(context,kind,variant) {
     case 'gravel': crunch(.12,16,4600); break;
     case 'board': wood(0,.84); rustle(.075,.12,670,.23,.22); break;
     case 'steel': ring(0,82,.12,.43); metal(.008,357,.55); break;
-    case 'wheels':
-      for(const at of [0,.115]) {
-        ring(at,68,.22,.71,-.18);
-        rustle(at,.19,620,.58);
-        metal(at+.008,193,.21);
+    case 'exhaust':
+      rustle(0,.29,1700,.75,.07);
+      rustle(.045,.17,530,.47,.12);
+      ring(0,82,.16,.34,-.39);
+      break;
+    case 'steamValve':
+      rustle(0,1.35,3900,.68,.09);
+      rustle(.22,.96,1350,.38,.16);
+      break;
+    case 'signalHorn':
+      for (const [at,seconds] of [[0,.38],[.57,1.65]]) {
+        for (const hz of [302,381,449])
+          layer(at,seconds,(t,u)=>.24*Math.min(1,t*18)*Math.min(1,(1-u)*9)*
+            Math.sin(tau*hz*t+.65*Math.sin(13*t)));
+        rustle(at,seconds,940,.24,.14);
       }
       break;
     case 'splash': rustle(0,.32,2500,.84); bubbles(.018,17,.21); break;

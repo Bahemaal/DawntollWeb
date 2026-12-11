@@ -24,7 +24,7 @@ public sealed partial class CrewLobby
 
     public async Task TickAsync()
     {
-        if (!_host || !Started || Game == null || Game.State.Departed) return;
+        if (!_host || !Started || Game == null || Game.State.Voyage.Phase == Simulation.Voyages.VoyagePhase.Lost) return;
         foreach (var seat in _seats.Values.Where(s => s.Admitted && Game.State.Tick - s.LastOrderTick == 16))
         {
             var player = Game.State.Players.FirstOrDefault(p => p.Id == seat.Name);
@@ -32,6 +32,7 @@ public sealed partial class CrewLobby
         }
         var delta = Game.Step();
         await BroadcastAsync(new("delta", Delta: delta));
+        if (delta.Voyage != null) CheckpointChanged?.Invoke();
         WorldChanged?.Invoke();
     }
 }

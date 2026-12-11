@@ -14,9 +14,9 @@ internal static class CandleScene
     private enum LightSpace { World, Train, Hand }
     private readonly record struct Burn(float Height,float Melt,float Flame)
     {
-        public static Burn At(int tick,int id)
+        public static Burn At(int tick,int dawn,int id)
         {
-            var duration=RailwayGame.SunriseTick*(.705f+(id%7)*.006f);
+            var duration=dawn*(.705f+(id%7)*.006f);
             var melt=Math.Clamp(tick/duration,0,1);
             var remaining=1-melt;
             return new(.039f+(.30f+(id%3)*.035f)*remaining,melt,Math.Clamp(remaining*14,0,1));
@@ -56,7 +56,7 @@ internal static class CandleScene
             var before=Array.Find(start.Supplies,s=>s.Id==item.Id) ?? item;
             var a=Base(map,before,start);
             var b=Base(map,item,end);
-            var burn=Burn.At(end.Tick,item.Id);
+            var burn=Burn.At(end.Tick-end.Voyage.Arrival,end.Voyage.SunriseAt(end.Layout)-end.Voyage.Arrival,item.Id);
             var rolling=item.Carrier==0 && item.Flight==null && map.Shelters.Any(s=>s.IsRailcar && s.Bounds.Contains(item.Position));
             var mine=local!=0 && item.Carrier==local;
             var origin=mine ? Vector3.Zero : a;

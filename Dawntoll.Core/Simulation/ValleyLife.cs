@@ -1,4 +1,5 @@
 using Dawntoll.Core.World;
+using Dawntoll.Core.World.Flight;
 using System.Text.Json.Serialization;
 
 namespace Dawntoll.Core.Simulation;
@@ -133,7 +134,7 @@ public sealed record ValleyLife(WildAnimal[] Animals, SurveyDrone Drone)
     }
 
     internal static SurveyDrone Launch(ValleyMap map, SurveyDrone drone, PlayerState pilot, int heading) =>
-        drone with { Pilot = pilot.Id, Heading = heading, Elevation = Floor(map, drone.Pad) + 35 };
+        drone with { Pilot = pilot.Id, Heading = heading, Elevation = map.Airspace.GroundClearance(drone.Pad) + 62 };
 
     internal static SurveyDrone Dock(SurveyDrone drone) => new(drone.Pad, drone.Pad);
 
@@ -148,30 +149,29 @@ public sealed record ValleyLife(WildAnimal[] Animals, SurveyDrone Drone)
         var climb = (int)Math.Round(order.Forward * Math.Sin(pitch) * stride);
         var position = drone.Position;
         var height = drone.Elevation;
-        var commanded = drone.Elevation + climb;
-        const int steps = 7;
+        var rotors = DroneAirspace.Rotors.At(yaw);
+        var steps = Math.Max(1,(int)Math.Ceiling(Math.Max(Math.Abs(climb),Math.Max(Math.Abs(dx),Math.Abs(dz)))/9));
         for (var i = 1; i <= steps; i++)
         {
-            var next = drone.Position.Offset(dx * i / steps, dz * i / steps);
-            var floor = Floor(map, next);
-            var elevation = Math.Max(floor, drone.Elevation + climb * i / steps);
-            if (elevation > FlightCeiling || floor > height + 42) break;
-            position = next;
-            height = elevation;
+            var sx = Math.Round(dx*i/steps)-Math.Round(dx*(i-1)/steps);
+            var sz = Math.Round(dz*i/steps)-Math.Round(dz*(i-1)/steps);
+            var sy = climb*i/steps-climb*(i-1)/steps;
+            if (sy != 0) TryMove(position, height+sy);
+            if (sx != 0 && sz != 0 && TryMove(position.Offset(sx,sz),height)) continue;
+            if (sx != 0) TryMove(position.Offset(sx,0),height);
+            if (sz != 0) TryMove(position.Offset(0,sz),height);
         }
-        return drone with { Position = position, Heading = order.Heading,
-            Elevation = Math.Clamp(commanded, Floor(map, position), FlightCeiling) };
-    }
+        return drone with { Position=position, Elevation=height, Heading=order.Heading };
 
-    private static int Floor(ValleyMap map, GroundPoint point)
-    {
-        var height = Math.Max(map.GroundHeight(point), map.ItemSupportHeight(point)) + 35;
-        foreach (var site in map.Shelters)
-            if (site.Bounds.Contains(point, 25)) height = Math.Max(height, site.FloorHeight + site.WallHeight + 180);
-        foreach (var tree in map.Forest.Trees)
-            if (tree.Position.DistanceSquared(point) <= tree.Height * tree.Height / 12)
-                height = Math.Max(height, map.GroundHeight(tree.Position) + tree.Height + 25);
-        return (int)Math.Ceiling(height);
+        bool TryMove(GroundPoint next, int y)
+        {
+            var clearance = map.Airspace.GroundClearance(next);
+            y = Math.Max(clearance,Math.Min(y,FlightCeiling));
+            if (y > FlightCeiling || clearance > height+30 || !map.Airspace.Clear(next,y,rotors)) return false;
+            position=next;
+            height=y;
+            return true;
+        }
     }
 
     public static Supply? Scan(SurveyDrone drone, Supply[] supplies) =>

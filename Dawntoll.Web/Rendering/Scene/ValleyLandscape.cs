@@ -54,6 +54,7 @@ public sealed partial class ValleyRenderer
     {
         _instances.Clear();
         foreach (var car in map.Shelters.Where(s => s.IsRailcar)) Structure(car);
+        _instances.AddRange(Train.SteamEngine.Hull());
         foreach (var lamp in _lanterns.Where(l=>l.OnTrain)) _instances.AddRange(lamp.Housing());
         return InstanceBytes();
     }
@@ -85,7 +86,7 @@ public sealed partial class ValleyRenderer
             var sill = panel.Sill*.01f;
             if (sill>0)
                 Box(middle+Vector3.UnitY*(sill*.5f),half+Vector3.UnitY*(sill*.5f),body,material:site.Kind==ShelterKind.Depot ? Surface.Masonry : siding);
-            var crown = panel.Crown*.01f*(height-1.93f);
+            var crown = height-panel.CrownBase(site.WallHeight)*.01f;
             if (crown>0)
             {
                 Box(middle+Vector3.UnitY*(height-crown*.5f),half+Vector3.UnitY*(crown*.5f),body,material:siding);
@@ -105,7 +106,7 @@ public sealed partial class ValleyRenderer
         var door = new Vector3(site.Door.X*.01f,floor+(height+2.18f)*.5f,site.Door.Z*.01f);
         var inward = site.IsRailcar ? -Vector3.UnitX : -Vector3.UnitZ;
         var lintel = site.IsRailcar ? new Vector3(.06f,(height-2.18f)*.5f,.75f) : new(.75f,(height-2.18f)*.5f,.06f);
-        if (site.Shell.Panels.Any(p=>p.Crown>0 && p.Bounds.Contains(site.Door,76)))
+        if (site.HasLintel)
             Box(door+inward*.06f,lintel,body,material:siding);
         var roofSite = RoofDefense.Sites(map).FirstOrDefault(candidate=>candidate.Shelter==site);
         var covering = roofSite == null ? site.Shell.Roof : site.Shell.Roof
