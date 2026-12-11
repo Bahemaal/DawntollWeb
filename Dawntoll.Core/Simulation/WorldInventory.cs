@@ -3,7 +3,7 @@ using System.Numerics;
 namespace Dawntoll.Core.Simulation;
 
 public enum ItemKind { Part, Wrench, WireBat, WallSection, Candle, Meat, Bat, Dressing = 8 }
-public enum InteractionKind { None, Take, Repair, Store, Retrieve, Rebuild, Wash, Attack }
+public enum InteractionKind { None, Take, Repair, Store, Retrieve, Rebuild, Wash, Attack, Dress }
 
 public readonly record struct Interaction(InteractionKind Kind, Supply? Item = null);
 
@@ -81,6 +81,8 @@ public static class WorldInventory
         if (held is { Dirt: > 0 } && player.Lift == 0 && map.River.BankDistance(player.Position) <= 75)
             return new(InteractionKind.Wash, held);
         if (held != null && map.AtRack(player.Position) && RackPosition(map, items, held) != null) return new(InteractionKind.Store, held);
+        if (held?.Kind == ItemKind.Dressing && player.Health is > 0 and < 3 && player.DressingReadyTick == 0)
+            return new(InteractionKind.Dress, held);
         if (held != null) return default;
         Supply? closest = null;
         var best = int.MaxValue;
