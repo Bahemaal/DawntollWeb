@@ -215,6 +215,7 @@ footer p { letter-spacing: 0; font-size: .75rem; margin: 0; }
 .game-screen { position: relative; }
 .game-screen:fullscreen { inline-size: 100%; block-size: 100%; background: var(--surface); }
 #game-viewport:has(.game-opening) { display:none; }
+html:has(#game-viewport.immersive) { overflow:hidden; }
 #game-viewport.immersive, #game-viewport:fullscreen { position:fixed; z-index:20; inset:0; display:block; background:var(--surface); }
 #game-viewport.immersive:has(.game-opening) { display:grid; place-items:center; }
 #game-viewport:is(.immersive,:fullscreen) .game-screen { position:absolute; inset:0; inline-size:100%; block-size:100%; }
