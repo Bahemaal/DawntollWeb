@@ -15,7 +15,7 @@ internal static class SteamEngine
 
     public static IEnumerable<Instance> Hull()
     {
-        yield return Part(new(0,.94f,3.83f),new(.99f,.17f,1.98f),Iron);
+        yield return Part(new(0,.94f,3.715f),new(.99f,.17f,1.865f),Iron);
         for (var i=0; i<16; i++)
         {
             var angle = i*MathF.Tau/16;

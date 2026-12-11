@@ -94,11 +94,13 @@ function mixer(ctx) {
 
   function play(kind,x,y,z,level,seed,radius=actionRadius) {
     if(voices.size>=36 || Math.hypot(x-eyeX,y-eyeY,z-eyeZ)>=radius) return;
-    const variant=(seed>>>0)%4, key=kind+variant;
+    const horn=kind==='signalHorn';
+    const variant=horn ? 0 : (seed>>>0)%4, key=kind+variant;
     if(!sounds.has(key)) sounds.set(key,soundBuffer(ctx,kind,variant));
     const source=ctx.createBufferSource(), gain=ctx.createGain(), pan=panner(radius);
     source.buffer=sounds.get(key);
-    source.playbackRate.value=.95+((seed>>>3)%101)*.001;
+    source.playbackRate.value=horn ? 1 : .95+((seed>>>3)%101)*.001;
+    if(horn) pan.rolloffFactor=.25;
     gain.gain.value=level;
     position(pan,x,y,z);
     source.connect(gain).connect(pan).connect(master);
